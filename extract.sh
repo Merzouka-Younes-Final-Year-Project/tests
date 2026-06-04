@@ -29,7 +29,7 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
 
     # Extract consumer data for this experiment's time range
     echo "[
-$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber)) | .consumers.[] | select(.exe | contains("stress-ng"))' | sed '$!s/}$/},/g' 2> /dev/null)
+    $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" '.consumers.[] | select(.exe | contains("stress-ng")) | select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber))' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/consumer/$exp_num.json"
 }
 

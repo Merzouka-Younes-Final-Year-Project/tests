@@ -1,0 +1,717 @@
+[
+{
+  "id": 0,
+  "consumption": 3525623.0,
+  "timestamp": 1780604673.3453019
+},
+{
+  "id": 0,
+  "consumption": 5992946.0,
+  "timestamp": 1780604675.4123015
+},
+{
+  "id": 0,
+  "consumption": 5816153.0,
+  "timestamp": 1780604677.4726298
+},
+{
+  "id": 0,
+  "consumption": 5814224.0,
+  "timestamp": 1780604679.5367067
+},
+{
+  "id": 0,
+  "consumption": 5831938.0,
+  "timestamp": 1780604681.5994644
+},
+{
+  "id": 0,
+  "consumption": 5804436.0,
+  "timestamp": 1780604683.7244248
+},
+{
+  "id": 0,
+  "consumption": 5866456.0,
+  "timestamp": 1780604685.7663996
+},
+{
+  "id": 0,
+  "consumption": 5822965.0,
+  "timestamp": 1780604687.8076725
+},
+{
+  "id": 0,
+  "consumption": 5811287.0,
+  "timestamp": 1780604689.848027
+},
+{
+  "id": 0,
+  "consumption": 5876760.0,
+  "timestamp": 1780604691.888208
+},
+{
+  "id": 0,
+  "consumption": 5811639.0,
+  "timestamp": 1780604693.929195
+},
+{
+  "id": 0,
+  "consumption": 5838920.0,
+  "timestamp": 1780604695.9695728
+},
+{
+  "id": 0,
+  "consumption": 5827571.0,
+  "timestamp": 1780604698.005598
+},
+{
+  "id": 0,
+  "consumption": 5808679.0,
+  "timestamp": 1780604700.0467215
+},
+{
+  "id": 0,
+  "consumption": 5847004.0,
+  "timestamp": 1780604702.0867314
+},
+{
+  "id": 0,
+  "consumption": 5802349.0,
+  "timestamp": 1780604704.1268523
+},
+{
+  "id": 0,
+  "consumption": 5826733.0,
+  "timestamp": 1780604706.1789455
+},
+{
+  "id": 0,
+  "consumption": 5809774.0,
+  "timestamp": 1780604708.2192113
+},
+{
+  "id": 0,
+  "consumption": 5796761.0,
+  "timestamp": 1780604710.2596247
+},
+{
+  "id": 0,
+  "consumption": 5770354.0,
+  "timestamp": 1780604712.6283991
+},
+{
+  "id": 0,
+  "consumption": 5800791.0,
+  "timestamp": 1780604714.6916265
+},
+{
+  "id": 0,
+  "consumption": 5798377.0,
+  "timestamp": 1780604716.7545342
+},
+{
+  "id": 0,
+  "consumption": 5794041.0,
+  "timestamp": 1780604718.8211765
+},
+{
+  "id": 0,
+  "consumption": 5791330.0,
+  "timestamp": 1780604720.8825579
+},
+{
+  "id": 0,
+  "consumption": 5846793.0,
+  "timestamp": 1780604722.9445846
+},
+{
+  "id": 0,
+  "consumption": 5801181.0,
+  "timestamp": 1780604725.003223
+},
+{
+  "id": 0,
+  "consumption": 5823485.0,
+  "timestamp": 1780604727.064814
+},
+{
+  "id": 0,
+  "consumption": 5796968.0,
+  "timestamp": 1780604729.1289918
+},
+{
+  "id": 0,
+  "consumption": 5824985.0,
+  "timestamp": 1780604731.1905549
+},
+{
+  "id": 0,
+  "consumption": 5995950.0,
+  "timestamp": 1780604733.2387154
+},
+{
+  "id": 0,
+  "consumption": 5982210.0,
+  "timestamp": 1780604735.3396044
+},
+{
+  "id": 0,
+  "consumption": 5991142.0,
+  "timestamp": 1780604737.4153054
+},
+{
+  "id": 0,
+  "consumption": 5918231.0,
+  "timestamp": 1780604739.5066986
+},
+{
+  "id": 0,
+  "consumption": 5961461.0,
+  "timestamp": 1780604741.5987747
+},
+{
+  "id": 0,
+  "consumption": 5933737.0,
+  "timestamp": 1780604743.7048223
+},
+{
+  "id": 0,
+  "consumption": 5900956.0,
+  "timestamp": 1780604745.8160117
+},
+{
+  "id": 0,
+  "consumption": 5799927.0,
+  "timestamp": 1780604747.919967
+},
+{
+  "id": 0,
+  "consumption": 5932767.0,
+  "timestamp": 1780604750.2041833
+},
+{
+  "id": 0,
+  "consumption": 5977153.0,
+  "timestamp": 1780604752.4814441
+},
+{
+  "id": 0,
+  "consumption": 5953430.0,
+  "timestamp": 1780604754.5419054
+},
+{
+  "id": 0,
+  "consumption": 5984171.0,
+  "timestamp": 1780604756.6007168
+},
+{
+  "id": 0,
+  "consumption": 5948887.0,
+  "timestamp": 1780604758.6604843
+},
+{
+  "id": 0,
+  "consumption": 5960278.0,
+  "timestamp": 1780604760.719377
+},
+{
+  "id": 0,
+  "consumption": 6003990.0,
+  "timestamp": 1780604762.778417
+},
+{
+  "id": 0,
+  "consumption": 5895677.0,
+  "timestamp": 1780604764.8294957
+},
+{
+  "id": 0,
+  "consumption": 5927479.0,
+  "timestamp": 1780604766.9870582
+},
+{
+  "id": 0,
+  "consumption": 5913595.0,
+  "timestamp": 1780604769.1861508
+},
+{
+  "id": 0,
+  "consumption": 5917548.0,
+  "timestamp": 1780604771.7227416
+},
+{
+  "id": 0,
+  "consumption": 5948498.0,
+  "timestamp": 1780604773.9113936
+},
+{
+  "id": 0,
+  "consumption": 5967420.0,
+  "timestamp": 1780604775.9755752
+},
+{
+  "id": 0,
+  "consumption": 5904192.0,
+  "timestamp": 1780604778.048961
+},
+{
+  "id": 0,
+  "consumption": 5945942.0,
+  "timestamp": 1780604780.2616193
+},
+{
+  "id": 0,
+  "consumption": 6025425.0,
+  "timestamp": 1780604782.511094
+},
+{
+  "id": 0,
+  "consumption": 5917516.0,
+  "timestamp": 1780604784.7041397
+},
+{
+  "id": 0,
+  "consumption": 5962966.0,
+  "timestamp": 1780604786.7646224
+},
+{
+  "id": 0,
+  "consumption": 5956911.0,
+  "timestamp": 1780604788.8179886
+},
+{
+  "id": 0,
+  "consumption": 5954941.0,
+  "timestamp": 1780604790.877261
+},
+{
+  "id": 0,
+  "consumption": 6047987.0,
+  "timestamp": 1780604792.9365
+},
+{
+  "id": 0,
+  "consumption": 4535247.0,
+  "timestamp": 1780604794.9969482
+},
+{
+  "id": 0,
+  "consumption": 3798914.0,
+  "timestamp": 1780604797.0590584
+},
+{
+  "id": 0,
+  "consumption": 3616038.0,
+  "timestamp": 1780604799.1559663
+},
+{
+  "id": 0,
+  "consumption": 3791530.0,
+  "timestamp": 1780604801.6520143
+},
+{
+  "id": 0,
+  "consumption": 3774455.0,
+  "timestamp": 1780604803.9119613
+},
+{
+  "id": 0,
+  "consumption": 3779331.0,
+  "timestamp": 1780604806.1259694
+},
+{
+  "id": 0,
+  "consumption": 3762878.0,
+  "timestamp": 1780604808.3078585
+},
+{
+  "id": 0,
+  "consumption": 3749616.0,
+  "timestamp": 1780604810.497188
+},
+{
+  "id": 0,
+  "consumption": 3802410.0,
+  "timestamp": 1780604812.6997006
+},
+{
+  "id": 0,
+  "consumption": 3762896.0,
+  "timestamp": 1780604814.9140682
+},
+{
+  "id": 0,
+  "consumption": 3755571.0,
+  "timestamp": 1780604816.979955
+},
+{
+  "id": 0,
+  "consumption": 3804907.0,
+  "timestamp": 1780604819.0400684
+},
+{
+  "id": 0,
+  "consumption": 3805608.0,
+  "timestamp": 1780604821.1011016
+},
+{
+  "id": 0,
+  "consumption": 3772920.0,
+  "timestamp": 1780604823.3213794
+},
+{
+  "id": 0,
+  "consumption": 3790331.0,
+  "timestamp": 1780604825.3781915
+},
+{
+  "id": 0,
+  "consumption": 3771915.0,
+  "timestamp": 1780604827.4373596
+},
+{
+  "id": 0,
+  "consumption": 3805615.0,
+  "timestamp": 1780604829.4980683
+},
+{
+  "id": 0,
+  "consumption": 3788908.0,
+  "timestamp": 1780604831.560357
+},
+{
+  "id": 0,
+  "consumption": 3718529.0,
+  "timestamp": 1780604833.667045
+},
+{
+  "id": 0,
+  "consumption": 3742487.0,
+  "timestamp": 1780604835.8677208
+},
+{
+  "id": 0,
+  "consumption": 3764554.0,
+  "timestamp": 1780604838.1171713
+},
+{
+  "id": 0,
+  "consumption": 3771086.0,
+  "timestamp": 1780604840.1786373
+},
+{
+  "id": 0,
+  "consumption": 3876564.0,
+  "timestamp": 1780604842.2376072
+},
+{
+  "id": 0,
+  "consumption": 3793574.0,
+  "timestamp": 1780604844.2966511
+},
+{
+  "id": 0,
+  "consumption": 3789792.0,
+  "timestamp": 1780604846.3600695
+},
+{
+  "id": 0,
+  "consumption": 3747721.0,
+  "timestamp": 1780604848.427955
+},
+{
+  "id": 0,
+  "consumption": 3736784.0,
+  "timestamp": 1780604850.5535393
+},
+{
+  "id": 0,
+  "consumption": 3753285.0,
+  "timestamp": 1780604852.6982691
+},
+{
+  "id": 0,
+  "consumption": 3756088.0,
+  "timestamp": 1780604854.8800566
+},
+{
+  "id": 0,
+  "consumption": 3760269.0,
+  "timestamp": 1780604857.0869632
+},
+{
+  "id": 0,
+  "consumption": 3738554.0,
+  "timestamp": 1780604859.3555837
+},
+{
+  "id": 0,
+  "consumption": 3771332.0,
+  "timestamp": 1780604861.5677493
+},
+{
+  "id": 0,
+  "consumption": 3721518.0,
+  "timestamp": 1780604863.7730513
+},
+{
+  "id": 0,
+  "consumption": 3769887.0,
+  "timestamp": 1780604866.0064323
+},
+{
+  "id": 0,
+  "consumption": 3785336.0,
+  "timestamp": 1780604868.1121705
+},
+{
+  "id": 0,
+  "consumption": 3789164.0,
+  "timestamp": 1780604870.1708724
+},
+{
+  "id": 0,
+  "consumption": 3835862.0,
+  "timestamp": 1780604872.2205188
+},
+{
+  "id": 0,
+  "consumption": 3701243.0,
+  "timestamp": 1780604874.2880363
+},
+{
+  "id": 0,
+  "consumption": 3705045.0,
+  "timestamp": 1780604876.4940495
+},
+{
+  "id": 0,
+  "consumption": 3743056.0,
+  "timestamp": 1780604878.8560343
+},
+{
+  "id": 0,
+  "consumption": 3782768.0,
+  "timestamp": 1780604881.2315912
+},
+{
+  "id": 0,
+  "consumption": 3780311.0,
+  "timestamp": 1780604883.2906585
+},
+{
+  "id": 0,
+  "consumption": 3754724.0,
+  "timestamp": 1780604885.3990483
+},
+{
+  "id": 0,
+  "consumption": 3766567.0,
+  "timestamp": 1780604887.5262656
+},
+{
+  "id": 0,
+  "consumption": 3761892.0,
+  "timestamp": 1780604889.6546016
+},
+{
+  "id": 0,
+  "consumption": 3759085.0,
+  "timestamp": 1780604891.754684
+},
+{
+  "id": 0,
+  "consumption": 3779462.0,
+  "timestamp": 1780604893.8060584
+},
+{
+  "id": 0,
+  "consumption": 3702340.0,
+  "timestamp": 1780604895.8731284
+},
+{
+  "id": 0,
+  "consumption": 3700680.0,
+  "timestamp": 1780604898.0714524
+},
+{
+  "id": 0,
+  "consumption": 3765694.0,
+  "timestamp": 1780604900.483049
+},
+{
+  "id": 0,
+  "consumption": 3828454.0,
+  "timestamp": 1780604902.7422237
+},
+{
+  "id": 0,
+  "consumption": 3722654.0,
+  "timestamp": 1780604904.800981
+},
+{
+  "id": 0,
+  "consumption": 3793370.0,
+  "timestamp": 1780604906.8597982
+},
+{
+  "id": 0,
+  "consumption": 3764856.0,
+  "timestamp": 1780604908.9140732
+},
+{
+  "id": 0,
+  "consumption": 3739098.0,
+  "timestamp": 1780604911.219451
+},
+{
+  "id": 0,
+  "consumption": 3863915.0,
+  "timestamp": 1780604913.3151267
+},
+{
+  "id": 0,
+  "consumption": 2389988.0,
+  "timestamp": 1780604915.3958685
+},
+{
+  "id": 0,
+  "consumption": 2377562.0,
+  "timestamp": 1780604917.4657412
+},
+{
+  "id": 0,
+  "consumption": 2222321.0,
+  "timestamp": 1780604919.5303595
+},
+{
+  "id": 0,
+  "consumption": 2426483.0,
+  "timestamp": 1780604921.7045429
+},
+{
+  "id": 0,
+  "consumption": 2374262.0,
+  "timestamp": 1780604923.7702234
+},
+{
+  "id": 0,
+  "consumption": 2397582.0,
+  "timestamp": 1780604925.8399704
+},
+{
+  "id": 0,
+  "consumption": 2378012.0,
+  "timestamp": 1780604927.884067
+},
+{
+  "id": 0,
+  "consumption": 2388723.0,
+  "timestamp": 1780604929.9449837
+},
+{
+  "id": 0,
+  "consumption": 2519575.0,
+  "timestamp": 1780604931.9921565
+},
+{
+  "id": 0,
+  "consumption": 2334122.0,
+  "timestamp": 1780604934.0315967
+},
+{
+  "id": 0,
+  "consumption": 2363672.0,
+  "timestamp": 1780604936.0730922
+},
+{
+  "id": 0,
+  "consumption": 2327967.0,
+  "timestamp": 1780604938.1472094
+},
+{
+  "id": 0,
+  "consumption": 2330468.0,
+  "timestamp": 1780604940.2335327
+},
+{
+  "id": 0,
+  "consumption": 2402418.0,
+  "timestamp": 1780604942.3056169
+},
+{
+  "id": 0,
+  "consumption": 2333687.0,
+  "timestamp": 1780604944.3847988
+},
+{
+  "id": 0,
+  "consumption": 2364521.0,
+  "timestamp": 1780604946.433692
+},
+{
+  "id": 0,
+  "consumption": 2342117.0,
+  "timestamp": 1780604948.468255
+},
+{
+  "id": 0,
+  "consumption": 2323421.0,
+  "timestamp": 1780604950.5082877
+},
+{
+  "id": 0,
+  "consumption": 2391981.0,
+  "timestamp": 1780604952.5476942
+},
+{
+  "id": 0,
+  "consumption": 2347435.0,
+  "timestamp": 1780604954.5869558
+},
+{
+  "id": 0,
+  "consumption": 2347440.0,
+  "timestamp": 1780604956.626577
+},
+{
+  "id": 0,
+  "consumption": 2350878.0,
+  "timestamp": 1780604958.6658905
+},
+{
+  "id": 0,
+  "consumption": 2339763.0,
+  "timestamp": 1780604960.7054477
+},
+{
+  "id": 0,
+  "consumption": 2501168.0,
+  "timestamp": 1780604962.7448702
+},
+{
+  "id": 0,
+  "consumption": 2360303.0,
+  "timestamp": 1780604964.7837465
+},
+{
+  "id": 0,
+  "consumption": 2341637.0,
+  "timestamp": 1780604966.8222969
+},
+{
+  "id": 0,
+  "consumption": 2373735.0,
+  "timestamp": 1780604968.8616693
+},
+{
+  "id": 0,
+  "consumption": 2343883.0,
+  "timestamp": 1780604970.9007666
+},
+{
+  "id": 0,
+  "consumption": 2397892.0,
+  "timestamp": 1780604972.9402359
+}
+]

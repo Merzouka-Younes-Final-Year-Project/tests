@@ -1,5 +1,7 @@
 #!/bin/bash
 
+DIVIDER=1
+
 function init_structure {
     if ! [[ -d ./data/consumer ]]; then
         echo "Creating consumer folder..."
@@ -29,21 +31,21 @@ function run_single_experiment {
     echo $start >> ./data/start
 
     echo "Disabling all C-states..."
-    echo $(( $(date +%s) - $start  )) >> ./data/disabled
+    echo $(date +%s) >> ./data/disabled
     cpupower idle-set -D0
 
-    echo "Waiting for 60 seconds for stabilization"
-    sleep 60
+    echo "Waiting for $(( 60 / $DIVIDER )) seconds for stabilization"
+    sleep $(( 60 / $DIVIDER ))
 
     echo "Launching main task..."
-    echo $(( $(date +%s) - $start )) >> ./data/stressor
-    taskset -c 0 /home/merzouka/code/projects/pfe/tests/stress-ng -c 1 -t 3m --cpu-method prime -q &
+    echo $(date +%s) >> ./data/stressor
+    taskset -c 0 /home/merzouka/code/projects/pfe/tests/stress-ng -c 1 -t "$(( 180 / $DIVIDER ))s" --cpu-method prime -q &
 
-    echo "Waiting for 60 seconds for stabilization"
-    sleep 60
+    echo "Waiting for $(( 60 / $DIVIDER )) seconds for stabilization"
+    sleep $(( 60 / $DIVIDER ))
 
     echo "Enabling C-states..."
-    echo $(( $(date +%s) - $start )) >> ./data/enabled
+    echo $(date +%s) >> ./data/enabled
     cpupower idle-set --enable-all
 
     echo "Waiting for task end..."
@@ -74,8 +76,8 @@ for i in $(seq 1 $max_experiments); do
     run_single_experiment $i
 
     if [[ $i -lt $max_experiments ]]; then
-        echo "Waiting for 60 seconds for stabilization"
-        sleep 60
+        echo "Waiting for $(( 60 / $DIVIDER )) seconds for stabilization"
+        sleep $(( 60 / $DIVIDER ))
     fi
 done
 

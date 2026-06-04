@@ -27,12 +27,13 @@ def read_start_timestamps(start_file: Path) -> list[int]:
         return [int(line.strip()) for line in f if line.strip()]
 
 
-def read_elapsed_times(elapsed_file: Path) -> list[int]:
+def read_elapsed_times(elapsed_file: Path, start_file: Path) -> list[int]:
     """Read elapsed times, one per line for each experiment."""
+    start_timestamps = read_start_timestamps(start_file)
     if not elapsed_file.exists():
         return []
     with open(elapsed_file) as f:
-        return [int(line.strip()) for line in f if line.strip()]
+        return [int(line.strip()) - start_timestamps[i] for (i, line) in enumerate(f) if line.strip()]
 
 
 def load_and_timeslide_measurements(json_file: Path, start_timestamp: int) -> list[tuple[float, float]]:
@@ -50,7 +51,7 @@ def load_and_timeslide_measurements(json_file: Path, start_timestamp: int) -> li
         if ts is None or cons is None:
             continue
         # Convert to elapsed time relative to start, scaled by dividing by 2
-        elapsed = (int(ts) - start_timestamp) // 2
+        elapsed = (int(ts) - start_timestamp)
         rows.append((float(elapsed), float(cons)))
     rows.sort(key=lambda x: x[0])
     return rows
@@ -59,19 +60,37 @@ def load_and_timeslide_measurements(json_file: Path, start_timestamp: int) -> li
 def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[float], list[float]]:
     """
     Load all experiment files from input_dir, apply timeslide, and aggregate.
+    Uses filename numbers to index into start_timestamps array (e.g., 5.json uses start_timestamps[4]).
     Returns (averaged_times, averaged_consumption)
     """
     start_timestamps = read_start_timestamps(start_file)
+    
+    if not start_timestamps:
+        raise SystemExit("No start timestamps found in start file")
     
     # Collect all (time, consumption) pairs across all experiments
     all_measurements = []
     
     # Process all JSON files in input directory
     json_files = sorted(input_dir.glob("*.json"))
-    for i, json_file in enumerate(json_files):
-        if i < len(start_timestamps):
-            rows = load_and_timeslide_measurements(json_file, start_timestamps[i])
-            all_measurements.extend(rows)
+    for json_file in json_files:
+        # Extract experiment number from filename (e.g., "5.json" -> 5)
+        exp_num_str = json_file.stem
+        if not exp_num_str.isdigit():
+            print(f"Warning: Skipping file with non-numeric name: {json_file.name}")
+            continue
+        
+        exp_num = int(exp_num_str)
+        # Convert to 0-based index
+        exp_idx = exp_num - 1
+        
+        if exp_idx >= len(start_timestamps):
+            print(f"Warning: No start timestamp for experiment {exp_num}, skipping")
+            continue
+        
+        start_ts = start_timestamps[exp_idx]
+        rows = load_and_timeslide_measurements(json_file, start_ts)
+        all_measurements.extend(rows)
     
     if not all_measurements:
         return [], []
@@ -150,9 +169,9 @@ def main():
     times, consumption = aggregate_measurements(input_dir, start_file)
     
     # Calculate averages for event times
-    disabled_times = read_elapsed_times(disabled_file)
-    stressor_times = read_elapsed_times(stressor_file)
-    enabled_times = read_elapsed_times(enabled_file)
+    disabled_times = read_elapsed_times(disabled_file, start_file)
+    stressor_times = read_elapsed_times(stressor_file, start_file)
+    enabled_times = read_elapsed_times(enabled_file, start_file)
     
     disabled_avg = statistics.mean(disabled_times) if disabled_times else None
     stressor_avg = statistics.mean(stressor_times) if stressor_times else None
