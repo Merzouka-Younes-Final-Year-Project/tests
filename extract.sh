@@ -1,2 +1,97 @@
 #!/bin/bash
 
+function get_max_experiment_number {
+    local folder=$1
+    local max_num=0
+    
+    if [[ -d "$folder" ]]; then
+        while IFS= read -r file; do
+            # Extract number from filename (e.g., "1.json" -> 1)
+            num=$(basename "$file" .json)
+            if [[ "$num" =~ ^[0-9]+$ ]] && [[ $num -gt $max_num ]]; then
+                max_num=$num
+            fi
+        done < <(find "$folder" -maxdepth 1 -name "*.json" -type f)
+    fi
+    
+    echo $max_num
+}
+
+function extract_experiment_data {
+    local start_ts=$1
+    local end_ts=$2
+    local exp_num=$3
+    
+    # Extract socket data for this experiment's time range
+    echo "[
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.sockets[0].timestamp >= ($start | tonumber) and .sockets[0].timestamp < ($end | tonumber)) | {id: .sockets.[0].id, consumption: .sockets.[0].consumption, timestamp: .sockets.[0].timestamp}' | sed '$!s/}$/},/g' 2> /dev/null)
+]" > "./data/socket/$exp_num.json"
+
+    # Extract consumer data for this experiment's time range
+    echo "[
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber)) | .consumers.[] | select(.exe | contains("stress-ng"))' | sed '$!s/}$/},/g' 2> /dev/null)
+]" > "./data/consumer/$exp_num.json"
+}
+
+# Main extraction logic
+echo "Starting data extraction..."
+
+# Create old directories if they don't exist
+mkdir -p ./data/consumer/old
+mkdir -p ./data/socket/old
+
+# Archive existing files
+echo "Archiving existing experiment files..."
+if [[ -n "$(find ./data/consumer -maxdepth 1 -name "*.json" -type f)" ]]; then
+    mv ./data/consumer/*.json ./data/consumer/old/ 2>/dev/null || true
+fi
+
+if [[ -n "$(find ./data/socket -maxdepth 1 -name "*.json" -type f)" ]]; then
+    mv ./data/socket/*.json ./data/socket/old/ 2>/dev/null || true
+fi
+
+# Get max experiment numbers from old directories
+max_consumer=$(get_max_experiment_number "./data/consumer/old")
+max_socket=$(get_max_experiment_number "./data/socket/old")
+next_exp=$(( $(echo "$max_consumer $max_socket" | awk '{print ($1 > $2 ? $1 : $2)}') + 1 ))
+
+echo "Max consumer experiment: $max_consumer"
+echo "Max socket experiment: $max_socket"
+echo "Starting new experiments from number: $next_exp"
+
+# Read start timestamps from the start file
+if [[ ! -f ./data/start ]]; then
+    echo "Error: ./data/start file not found!"
+    exit 1
+fi
+
+# Read all start timestamps into array
+declare -a start_timestamps
+while IFS= read -r ts; do
+    if [[ -n "$ts" ]]; then
+        start_timestamps+=("$ts")
+    fi
+done < ./data/start
+
+num_experiments=${#start_timestamps[@]}
+echo "Found $num_experiments experiment(s) to extract"
+
+# Extract data for each experiment
+for i in "${!start_timestamps[@]}"; do
+    exp_num=$(( next_exp + i ))
+    current_start=${start_timestamps[$i]}
+    
+    # Determine end timestamp (start of next experiment or end of all data)
+    if [[ $((i + 1)) -lt $num_experiments ]]; then
+        next_start=${start_timestamps[$((i + 1))]}
+        current_end=$next_start
+    else
+        # For the last experiment, use a far future timestamp
+        current_end=9999999999
+    fi
+    
+    echo "Extracting experiment $exp_num (timestamps: $current_start to $current_end)"
+    extract_experiment_data "$current_start" "$current_end" "$exp_num"
+done
+
+echo "Data extraction complete. Experiments saved from $next_exp to $(( next_exp + num_experiments - 1 ))"
