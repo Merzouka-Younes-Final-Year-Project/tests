@@ -1,3 +1,0 @@
-#!/bin/bash
-
-../schaphandre/target/release/scaphandre json --process-regex "^stress-ng.+" | tee ./data/energy.json
