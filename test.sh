@@ -1,5 +1,9 @@
 #!/bin/bash
 
+echo "REMINDER: Make sure you set isolcpus in the /etc/default/grub file and ran sudo grub2-mkconfig -o /boot/grub2/grub.cfg and rebooted"
+# AI: Add estimate of total test time based on the number of experiments
+sleep 3
+
 DIVIDER=1
 
 function init_structure {
@@ -58,6 +62,9 @@ if [[ "$1" == "" ]]; then
     max_experiments=1
 fi
 
+echo "Setting CPU Frequency..."
+cpupower frequency-set -g performance -u 2000MHz -d 2000MHz
+
 echo "Initializing structure..."
 init_structure
 
@@ -66,7 +73,7 @@ mkdir -p ./data/consumer/old
 mkdir -p ./data/socket/old
 
 echo "Starting energy measurement tool (once for all experiments)..."
-../scaphandre/target/release/scaphandre json --process-regex "^stress-ng.+" --file ./data/energy.json 2>/dev/null &
+../scaphandre/target/release/scaphandre -vvvv json --process-regex "^stress-ng.+" --file ./data/energy.json 2>tmp &
 scaphandre_pid=$!
 echo "Scaphandre started with PID: $scaphandre_pid"
 sleep 2  # Give it time to initialize
@@ -89,3 +96,7 @@ echo "All experiments complete. Data ready for extraction."
 
 echo "Extracting data..."
 ./extract.sh
+
+
+echo "Resetting CPU Frequency..."
+cpupower frequency-set -g performance -d 400MHz -u 4100MHz
