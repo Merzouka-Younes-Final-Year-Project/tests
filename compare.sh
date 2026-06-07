@@ -1,0 +1,49 @@
+#!/bin/bash
+
+N=${1:-1}
+DIVIDER=1
+
+# Time estimate: 2 versions × (N experiments × 300s - 60s inter-experiment gap)
+per_version=$(( N * (60 + 180 + 60) / DIVIDER - 60 / DIVIDER ))
+total=$(( 2 * per_version ))
+echo "Estimated total time: ~$(( total / 60 )) minutes (2 versions × $N experiment(s))"
+sleep 3
+
+# Cleanup previous run: archive plots, remove data files, keep binaries
+echo "Cleaning up previous results..."
+mkdir -p versions/old_plots
+for v in 1 2; do
+    if [[ -d versions/$v ]]; then
+        mv versions/$v/*.png versions/old_plots/ 2>/dev/null
+        rm -f versions/$v/*.json versions/$v/start versions/$v/disabled versions/$v/enabled versions/$v/stressor
+    fi
+done
+
+# Run each version
+for v in 1 2; do
+    echo "=== Running version $v ==="
+
+    if [[ ! -f versions/v$v ]]; then
+        echo "ERROR: versions/v$v not found. Skipping."
+        continue
+    fi
+
+    cp versions/v$v versions/scaphandre
+    chmod +x versions/scaphandre
+
+    ./test.sh $N
+
+    # Save results
+    mkdir -p versions/$v
+    cp data/start data/disabled data/enabled data/stressor data/energy.json versions/$v/
+    cp data/socket/*.json versions/$v/ 2>/dev/null
+    cp data/consumer/*.json versions/$v/ 2>/dev/null
+
+    # Generate plots
+    python scripts/plot_averaged_consumption.py --data-dir data --input-dir data/socket --output versions/$v/consumption_socket.png
+    python scripts/plot_averaged_consumption.py --data-dir data --input-dir data/consumer --output versions/$v/consumption_consumer.png
+
+    echo "Version $v done. Results saved to versions/$v/"
+done
+
+echo "Comparison complete."

@@ -1,10 +1,15 @@
 #!/bin/bash
 
 echo "REMINDER: Make sure you set isolcpus in the /etc/default/grub file and ran sudo grub2-mkconfig -o /boot/grub2/grub.cfg and rebooted"
-# AI: Add estimate of total test time based on the number of experiments
-sleep 3
-
 DIVIDER=1
+
+# AI: Add estimate of total test time based on the number of experiments
+max_experiments_preview=${1:-1}
+per_experiment=$(( (60 + 180 + 60) / DIVIDER ))
+between_experiments=$(( 60 / DIVIDER ))
+total=$(( max_experiments_preview * per_experiment - between_experiments ))
+echo "Estimated total time: ~$(( total / 60 )) minutes (${max_experiments_preview} experiment(s))"
+sleep 3
 
 function init_structure {
     if ! [[ -d ./data/consumer ]]; then
@@ -73,7 +78,7 @@ mkdir -p ./data/consumer/old
 mkdir -p ./data/socket/old
 
 echo "Starting energy measurement tool (once for all experiments)..."
-../scaphandre/target/release/scaphandre -vvvv json --process-regex "^stress-ng.+" --file ./data/energy.json 2>tmp &
+./versions/scaphandre -vvvv json --process-regex "^stress-ng.+" --file ./data/energy.json 2>tmp &
 scaphandre_pid=$!
 echo "Scaphandre started with PID: $scaphandre_pid"
 sleep 2  # Give it time to initialize
