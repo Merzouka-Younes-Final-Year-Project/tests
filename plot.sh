@@ -1,7 +1,24 @@
+#!/bin/bash
 
+case "$1" in
+    current)
+        DATA_DIR="data"
+        SOCKET_DIR="data/socket"
+        CONSUMER_DIR="data/consumer"
+        SUFFIX="_new"
+        ;;
+    historic)
+        DATA_DIR="historic"
+        SOCKET_DIR="historic/socket"
+        CONSUMER_DIR="historic/consumer"
+        SUFFIX="_historic"
+        ;;
+    *)
+        echo "Usage: $0 [current|historic]"
+        exit 1
+        ;;
+esac
 
-mv /home/merzouka/code/projects/pfe/tests/data/consumer/*.json ./data/consumer/old/
-mv /home/merzouka/code/projects/pfe/tests/data/socket/*.json ./data/socket/old/
-
-python scripts/plot_averaged_consumption.py --data-dir data --input-dir data/consumer/old --output plots/consumption_consumer_v2.png
-python scripts/plot_averaged_consumption.py --data-dir data --input-dir data/socket/old --output plots/consumption_socket_v2.png
+mkdir -p plots
+python scripts/plot_averaged_consumption.py --data-dir "$DATA_DIR" --input-dir "$SOCKET_DIR" --output "plots/consumption_socket${SUFFIX}.png"
+python scripts/plot_averaged_consumption.py --data-dir "$DATA_DIR" --input-dir "$CONSUMER_DIR" --output "plots/consumption_consumer${SUFFIX}.png"
