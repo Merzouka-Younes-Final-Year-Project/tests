@@ -20,5 +20,5 @@ case "$1" in
 esac
 
 mkdir -p plots
-python scripts/plot_averaged_consumption.py --data-dir "$DATA_DIR" --input-dir "$SOCKET_DIR" --output "plots/consumption_socket${SUFFIX}.png"
-python scripts/plot_averaged_consumption.py --data-dir "$DATA_DIR" --input-dir "$CONSUMER_DIR" --output "plots/consumption_consumer${SUFFIX}.png"
+venv/bin/python scripts/plot_averaged_consumption.py --data-dir "$DATA_DIR" --input-dir "$SOCKET_DIR" --output "plots/consumption_socket${SUFFIX}.png"
+venv/bin/python scripts/plot_averaged_consumption.py --data-dir "$DATA_DIR" --input-dir "$CONSUMER_DIR" --output "plots/consumption_consumer${SUFFIX}.png"
