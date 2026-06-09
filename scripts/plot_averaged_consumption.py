@@ -57,7 +57,7 @@ def load_and_timeslide_measurements(json_file: Path, start_timestamp: int) -> li
     return rows
 
 
-def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[float], list[float]]:
+def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[float], list[float], int]:
     """
     Load all experiment files from input_dir, apply timeslide, and aggregate.
     Uses filename numbers to index into start_timestamps array (e.g., 5.json uses start_timestamps[4]).
@@ -73,6 +73,7 @@ def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[floa
     
     # Process all JSON files in input directory
     json_files = sorted(input_dir.glob("*.json"))
+    experiments = 0
     for json_file in json_files:
         # Extract experiment number from filename (e.g., "5.json" -> 5)
         exp_num_str = json_file.stem
@@ -91,9 +92,10 @@ def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[floa
         start_ts = start_timestamps[exp_idx]
         rows = load_and_timeslide_measurements(json_file, start_ts)
         all_measurements.extend(rows)
+        experiments += 1
     
     if not all_measurements:
-        return [], []
+        return [], [], 0
     
     # Sort by time
     all_measurements.sort(key=lambda x: x[0])
@@ -111,12 +113,12 @@ def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[floa
     averaged_times = sorted(time_to_consumptions.keys())
     averaged_consumption = [statistics.mean(time_to_consumptions[t]) for t in averaged_times]
     
-    return averaged_times, averaged_consumption
+    return averaged_times, averaged_consumption, experiments
 
 
 def plot(times: list[float], consumption: list[float], 
          disabled_avg: Optional[float], stressor_avg: Optional[float], 
-         enabled_avg: Optional[float], out: Path):
+         enabled_avg: Optional[float], out: Path, experiments: int):
     """Plot averaged consumption with vertical lines for events."""
     if not times:
         raise SystemExit("No data points found to plot.")
@@ -134,7 +136,7 @@ def plot(times: list[float], consumption: list[float],
     
     ax.set_xlabel("Elapsed Time (seconds)")
     ax.set_ylabel("Consumption (W)")
-    ax.set_title("Average Power Consumption Over Time (Multiple Experiments)")
+    ax.set_title(f"Average Power Consumption Over Time ({experiments} experiments)")
     ax.grid(alpha=0.25)
     if any([disabled_avg, stressor_avg, enabled_avg]):
         ax.legend()
@@ -166,7 +168,7 @@ def main():
         raise SystemExit(f"Input directory not found: {input_dir}")
     
     # Aggregate measurements
-    times, consumption = aggregate_measurements(input_dir, start_file)
+    times, consumption, experiments = aggregate_measurements(input_dir, start_file)
     
     # Calculate averages for event times
     disabled_times = read_elapsed_times(disabled_file, start_file)
@@ -181,7 +183,7 @@ def main():
     print(f"Stressor (avg): {stressor_avg}")
     print(f"Enabled (avg): {enabled_avg}")
     
-    plot(times, consumption, disabled_avg, stressor_avg, enabled_avg, Path(args.output))
+    plot(times, consumption, disabled_avg, stressor_avg, enabled_avg, Path(args.output), experiments)
 
 
 if __name__ == "__main__":
