@@ -24,7 +24,7 @@ function extract_experiment_data {
     
     # Extract socket data for this experiment's time range
     echo "[
-$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.sockets[0].timestamp >= ($start | tonumber) and .sockets[0].timestamp < ($end | tonumber)) | {id: .sockets.[0].id, consumption: .sockets.[0].consumption, timestamp: .sockets.[0].timestamp}' | sed '$!s/}$/},/g' 2> /dev/null)
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.sockets[0].timestamp >= ($start | tonumber) and .sockets[0].timestamp < ($end | tonumber)) | {id: .sockets.[0].id, consumption: .sockets.[0].consumption, timestamp: .sockets.[0].timestamp, idle: (.idle // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/socket/$exp_num.json"
 
     # Extract consumer data for this experiment's time range

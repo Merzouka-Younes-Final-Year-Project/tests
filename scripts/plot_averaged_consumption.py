@@ -36,7 +36,7 @@ def read_elapsed_times(elapsed_file: Path, start_file: Path) -> list[int]:
         return [int(line.strip()) - start_timestamps[i] for (i, line) in enumerate(f) if line.strip()]
 
 
-def load_and_timeslide_measurements(json_file: Path, start_timestamp: int) -> list[tuple[float, float]]:
+def load_and_timeslide_measurements(json_file: Path, start_timestamp: int) -> list[tuple[float, float, float]]:
     """Load JSON measurements and convert timestamps to elapsed time."""
     try:
         with open(json_file) as f:
@@ -50,9 +50,9 @@ def load_and_timeslide_measurements(json_file: Path, start_timestamp: int) -> li
         cons = item.get("consumption")
         if ts is None or cons is None:
             continue
-        # Convert to elapsed time relative to start, scaled by dividing by 2
         elapsed = (int(ts) - start_timestamp)
-        rows.append((float(elapsed), float(cons)))
+        idle = item.get("idle", 0) or 0
+        rows.append((float(elapsed), float(cons), float(idle)))
     rows.sort(key=lambda x: x[0])
     return rows
 
@@ -68,7 +68,7 @@ def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[floa
     if not start_timestamps:
         raise SystemExit("No start timestamps found in start file")
     
-    # Collect all (time, consumption) pairs across all experiments
+    # Collect all (time, consumption, idle) pairs across all experiments
     all_measurements = []
     
     # Process all JSON files in input directory
@@ -95,36 +95,49 @@ def aggregate_measurements(input_dir: Path, start_file: Path) -> tuple[list[floa
         experiments += 1
     
     if not all_measurements:
-        return [], [], 0
+        return [], [], [], [], [], 0
     
     # Sort by time
     all_measurements.sort(key=lambda x: x[0])
     
-    # Group by time and average consumption
+    # Group by time and average consumption and idle
     time_to_consumptions = {}
-    for time_val, consumption in all_measurements:
-        # Round to nearest second for binning
+    time_to_idles = {}
+    for time_val, consumption, idle in all_measurements:
         rounded_time = round(time_val)
-        if rounded_time not in time_to_consumptions:
-            time_to_consumptions[rounded_time] = []
-        time_to_consumptions[rounded_time].append(consumption)
+        time_to_consumptions.setdefault(rounded_time, []).append(consumption)
+        time_to_idles.setdefault(rounded_time, []).append(idle)
     
-    # Calculate averages
+    # Calculate averages and std
     averaged_times = sorted(time_to_consumptions.keys())
     averaged_consumption = [statistics.mean(time_to_consumptions[t]) for t in averaged_times]
+    std_consumption = [statistics.pstdev(time_to_consumptions[t]) for t in averaged_times]
+    averaged_idle = [statistics.mean(time_to_idles[t]) for t in averaged_times]
+    std_idle = [statistics.pstdev(time_to_idles[t]) for t in averaged_times]
     
-    return averaged_times, averaged_consumption, experiments
+    return averaged_times, averaged_consumption, std_consumption, averaged_idle, std_idle, experiments
 
 
-def plot(times: list[float], consumption: list[float], 
+def plot(times: list[float], consumption: list[float], std: list[float],
+         idle: list[float], std_idle: list[float],
          disabled_avg: Optional[float], stressor_avg: Optional[float], 
          enabled_avg: Optional[float], out: Path, experiments: int):
-    """Plot averaged consumption with vertical lines for events."""
+    """Plot averaged consumption with variance band and vertical lines for events."""
     if not times:
         raise SystemExit("No data points found to plot.")
     
+    import numpy as np
+    times_arr = np.array(times)
+    mean_arr = np.array(consumption)
+    std_arr = np.array(std)
+    idle_arr = np.array(idle)
+    std_idle_arr = np.array(std_idle)
+
     fig, ax = plt.subplots(figsize=(12, 5))
-    ax.plot(times, consumption, marker=".", linewidth=1)
+    ax.plot(times_arr, mean_arr, marker=".", linewidth=1, label="Consumption")
+    ax.fill_between(times_arr, mean_arr - std_arr, mean_arr + std_arr, alpha=0.3)
+    ax.plot(times_arr, idle_arr, marker=".", linewidth=1, label="Idle")
+    ax.fill_between(times_arr, idle_arr - std_idle_arr, idle_arr + std_idle_arr, alpha=0.3)
     
     # Add vertical lines with averages
     if disabled_avg is not None:
@@ -138,8 +151,7 @@ def plot(times: list[float], consumption: list[float],
     ax.set_ylabel("Consumption (W)")
     ax.set_title(f"Average Power Consumption Over Time ({experiments} experiments)")
     ax.grid(alpha=0.25)
-    if any([disabled_avg, stressor_avg, enabled_avg]):
-        ax.legend()
+    ax.legend()
     
     fig.tight_layout()
     fig.subplots_adjust(bottom=0.15)
@@ -168,7 +180,7 @@ def main():
         raise SystemExit(f"Input directory not found: {input_dir}")
     
     # Aggregate measurements
-    times, consumption, experiments = aggregate_measurements(input_dir, start_file)
+    times, consumption, std, idle, std_idle, experiments = aggregate_measurements(input_dir, start_file)
     
     # Calculate averages for event times
     disabled_times = read_elapsed_times(disabled_file, start_file)
@@ -183,7 +195,7 @@ def main():
     print(f"Stressor (avg): {stressor_avg}")
     print(f"Enabled (avg): {enabled_avg}")
     
-    plot(times, consumption, disabled_avg, stressor_avg, enabled_avg, Path(args.output), experiments)
+    plot(times, consumption, std, idle, std_idle, disabled_avg, stressor_avg, enabled_avg, Path(args.output), experiments)
 
 
 if __name__ == "__main__":
