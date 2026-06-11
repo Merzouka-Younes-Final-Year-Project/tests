@@ -2,6 +2,7 @@
 
 if [ "$(cat /sys/devices/system/cpu/isolated | tr -d '\n')" = "" ] || [ "$(cat /sys/devices/system/cpu/nohz_full | tr -d '\n')" = "" ]; then
     echo "Make sure you set isolcpus and nohz_full in the /etc/default/grub file and ran sudo grub2-mkconfig -o /boot/grub2/grub.cfg and rebooted"
+    exit 1
 fi
 
 N=${1:-1}
@@ -17,7 +18,7 @@ sleep 3
 # Cleanup previous run: archive plots, remove data files, keep binaries
 echo "Cleaning up previous results..."
 mkdir -p versions/old_plots
-for v in 1 2; do
+for v in 2 1; do
     if [[ -d versions/$v ]]; then
         mkdir -p versions/old_plots/$v
         mv versions/$v/*.png versions/old_plots/$v 2>/dev/null
@@ -26,7 +27,7 @@ for v in 1 2; do
 done
 
 # Run each version
-for v in 1 2; do
+for v in 2 1; do
     echo "=== Running version $v ==="
 
     echo "Cleaning up old data..."
