@@ -37,17 +37,17 @@ Generate averaged plots from multiple experiments:
 
 **For socket consumption:**
 ```bash
-python scripts/plot_averaged_consumption.py --data-dir data --input-dir data/socket --output plots/consumption_socket.png
+python scripts/plot.py --data-dir data --input-dir data/socket --output plots/consumption_socket.png
 ```
 
 **For consumer consumption:**
 ```bash
-python scripts/plot_averaged_consumption.py --data-dir data --input-dir data/consumer --output plots/consumption_consumer.png
+python scripts/plot.py --data-dir data --input-dir data/consumer --output plots/consumption_consumer.png
 ```
 
 **For old/archived experiments:**
 ```bash
-python scripts/plot_averaged_consumption.py --data-dir data --input-dir data/socket/old --output plots/consumption_socket_old.png
+python scripts/plot.py --data-dir data --input-dir data/socket/old --output plots/consumption_socket_old.png
 ```
 
 The plot script will:

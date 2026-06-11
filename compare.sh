@@ -214,11 +214,11 @@ _run_plots() {
         local dir="versions/$v"
         [[ -d "$dir" ]] || { echo "  Skipping v$v (no data)"; continue; }
         echo "  Version $v..."
-        venv/bin/python scripts/plot_averaged_consumption.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/socket" \
             --output "$dir/consumption_socket.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python scripts/plot_averaged_consumption.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/consumer" \
             --output "$dir/consumption_consumer.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
