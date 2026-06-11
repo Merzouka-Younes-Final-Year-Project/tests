@@ -1,19 +1,121 @@
 #!/bin/bash
+set -euo pipefail
 
-if [ "$(cat /sys/devices/system/cpu/isolated | tr -d '\n')" = "" ] || [ "$(cat /sys/devices/system/cpu/nohz_full | tr -d '\n')" = "" ]; then
-    echo "Make sure you set isolcpus and nohz_full in the /etc/default/grub file and ran sudo grub2-mkconfig -o /boot/grub2/grub.cfg and rebooted"
-    exit 1
-fi
+# ─────────────────────────────────────────────────────────────────────────────
+# test.sh — Single Scaphandre version test script
+#
+# Usage:
+#   ./test.sh [N]   Run N experiments (default: 1)
+#
+# Hardware layout (2 physical cores, 4 logical CPUs with HT):
+#   Physical core 0 → logical CPUs 0, 2  (active: OS, scaphandre)
+#   Physical core 1 → logical CPUs 1, 3  (idle: C-state deep-sleep target)
+#   stress-ng pinned to CPU 2 (HT sibling on core 0, away from idle core)
+# ─────────────────────────────────────────────────────────────────────────────
 
 DIVIDER=1
+WORKLOAD_CPU=2
+IDLE_CPUS="1 3"
+STRESS_DURATION=$(( 180 / DIVIDER ))
+STABILIZE=$(( 60  / DIVIDER ))
+WARMUP_DURATION=300
 
-# AI: Add estimate of total test time based on the number of experiments
-max_experiments_preview=${1:-1}
-per_experiment=$(( (60 + 180 + 60) / DIVIDER ))
-between_experiments=$(( 60 / DIVIDER ))
-total=$(( max_experiments_preview * per_experiment - between_experiments ))
-echo "Estimated total time: ~$(( total / 60 )) minutes (${max_experiments_preview} experiment(s))"
-sleep 3
+# Services stopped before experiments to eliminate polling/IRQ noise.
+# Restarted after. irqbalance listed first — it fights our IRQ pinning.
+NOISY_SERVICES=(
+    irqbalance        # actively migrates IRQs — conflicts with our affinity setup
+    thermald          # thermal-driven frequency adjustments
+    cron              # periodic job wakeups
+    anacron           # periodic job wakeups
+    bluetooth         # IRQ/polling
+    NetworkManager    # network polling
+    wpa_supplicant    # wireless polling
+    systemd-timesyncd # NTP wakeups
+    avahi-daemon      # mDNS multicast polling
+    cups              # print spooler polling
+    cups-browsed      # print spooler polling
+    ModemManager      # modem polling
+    snapd             # snap daemon periodic wakeups
+    packagekit        # background package checks
+    systemd-resolved  # DNS caching with timers
+    upower            # power event polling
+)
+
+# ─── Functions ────────────────────────────────────────────────────────────────
+
+_estimate_minutes() {
+    local n=$1
+    # total = warmup + stabilize + N*(stabilize + stress + stabilize) + (N-1)*stabilize
+    local experiments=$(( n * (STABILIZE + STRESS_DURATION + STABILIZE) + (n - 1) * STABILIZE ))
+    local total=$(( WARMUP_DURATION + STABILIZE + experiments ))
+    echo $(( total / 60 ))
+}
+
+_check_prerequisites() {
+    local isolated nohz
+    isolated=$(cat /sys/devices/system/cpu/isolated | tr -d '\n')
+    nohz=$(cat /sys/devices/system/cpu/nohz_full | tr -d '\n')
+    if [[ -z "$isolated" ]] || [[ -z "$nohz" ]]; then
+        echo "ERROR: isolcpus/nohz_full not configured."
+        echo "  Add to GRUB_CMDLINE_LINUX in /etc/default/grub:"
+        echo "    isolcpus=${WORKLOAD_CPU} nohz_full=${WORKLOAD_CPU} rcu_nocbs=${WORKLOAD_CPU}"
+        echo "  Then: sudo grub2-mkconfig -o /boot/grub2/grub.cfg && reboot"
+        exit 1
+    fi
+    [[ -f "versions/scaphandre" ]] || { echo "ERROR: versions/scaphandre not found."; exit 1; }
+}
+
+_reduce_noise() {
+    echo "=== Reducing system noise ==="
+
+    for svc in "${NOISY_SERVICES[@]}"; do
+        sudo systemctl stop "$svc" 2>/dev/null || true
+    done
+
+    echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+    echo 0 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
+
+    echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
+    echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
+
+    # Brightness ~10% to reduce backlight/GPU power noise
+    if command -v brightnessctl &>/dev/null; then
+        brightnessctl set "10%" 2>/dev/null || true
+        pkill -SIGRTMIN+1 i3blocks 2>/dev/null || true
+    fi
+
+    # Pin all IRQs to CPU 0 (mask=1); keeps idle core free of wakeups.
+    # irqbalance is already stopped above so it won't fight us.
+    for f in /proc/irq/*/smp_affinity; do
+        echo 1 | sudo tee "$f" >/dev/null 2>/dev/null || true
+    done
+
+    # Lock workload core frequency for reproducibility
+    cpupower frequency-set -g performance -u 2000MHz -d 2000MHz
+
+    echo "System tuned. Settling 10s..."
+    sleep 10
+}
+
+_restore_noise() {
+    echo "=== Restoring system ==="
+
+    echo 2 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
+    echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
+    cpupower idle-set --enable-all 2>/dev/null || true
+    cpupower frequency-set -g performance -d 400MHz -u 4100MHz 2>/dev/null || true
+
+    # Restore IRQ affinity to all CPUs (4 logical CPUs → mask 0xf)
+    for f in /proc/irq/*/smp_affinity; do
+        echo f | sudo tee "$f" >/dev/null 2>/dev/null || true
+    done
+
+    for svc in "${NOISY_SERVICES[@]}"; do
+        sudo systemctl start "$svc" 2>/dev/null || true
+    done
+
+    echo "Restored. Consider rebooting for full cleanliness."
+}
 
 function init_structure {
     if ! [[ -d ./data/consumer ]]; then
@@ -32,152 +134,111 @@ function init_structure {
     > ./data/enabled
     > ./data/stressor
     > ./data/energy.json
+    rm -f ./data/socket/*.json ./data/consumer/*.json 2>/dev/null || true
+}
+
+_warmup() {
+    echo "=== Warmup (${WARMUP_DURATION}s, results discarded) ==="
+    # Disable C-states on idle core during warmup so the core is primed
+    for cpu in $IDLE_CPUS; do
+        cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
+    done
+    taskset -c "${WORKLOAD_CPU}" \
+        ./stress-ng \
+        -c 1 -t "${WARMUP_DURATION}s" --cpu-method prime -q
+    for cpu in $IDLE_CPUS; do
+        cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
+    done
+    echo "Warmup complete. Settling ${STABILIZE}s..."
+    sleep "${STABILIZE}"
 }
 
 function run_single_experiment {
-    experiment_index=$1
+    local experiment_index=$1
 
-    echo "=== Experiment $experiment_index ==="
+    echo "=== Experiment ${experiment_index} ==="
 
-    echo "Starting test..."
-    start=$(date +%s)
-    echo $start >> ./data/start
+    echo "$(date +%s)" >> ./data/start
 
-    echo "Disabling all C-states..."
-    echo $(date +%s) >> ./data/disabled
-    cpupower idle-set -D0
-
-    echo "Waiting for $(( 60 / $DIVIDER )) seconds for stabilization"
-    sleep $(( 60 / $DIVIDER ))
-
-    echo "Launching main task..."
-    echo $(date +%s) >> ./data/stressor
-    taskset -c 2 /home/merzouka/code/projects/pfe/tests/stress-ng -c 1 -t "$(( 180 / $DIVIDER ))s" --cpu-method prime -q &
-
-    echo "Waiting for $(( 60 / $DIVIDER )) seconds for stabilization"
-    sleep $(( 60 / $DIVIDER ))
-
-    echo "Enabling C-states..."
-    echo $(date +%s) >> ./data/enabled
-    cpupower idle-set --enable-all
-
-    echo "Waiting for task end..."
-    wait -n
-    echo "Experiment $experiment_index done."
-}
-
-function reduce_noise() {
-
-    echo "=== Minimizing system noise ==="
-
-    sudo powertop --auto-tune
-    sudo systemctl stop cron anacron bluetooth NetworkManager wpa_supplicant systemd-timesyncd avahi-daemon 2>/dev/null || true
-    echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
-
-    echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
-    echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
-
-    echo "System tuned. Waiting 10s for settling..."
-    echo "Pinning IRQs to CPU 2..."
-    for f in /proc/irq/*/smp_affinity; do
-        echo 1 | sudo tee $f 2>/dev/null
+    # Step 1: disable C-states on idle core → baseline (C-states off)
+    echo "  Disabling C-states on idle core (${IDLE_CPUS})..."
+    echo "$(date +%s)" >> ./data/disabled
+    for cpu in $IDLE_CPUS; do
+        cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
 
-    sleep 10
+    echo "  Stabilizing ${STABILIZE}s..."
+    sleep "${STABILIZE}"
 
+    # Launch stressor on isolated CPU
+    echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
+    echo "$(date +%s)" >> ./data/stressor
+    taskset -c "${WORKLOAD_CPU}" \
+        /home/merzouka/code/projects/pfe/tests/stress-ng \
+        -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
+    local stress_pid=$!
 
-    echo "Now run your 2s idle check + RAPL measurement"
-}
+    sleep "${STRESS_DURATION}"
 
-function restore_noise() {
-    echo "=== Restoring system to normal state ==="
-
-    # 1. Restore CPU governor to default (usually schedutil or performance)
-    echo "Restoring CPU scaling governor..."
-    echo "performance" | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null 2>&1 || true
-    echo "→ Governor reset to performance"
-
-    # 2. Re-enable Turbo Boost
-    echo "Re-enabling Intel Turbo Boost..."
-    if [ -f /sys/devices/system/cpu/intel_pstate/no_turbo ]; then
-        echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null
-        echo "→ Turbo Boost re-enabled"
-    else
-        echo "→ intel_pstate not active (skipped)"
-    fi
-
-    # 3. Restart important services
-    echo "Restarting common services..."
-    sudo systemctl start NetworkManager 2>/dev/null || true
-    sudo systemctl start systemd-timesyncd 2>/dev/null || true
-    sudo systemctl start bluetooth 2>/dev/null || true
-    sudo systemctl start cron 2>/dev/null || true
-    sudo systemctl start avahi-daemon 2>/dev/null || true
-
-    # 4. Unmask udev if it was masked
-    echo "Unmasking systemd-udevd..."
-    sudo systemctl unmask systemd-udevd 2>/dev/null || true
-    sudo systemctl start systemd-udevd 2>/dev/null || true
-
-    # 5. Powertop: best effort restore (no perfect undo, but this helps)
-    echo "Running powertop to restore some defaults..."
-    sudo powertop --auto-tune 2>/dev/null || true   # re-apply "Good" settings (usually safe)
-
-    echo "Restoring IRQ affinity to all CPUs..."
-    for f in /proc/irq/*/smp_affinity; do
-        echo f | sudo tee $f 2>/dev/null
+    # Step 2: re-enable C-states → dynamic C-state transition
+    echo "  Enabling C-states..."
+    echo "$(date +%s)" >> ./data/enabled
+    for cpu in $IDLE_CPUS; do
+        cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
-    echo ""
-    echo "=== Undo completed ==="
-    echo "You may want to reboot for full cleanliness, but it's not required."
-    echo "Current idle % should go back up if you were in a tuned state."
+    wait "$stress_pid" 2>/dev/null || true
+    echo "  Experiment ${experiment_index} done."
 }
 
-max_experiments=$1
-if [[ "$1" == "" ]]; then
-    max_experiments=1
+# ─── Entry point ──────────────────────────────────────────────────────────────
+
+N=${1:-1}
+if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
+    echo "Usage: $0 [N]"
+    exit 1
 fi
 
-reduce_noise
+ESTIMATED=$(_estimate_minutes "$N")
 
-echo "Setting CPU Frequency..."
-cpupower frequency-set -g performance -u 2000MHz -d 2000MHz
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "  Scaphandre Test — ${N} experiment(s)"
+printf "  Estimated total time: ~%d minutes\n" "$ESTIMATED"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+sleep 3
+
+_check_prerequisites
+_reduce_noise
 
 echo "Initializing structure..."
 init_structure
 
-echo "Creating necessary directories..."
-mkdir -p ./data/consumer/old
-mkdir -p ./data/socket/old
+_warmup
 
 echo "Starting energy measurement tool (once for all experiments)..."
 ./versions/scaphandre -vvvv json --process-regex "^stress-ng.+" --file ./data/energy.json 2>tmp &
 scaphandre_pid=$!
-echo "Scaphandre started with PID: $scaphandre_pid"
-sleep 2  # Give it time to initialize
+echo "Scaphandre started with PID: ${scaphandre_pid}. Initializing 2s..."
+sleep 2
 
 # Run all experiments with scaphandre running
-for i in $(seq 1 $max_experiments); do
-    run_single_experiment $i
+for i in $(seq 1 "$N"); do
+    run_single_experiment "$i"
 
-    if [[ $i -lt $max_experiments ]]; then
-        echo "Waiting for $(( 60 / $DIVIDER )) seconds for stabilization"
-        sleep $(( 60 / $DIVIDER ))
+    if (( i < N )); then
+        echo "  Inter-experiment rest: ${STABILIZE}s..."
+        sleep "${STABILIZE}"
     fi
 done
 
 echo "Stopping energy measurement tool..."
-kill $scaphandre_pid 2>/dev/null
-wait $scaphandre_pid 2>/dev/null
+kill "$scaphandre_pid" 2>/dev/null || true
+wait "$scaphandre_pid" 2>/dev/null || true
 
-echo "All experiments complete. Data ready for extraction."
-
-echo "Extracting data..."
+echo "All experiments complete. Extracting data..."
 ./extract.sh
 
+_restore_noise
 
-echo "Resetting CPU Frequency..."
-cpupower frequency-set -g performance -d 400MHz -u 4100MHz
-
-restore_noise
+echo ""
+echo "Done. Results in ./data/"
