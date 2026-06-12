@@ -140,9 +140,9 @@ _restore_noise() {
 
 _init_dirs() {
     for v in 1 2; do
-        mkdir -p "versions/$v/socket" "versions/$v/consumer"
+        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host"
     done
-    mkdir -p data/socket data/consumer
+    mkdir -p data/socket data/consumer data/host
 }
 
 _reset_data() {
@@ -224,7 +224,11 @@ _run_plots() {
             --data-dir "$dir" --input-dir "$dir/consumer" \
             --output "$dir/consumption_consumer.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        echo "  → versions/$v/consumption_{socket,consumer}.png"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$dir" --input-dir "$dir/host" \
+            --output "$dir/consumption_host.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+        echo "  → versions/$v/consumption_{socket,consumer,host}.png"
     done
     echo "Plots done."
 }
@@ -350,6 +354,7 @@ for v in 2 1; do
         "versions/$v/" 2>/dev/null || true
     cp data/socket/*.json  "versions/$v/socket/"  2>/dev/null || true
     cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
+    cp data/host/*.json    "versions/$v/host/"    2>/dev/null || true
 
     _restore_noise
 
