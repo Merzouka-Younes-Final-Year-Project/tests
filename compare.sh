@@ -311,11 +311,11 @@ for v in 1 2; do
     echo "════════════════════════════════════════════════════"
 
     _reset_data
-    cp "versions/v${v}" versions/scaphandre
-    chmod +x versions/scaphandre
+    cp "bin/v${v}" bin/scaphandre
+    chmod +x bin/scaphandre
 
     # Start scaphandre once for all experiments of this version
-    ./versions/scaphandre -vvvv json \
+    ./bin/scaphandre -vvvv json \
         --process-regex "^stress-ng.+" \
         --file ./data/energy.json \
         2>tmp &
