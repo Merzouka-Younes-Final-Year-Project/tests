@@ -53,7 +53,7 @@ _estimate_minutes() {
     # total = 2*per_version + warmup + between_versions_stabilize
     local n=$1
     local per_version=$(( n * (STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
-    local total=$(( 2 * per_version + WARMUP_DURATION + STABILIZE ))
+    local total=$(( 2 * per_version + WARMUP_DURATION * NUM_VERSIONS + STABILIZE ))
     echo $(( total / 60 ))
 }
 
@@ -277,8 +277,6 @@ for (( v=1; v<=NUM_VERSIONS; v++ )); do
 done
 
 _init_dirs
-_reduce_noise
-_warmup
 
 # Build interleaved schedule and split by version
 read -ra SCHEDULE <<< "$(_build_schedule "$N" "$SEED")"
@@ -298,12 +296,14 @@ echo "Version 1 global slots: ${v1_slots[*]}"
 echo "Version 2 global slots: ${v2_slots[*]}"
 echo ""
 
-for v in 1 2; do
+for v in 2 1; do
     echo "════════════════════════════════════════════════════"
     echo "  VERSION $v"
     echo "════════════════════════════════════════════════════"
 
+    _warmup
     _reset_data
+    _reduce_noise
     cp "bin/v${v}" bin/scaphandre
     chmod +x bin/scaphandre
 
@@ -351,6 +351,8 @@ for v in 1 2; do
     cp data/socket/*.json  "versions/$v/socket/"  2>/dev/null || true
     cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
 
+    _restore_noise
+
 
     if (( v == 1 )); then
         echo "Version 1 done. Settling ${STABILIZE}s before version 2..."
@@ -364,7 +366,6 @@ echo "  Generating plots"
 echo "════════════════════════════════════════════════════"
 _run_plots
 
-_restore_noise
 
 echo ""
 echo "Done. Results in versions/1/ and versions/2/"
