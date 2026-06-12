@@ -31,6 +31,11 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
     echo "[
     $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" '.consumers.[] | select(.exe | contains("stress-ng")) | select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber))' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/consumer/$exp_num.json"
+
+    # Extract host data for this experiment's time range
+    echo "[
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.host.timestamp >= ($start | tonumber) and .host.timestamp < ($end | tonumber)) | {consumption: .host.consumption, timestamp: .host.timestamp, idle: (.idle // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
+]" > "./data/host/$exp_num.json"
 }
 
 # Main extraction logic
@@ -39,6 +44,7 @@ echo "Starting data extraction..."
 # Create old directories if they don't exist
 mkdir -p ./data/consumer/old
 mkdir -p ./data/socket/old
+mkdir -p ./data/host/old
 
 # Archive existing files
 echo "Archiving existing experiment files..."
@@ -50,13 +56,19 @@ if [[ -n "$(find ./data/socket -maxdepth 1 -name "*.json" -type f)" ]]; then
     mv ./data/socket/*.json ./data/socket/old/ 2>/dev/null || true
 fi
 
+if [[ -n "$(find ./data/host -maxdepth 1 -name "*.json" -type f)" ]]; then
+    mv ./data/host/*.json ./data/host/old/ 2>/dev/null || true
+fi
+
 # Get max experiment numbers from old directories
 max_consumer=$(get_max_experiment_number "./data/consumer/old")
 max_socket=$(get_max_experiment_number "./data/socket/old")
-next_exp=$(( $(echo "$max_consumer $max_socket" | awk '{print ($1 > $2 ? $1 : $2)}') + 1 ))
+max_host=$(get_max_experiment_number "./data/host/old")
+next_exp=$(( $(echo "$max_consumer $max_socket $max_host" | awk '{m=$1; if($2>m)m=$2; if($3>m)m=$3; print m}') + 1 ))
 
 echo "Max consumer experiment: $max_consumer"
 echo "Max socket experiment: $max_socket"
+echo "Max host experiment: $max_host"
 echo "Starting new experiments from number: $next_exp"
 
 # Read start timestamps from the start file
