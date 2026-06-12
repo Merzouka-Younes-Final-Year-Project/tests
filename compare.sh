@@ -14,8 +14,14 @@ set -euo pipefail
 #   stress-ng pinned to CPU 2 (HT sibling on core 0, away from idle core)
 #
 # NOTE: 30 experiments per version is strongly recommended for statistical
-#       reliability. Estimated time for N=30: ~330 minutes (~5.5 hours).
+#       reliability.
 # ─────────────────────────────────────────────────────────────────────────────
+
+# ─── Configuration ────────────────────────────────────────────────────────────
+
+# Number of versions to compare. Each version must have a corresponding
+# binary at bin/v<N> (e.g. bin/v1, bin/v2, bin/v3).
+NUM_VERSIONS=2
 
 DIVIDER=1
 SEED=42
@@ -25,35 +31,33 @@ STRESS_DURATION=$(( 180 / DIVIDER ))
 STABILIZE=$(( 60  / DIVIDER ))
 WARMUP_DURATION=300
 
-# Services stopped before experiments to eliminate polling/IRQ noise.
-# Restarted after. Ordered: irqbalance first (it fights our IRQ pinning).
+# ─────────────────────────────────────────────────────────────────────────────
+
 NOISY_SERVICES=(
-    irqbalance        # actively migrates IRQs — conflicts with our affinity setup
-    thermald          # thermal-driven frequency adjustments
-    cron              # periodic job wakeups
-    anacron           # periodic job wakeups
-    bluetooth         # IRQ/polling
-    NetworkManager    # network polling
-    wpa_supplicant    # wireless polling
-    systemd-timesyncd # NTP wakeups
-    avahi-daemon      # mDNS multicast polling
-    cups              # print spooler polling
-    cups-browsed      # print spooler polling
-    ModemManager      # modem polling
-    snapd             # snap daemon periodic wakeups
-    packagekit        # background package checks
-    systemd-resolved  # DNS caching with timers
-    upower            # power event polling
+    irqbalance
+    thermald
+    cron
+    anacron
+    bluetooth
+    NetworkManager
+    wpa_supplicant
+    systemd-timesyncd
+    avahi-daemon
+    cups
+    cups-browsed
+    ModemManager
+    snapd
+    packagekit
+    systemd-resolved
+    upower
 )
 
 # ─── Functions ────────────────────────────────────────────────────────────────
 
 _estimate_minutes() {
-    # per_version = N*(stabilize + stress + stabilize) + (N-1)*stabilize
-    # total = 2*per_version + warmup + between_versions_stabilize
     local n=$1
-    local per_version=$(( n * (STABILIZE + STRESS_DURATION + STABILIZE) + (n - 1) * STABILIZE ))
-    local total=$(( 2 * per_version + WARMUP_DURATION + STABILIZE ))
+    local total_exps=$(( NUM_VERSIONS * n ))
+    local total=$(( total_exps * (STABILIZE + STRESS_DURATION) + (total_exps - 1) * STABILIZE + WARMUP_DURATION ))
     echo $(( total / 60 ))
 }
 
@@ -68,19 +72,19 @@ _check_prerequisites() {
         echo "  Then: sudo grub2-mkconfig -o /boot/grub2/grub.cfg && reboot"
         exit 1
     fi
-    for v in v1 v2; do
-        [[ -f "versions/$v" ]] || { echo "ERROR: versions/$v not found."; exit 1; }
+    for (( v=1; v<=NUM_VERSIONS; v++ )); do
+        [[ -f "bin/v${v}" ]] || { echo "ERROR: bin/v${v} not found."; exit 1; }
     done
 }
 
 _build_schedule() {
-    # Returns a space-separated list of version numbers (1s and 2s), length 2*N,
-    # balanced and seeded for reproducibility.
-    local n=$1 seed=$2
+    # Returns a space-separated interleaved list of version numbers 1..NUM_VERSIONS,
+    # each appearing N times, shuffled with a fixed seed for reproducibility.
+    local n=$1 seed=$2 num_versions=$3
     python3 - <<EOF
 import random
 random.seed($seed)
-seq = [1]*$n + [2]*$n
+seq = [v for v in range(1, $num_versions + 1) for _ in range($n)]
 random.shuffle(seq)
 print(" ".join(map(str, seq)))
 EOF
@@ -99,19 +103,15 @@ _reduce_noise() {
     echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
     echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
 
-    # Brightness ~10% to reduce backlight/GPU power noise
     if command -v brightnessctl &>/dev/null; then
         brightnessctl set "10%" 2>/dev/null || true
         pkill -SIGRTMIN+1 i3blocks 2>/dev/null || true
     fi
 
-    # Pin all IRQs to CPU 0 (mask=1); keeps idle core 1 free of wakeups
-    # irqbalance is already stopped above
     for f in /proc/irq/*/smp_affinity; do
         echo 1 | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
 
-    # Lock experiment core frequency
     cpupower frequency-set -g performance -u 2000MHz -d 2000MHz
 
     echo "System tuned. Settling 10s..."
@@ -126,7 +126,6 @@ _restore_noise() {
     cpupower idle-set --enable-all 2>/dev/null || true
     cpupower frequency-set -g performance -d 400MHz -u 4100MHz 2>/dev/null || true
 
-    # Restore IRQ affinity to all CPUs (4 logical CPUs → mask 0xf)
     for f in /proc/irq/*/smp_affinity; do
         echo f | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
@@ -138,25 +137,17 @@ _restore_noise() {
     echo "Restored. Consider rebooting for full cleanliness."
 }
 
-_init_dirs() {
-    for v in 1 2; do
-        mkdir -p "versions/$v/socket" "versions/$v/consumer"
-    done
-    mkdir -p data/socket data/consumer
-}
-
-_reset_data() {
+_init_data_dir() {
+    mkdir -p data
     > data/start
     > data/disabled
     > data/enabled
     > data/stressor
     > data/energy.json
-    rm -f data/socket/*.json data/consumer/*.json 2>/dev/null || true
 }
 
 _warmup() {
     echo "=== Warmup (${WARMUP_DURATION}s, results discarded) ==="
-    # Disable C-states on idle core during warmup so the core is primed
     for cpu in $IDLE_CPUS; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
@@ -172,23 +163,22 @@ _warmup() {
 
 _run_experiment() {
     local idx=$1
-    echo "  [exp ${idx}] start"
+    local version=$2
+    echo "  [exp ${idx} v${version}] start"
 
-    echo "$(date +%s)" >> data/start
+    echo "$(date +%s) ${version}" >> data/start
 
-    # Step 1: disable C-states on idle core → paper's baseline (C-states off)
-    echo "  [exp ${idx}] disabling C-states on idle core (${IDLE_CPUS})"
-    echo "$(date +%s)" >> data/disabled
+    echo "  [exp ${idx} v${version}] disabling C-states on idle core (${IDLE_CPUS})"
+    echo "$(date +%s) ${version}" >> data/disabled
     for cpu in $IDLE_CPUS; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
 
-    echo "  [exp ${idx}] stabilizing ${STABILIZE}s"
+    echo "  [exp ${idx} v${version}] stabilizing ${STABILIZE}s"
     sleep "${STABILIZE}"
 
-    # Launch stressor on isolated CPU
-    echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
-    echo "$(date +%s)" >> data/stressor
+    echo "  [exp ${idx} v${version}] launching stress-ng on CPU ${WORKLOAD_CPU}"
+    echo "$(date +%s) ${version}" >> data/stressor
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
@@ -196,33 +186,32 @@ _run_experiment() {
 
     sleep "${STABILIZE}"
 
-    # Step 2: re-enable C-states → paper's dynamic C-state transition
-    echo "  [exp ${idx}] enabling C-states (paper Step 2 transition)"
-    echo "$(date +%s)" >> data/enabled
+    echo "  [exp ${idx} v${version}] enabling C-states"
+    echo "$(date +%s) ${version}" >> data/enabled
     for cpu in $IDLE_CPUS; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
     wait "$stress_pid" 2>/dev/null || true
-    echo "  [exp ${idx}] done"
+    echo "  [exp ${idx} v${version}] done"
 }
 
 _run_plots() {
     local extra_args=("$@")
     echo "=== Generating plots ==="
-    for v in 1 2; do
+    for (( v=1; v<=NUM_VERSIONS; v++ )); do
         local dir="versions/$v"
         [[ -d "$dir" ]] || { echo "  Skipping v$v (no data)"; continue; }
         echo "  Version $v..."
         venv/bin/python scripts/plot.py \
-            --data-dir "$dir" --input-dir "$dir/socket" \
-            --output "$dir/consumption_socket.png" \
+            --data-dir "$dir" --input-dir "$dir/host" \
+            --output "$dir/consumption_host.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
         venv/bin/python scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/consumer" \
             --output "$dir/consumption_consumer.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        echo "  → versions/$v/consumption_{socket,consumer}.png"
+        echo "  → versions/$v/consumption_{host,consumer}.png"
     done
     echo "Plots done."
 }
@@ -241,11 +230,12 @@ if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
     exit 1
 fi
 
+TOTAL_EXPS=$(( NUM_VERSIONS * N ))
 ESTIMATED=$(_estimate_minutes "$N")
 TIME_30=$(_estimate_minutes 30)
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  Scaphandre Comparison — ${N} experiment(s) per version"
+echo "  Scaphandre Comparison — ${NUM_VERSIONS} version(s), ${N} experiment(s) each (${TOTAL_EXPS} total)"
 printf "  Estimated total time: ~%d minutes\n" "$ESTIMATED"
 if (( N < 30 )); then
     echo ""
@@ -258,98 +248,66 @@ sleep 4
 
 _check_prerequisites
 
-# Archive previous results
-TS=$(date +%Y%m%d_%H%M%S)
-for v in 1 2; do
-    if compgen -G "versions/$v/consumer/*.json" >/dev/null 2>&1; then
-        mkdir -p "versions/archive/${TS}/$v"
-        cp -r "versions/$v/." "versions/archive/${TS}/$v/"
-        echo "Archived previous version $v results to versions/archive/${TS}/$v/"
-    fi
+echo "=== Cleaning up data directory ==="
+./cleanup.sh
 
+echo "=== Replacing version result folders ==="
+for (( v=1; v<=NUM_VERSIONS; v++ )); do
     rm -rf "versions/$v"
+    mkdir -p "versions/$v"
 done
 
-_init_dirs
+_init_data_dir
 _reduce_noise
 _warmup
 
-# Build interleaved schedule and split by version
-read -ra SCHEDULE <<< "$(_build_schedule "$N" "$SEED")"
+read -ra SCHEDULE <<< "$(_build_schedule "$N" "$SEED" "$NUM_VERSIONS")"
 echo ""
 echo "Randomized schedule (seed=${SEED}): ${SCHEDULE[*]}"
-echo "(Each version appears ${N} times; ordering affects thermal/idle history)"
+echo "(Each of ${NUM_VERSIONS} versions appears ${N} times; ordering affects thermal/idle history)"
 echo ""
 
-v1_slots=()
-v2_slots=()
-slot=0
-for v in "${SCHEDULE[@]}"; do
-    slot=$(( slot + 1 ))
-    if (( v == 1 )); then v1_slots+=("$slot"); else v2_slots+=("$slot"); fi
+cp "bin/v1" bin/scaphandre
+chmod +x bin/scaphandre
+
+echo "Starting scaphandre (single continuous stream)..."
+./bin/scaphandre -vvvv json \
+    --process-regex "^stress-ng.+" \
+    --file ./data/energy.json \
+    2>tmp &
+SC_PID=$!
+echo "Scaphandre PID ${SC_PID}. Initializing 2s..."
+sleep 2
+
+declare -A version_exp_count
+for (( v=1; v<=NUM_VERSIONS; v++ )); do
+    version_exp_count[$v]=0
 done
-echo "Version 1 global slots: ${v1_slots[*]}"
-echo "Version 2 global slots: ${v2_slots[*]}"
-echo ""
 
-for v in 1 2; do
-    echo "════════════════════════════════════════════════════"
-    echo "  VERSION $v"
-    echo "════════════════════════════════════════════════════"
-
-    _reset_data
-    cp "versions/v${v}" versions/scaphandre
-    chmod +x versions/scaphandre
-
-    # Start scaphandre once for all experiments of this version
-    ./versions/scaphandre -vvvv json \
-        --process-regex "^stress-ng.+" \
-        --file ./data/energy.json \
-        2>tmp &
-    SC_PID=$!
-    echo "Scaphandre PID ${SC_PID}. Initializing 2s..."
-    sleep 2
-
-    # Get this version's slot list
-    if (( v == 1 )); then
-        slots=("${v1_slots[@]}")
-    else
-        slots=("${v2_slots[@]}")
-    fi
-
-    exp_idx=0
-    for slot in "${slots[@]}"; do
-        exp_idx=$(( exp_idx + 1 ))
-        echo ""
-        echo "Version $v — experiment ${exp_idx}/${N} (was global slot ${slot})"
-        _run_experiment "${exp_idx}"
-
-        if (( exp_idx < N )); then
-            echo "  Inter-experiment rest: ${STABILIZE}s..."
-            sleep "${STABILIZE}"
-        fi
-    done
+global_idx=0
+for v in "${SCHEDULE[@]}"; do
+    global_idx=$(( global_idx + 1 ))
+    version_exp_count[$v]=$(( version_exp_count[$v] + 1 ))
+    local_idx=${version_exp_count[$v]}
 
     echo ""
-    echo "Stopping scaphandre..."
-    kill "$SC_PID" 2>/dev/null || true
-    wait "$SC_PID" 2>/dev/null || true
+    echo "Global experiment ${global_idx}/${TOTAL_EXPS} — version ${v} (${local_idx}/${N})"
+    _run_experiment "${global_idx}" "${v}"
 
-    # Save results
-    echo "Saving version $v results..."
-    cp data/start data/disabled data/enabled data/stressor data/energy.json \
-        "versions/$v/" 2>/dev/null || true
-    cp data/socket/*.json  "versions/$v/socket/"  2>/dev/null || true
-    cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
-
-    echo "Extracting..."
-    ./extract.sh
-
-    if (( v == 1 )); then
-        echo "Version 1 done. Settling ${STABILIZE}s before version 2..."
+    if (( global_idx < TOTAL_EXPS )); then
+        echo "  Inter-experiment rest: ${STABILIZE}s..."
         sleep "${STABILIZE}"
     fi
 done
+
+echo ""
+echo "Stopping scaphandre..."
+kill "$SC_PID" 2>/dev/null || true
+wait "$SC_PID" 2>/dev/null || true
+
+echo ""
+echo "=== Extracting experiment data ==="
+./extract.sh
 
 echo ""
 echo "════════════════════════════════════════════════════"
@@ -360,5 +318,6 @@ _run_plots
 _restore_noise
 
 echo ""
-echo "Done. Results in versions/1/ and versions/2/"
+versions_list=$(seq -s ", " 1 "$NUM_VERSIONS" | sed 's/\([0-9]*\)/versions\/\1\//g')
+echo "Done. Results in ${versions_list}"
 echo "Re-plot anytime:  ./compare.sh plot [extra-args]"
