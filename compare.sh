@@ -180,11 +180,11 @@ _run_experiment() {
     echo "  [exp ${idx} v${version}] launching stress-ng on CPU ${WORKLOAD_CPU}"
     echo "$(date +%s) ${version}" >> data/stressor
     taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng \
+        /home/merzouka/code/projects/pfe/tests/stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
     local stress_pid=$!
 
-    sleep "${STABILIZE}"
+    sleep "${STRESS_DURATION}"
 
     echo "  [exp ${idx} v${version}] enabling C-states"
     echo "$(date +%s) ${version}" >> data/enabled
@@ -250,6 +250,16 @@ _check_prerequisites
 
 echo "=== Cleaning up data directory ==="
 ./cleanup.sh
+
+# Archive previous results
+TS=$(date +%Y%m%d_%H%M%S)
+for v in 1 2; do
+    if compgen -G "versions/$v/*" >/dev/null 2>&1; then
+        mkdir -p "versions/archive/${TS}/$v"
+        cp -r "versions/$v/." "versions/archive/${TS}/$v/"
+        echo "Archived previous version $v results to versions/archive/${TS}/$v/"
+    fi
+done
 
 echo "=== Replacing version result folders ==="
 for (( v=1; v<=NUM_VERSIONS; v++ )); do
