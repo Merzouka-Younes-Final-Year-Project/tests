@@ -128,6 +128,11 @@ function init_structure {
         mkdir -p ./data/socket/
     fi
 
+    if ! [[ -d ./data/host ]]; then
+        echo "Creating host folder..."
+        mkdir -p ./data/host/
+    fi
+
     echo "Cleaning up timestamp files and energy data..."
     > ./data/start
     > ./data/disabled
@@ -135,7 +140,7 @@ function init_structure {
     > ./data/stressor
     > ./data/stopped
     > ./data/energy.json
-    rm -f ./data/socket/*.json ./data/consumer/*.json 2>/dev/null || true
+    rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json 2>/dev/null || true
 }
 
 _warmup() {
