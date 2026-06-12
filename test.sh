@@ -158,11 +158,11 @@ function run_single_experiment {
 
     echo "=== Experiment ${experiment_index} ==="
 
-    echo "$(date +%s)" >> ./data/start
+    echo "$(date +%s) 1" >> ./data/start
 
     # Step 1: disable C-states on idle core → baseline (C-states off)
     echo "  Disabling C-states on idle core (${IDLE_CPUS})..."
-    echo "$(date +%s)" >> ./data/disabled
+    echo "$(date +%s) 1" >> ./data/disabled
     for cpu in $IDLE_CPUS; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
@@ -172,7 +172,7 @@ function run_single_experiment {
 
     # Launch stressor on isolated CPU
     echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
-    echo "$(date +%s)" >> ./data/stressor
+    echo "$(date +%s) 1" >> ./data/stressor
     taskset -c "${WORKLOAD_CPU}" \
         /home/merzouka/code/projects/pfe/tests/stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
@@ -182,7 +182,7 @@ function run_single_experiment {
 
     # Step 2: re-enable C-states → dynamic C-state transition
     echo "  Enabling C-states..."
-    echo "$(date +%s)" >> ./data/enabled
+    echo "$(date +%s) 1" >> ./data/enabled
     for cpu in $IDLE_CPUS; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
