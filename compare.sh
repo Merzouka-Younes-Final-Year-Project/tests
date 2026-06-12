@@ -1,5 +1,4 @@
 #!/bin/bash
-set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
 # compare.sh — Unified Scaphandre version comparison script
@@ -17,6 +16,7 @@ set -euo pipefail
 #       reliability. Estimated time for N=30: ~330 minutes (~5.5 hours).
 # ─────────────────────────────────────────────────────────────────────────────
 
+NUM_VERSIONS=2
 DIVIDER=1
 SEED=42
 WORKLOAD_CPU=2
@@ -52,7 +52,7 @@ _estimate_minutes() {
     # per_version = N*(stabilize + stress + stabilize) + (N-1)*stabilize
     # total = 2*per_version + warmup + between_versions_stabilize
     local n=$1
-    local per_version=$(( n * (STABILIZE + STRESS_DURATION + STABILIZE) + (n - 1) * STABILIZE ))
+    local per_version=$(( n * (STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
     local total=$(( 2 * per_version + WARMUP_DURATION + STABILIZE ))
     echo $(( total / 60 ))
 }
@@ -69,7 +69,7 @@ _check_prerequisites() {
         exit 1
     fi
     for v in v1 v2; do
-        [[ -f "versions/$v" ]] || { echo "ERROR: versions/$v not found."; exit 1; }
+        [[ -f "bin/$v" ]] || { echo "ERROR: bin/$v not found."; exit 1; }
     done
 }
 
@@ -150,6 +150,7 @@ _reset_data() {
     > data/disabled
     > data/enabled
     > data/stressor
+    > data/stopped
     > data/energy.json
     rm -f data/socket/*.json data/consumer/*.json 2>/dev/null || true
 }
@@ -204,6 +205,7 @@ _run_experiment() {
     done
 
     wait "$stress_pid" 2>/dev/null || true
+    echo "$(date +%s)" >> data/stopped
     echo "  [exp ${idx}] done"
 }
 
@@ -261,16 +263,7 @@ _check_prerequisites
 # Archive previous results
 TS=$(date +%Y%m%d_%H%M%S)
 for v in 1 2; do
-    if compgen -G "versions/$v/consumer/*.json" >/dev/null 2>&1; then
-        mkdir -p "versions/archive/${TS}/$v"
-        cp -r "versions/$v/." "versions/archive/${TS}/$v/"
-        echo "Archived previous version $v results to versions/archive/${TS}/$v/"
-    fi
-
-# Archive previous results
-TS=$(date +%Y%m%d_%H%M%S)
-for v in 1 2; do
-    if compgen -G "versions/$v/*" >/dev/null 2>&1; then
+    if compgen -G "versions/$v" >/dev/null 2>&1; then
         mkdir -p "versions/archive/${TS}/$v"
         cp -r "versions/$v/." "versions/archive/${TS}/$v/"
         echo "Archived previous version $v results to versions/archive/${TS}/$v/"
@@ -348,15 +341,16 @@ for v in 1 2; do
     kill "$SC_PID" 2>/dev/null || true
     wait "$SC_PID" 2>/dev/null || true
 
+    echo "Extracting..."
+    ./extract.sh
+
     # Save results
     echo "Saving version $v results..."
-    cp data/start data/disabled data/enabled data/stressor data/energy.json \
+    cp data/start data/disabled data/enabled data/stressor data/stopped data/energy.json \
         "versions/$v/" 2>/dev/null || true
     cp data/socket/*.json  "versions/$v/socket/"  2>/dev/null || true
     cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
 
-    echo "Extracting..."
-    ./extract.sh
 
     if (( v == 1 )); then
         echo "Version 1 done. Settling ${STABILIZE}s before version 2..."

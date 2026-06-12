@@ -46,7 +46,7 @@ NOISY_SERVICES=(
 _estimate_minutes() {
     local n=$1
     # total = warmup + stabilize + N*(stabilize + stress + stabilize) + (N-1)*stabilize
-    local experiments=$(( n * (STABILIZE + STRESS_DURATION + STABILIZE) + (n - 1) * STABILIZE ))
+    local experiments=$(( n * (STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
     local total=$(( WARMUP_DURATION + STABILIZE + experiments ))
     echo $(( total / 60 ))
 }
@@ -133,6 +133,7 @@ function init_structure {
     > ./data/disabled
     > ./data/enabled
     > ./data/stressor
+    > ./data/stopped
     > ./data/energy.json
     rm -f ./data/socket/*.json ./data/consumer/*.json 2>/dev/null || true
 }
@@ -178,7 +179,7 @@ function run_single_experiment {
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
     local stress_pid=$!
 
-    sleep "${STRESS_DURATION}"
+    sleep "${STABILIZE}"
 
     # Step 2: re-enable C-states → dynamic C-state transition
     echo "  Enabling C-states..."
@@ -188,6 +189,7 @@ function run_single_experiment {
     done
 
     wait "$stress_pid" 2>/dev/null || true
+    echo "$(date +%s)" >> ./data/stopped
     echo "  Experiment ${experiment_index} done."
 }
 

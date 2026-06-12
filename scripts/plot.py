@@ -171,9 +171,9 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
     return results
 
 
-def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg: Optional[float], 
-                    enabled_avg: Optional[float], out: Path, experiments_count: int, 
-                    legend: bool, total: bool, no_idle: bool, agg_method: str):
+def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg: Optional[float],
+                    enabled_avg: Optional[float], stopped_avg: Optional[float], out: Path,
+                    experiments_count: int, legend: bool, total: bool, no_idle: bool, agg_method: str):
     """Plot aggregated consumption with IQR and 5th/95th percentile bands."""
     if not agg_data:
         raise SystemExit("No data points found to plot.")
@@ -202,6 +202,8 @@ def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg:
         ax.axvline(stressor_avg, color="orange", linestyle="--", label=f"Stressor started ({stressor_avg:.0f}s)")
     if enabled_avg is not None:
         ax.axvline(enabled_avg, color="green", linestyle="--", label=f"C-states enabled ({enabled_avg:.0f}s)")
+    if stopped_avg is not None:
+        ax.axvline(stopped_avg, color="purple", linestyle="--", label=f"Stressor stopped ({stopped_avg:.0f}s)")
     
     ax.set_xlabel("Elapsed Time (seconds)")
     ax.set_ylabel("Consumption (W)")
@@ -222,7 +224,7 @@ def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg:
 
 def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float, float]]]],
                       disabled_times: list[int], stressor_times: list[int], enabled_times: list[int],
-                      out: Path, legend: bool, total: bool, no_idle: bool):
+                      stopped_times: list[int], out: Path, legend: bool, total: bool, no_idle: bool):
     """Plot each experiment as a separate line without aggregation."""
     fig, ax = plt.subplots(figsize=(12, 5))
     colors = plt.cm.tab10.colors
@@ -241,8 +243,16 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
             idle_arr = np.array([r[2] for r in rows])
             ax.plot(times_arr, idle_arr, linewidth=1, color=color, linestyle=":", label=f"Exp {exp_num} idle")
 
-    vline_styles = [("red", "C-states disabled"), ("orange", "Stressor started"), ("green", "C-states enabled")]
-    for times_list, (color, label) in zip([disabled_times, stressor_times, enabled_times], vline_styles):
+    vline_styles = [
+        ("red", "C-states disabled"),
+        ("orange", "Stressor started"),
+        ("green", "C-states enabled"),
+        ("purple", "Stressor stopped"),
+    ]
+    for times_list, (color, label) in zip(
+        [disabled_times, stressor_times, enabled_times, stopped_times],
+        vline_styles
+    ):
         for j, t in enumerate(times_list):
             ax.axvline(t, color=color, linestyle="--", alpha=0.6,
                        label=f"{label} ({t}s)" if j == 0 else None)
@@ -281,6 +291,7 @@ def main():
     disabled_file = data_dir / "disabled"
     stressor_file = data_dir / "stressor"
     enabled_file = data_dir / "enabled"
+    stopped_file = data_dir / "stopped"
     
     if not input_dir.exists():
         raise SystemExit(f"Input directory not found: {input_dir}")
@@ -297,22 +308,26 @@ def main():
     disabled_times = read_elapsed_times(disabled_file, start_file)
     stressor_times = read_elapsed_times(stressor_file, start_file)
     enabled_times = read_elapsed_times(enabled_file, start_file)
+    stopped_times = read_elapsed_times(stopped_file, start_file)
 
     if args.no_aggregate:
-        plot_no_aggregate(experiments_data, disabled_times, stressor_times, enabled_times, Path(args.output), 
-                          legend=not args.no_legend, total=args.total, no_idle=args.no_idle)
+        plot_no_aggregate(experiments_data, disabled_times, stressor_times, enabled_times, stopped_times,
+                          Path(args.output), legend=not args.no_legend, total=args.total, no_idle=args.no_idle)
     else:
         agg_data = aggregate_measurements(experiments_data, agg_method)
         disabled_avg = np.mean(disabled_times) if disabled_times else None
         stressor_avg = np.mean(stressor_times) if stressor_times else None
         enabled_avg = np.mean(enabled_times) if enabled_times else None
+        stopped_avg = np.mean(stopped_times) if stopped_times else None
         
         if disabled_avg: print(f"Disabled (avg): {disabled_avg:.2f}")
         if stressor_avg: print(f"Stressor (avg): {stressor_avg:.2f}")
         if enabled_avg: print(f"Enabled (avg): {enabled_avg:.2f}")
+        if stopped_avg: print(f"Stopped (avg): {stopped_avg:.2f}")
         
-        plot_aggregated(agg_data, disabled_avg, stressor_avg, enabled_avg, Path(args.output), len(experiments_data), 
-                        legend=not args.no_legend, total=args.total, no_idle=args.no_idle, agg_method=agg_method)
+        plot_aggregated(agg_data, disabled_avg, stressor_avg, enabled_avg, stopped_avg, Path(args.output),
+                        len(experiments_data), legend=not args.no_legend, total=args.total,
+                        no_idle=args.no_idle, agg_method=agg_method)
 
 
 if __name__ == "__main__":
