@@ -184,7 +184,7 @@ _run_experiment() {
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
     local stress_pid=$!
 
-    sleep "${STRESS_DURATION}"
+    sleep "${STABILIZE}"
 
     echo "  [exp ${idx} v${version}] enabling C-states"
     echo "$(date +%s) ${version}" >> data/enabled
