@@ -190,11 +190,11 @@ _run_experiment() {
     echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
     echo "$(date +%s)" >> data/stressor
     taskset -c "${WORKLOAD_CPU}" \
-        /home/merzouka/code/projects/pfe/tests/stress-ng \
+        ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
     local stress_pid=$!
 
-    sleep "${STRESS_DURATION}"
+    sleep "${STABILIZE}"
 
     # Step 2: re-enable C-states → paper's dynamic C-state transition
     echo "  [exp ${idx}] enabling C-states (paper Step 2 transition)"
@@ -261,11 +261,13 @@ _check_prerequisites
 # Archive previous results
 TS=$(date +%Y%m%d_%H%M%S)
 for v in 1 2; do
-    if compgen -G "versions/$v/*.json" >/dev/null 2>&1; then
+    if compgen -G "versions/$v/consumer/*.json" >/dev/null 2>&1; then
         mkdir -p "versions/archive/${TS}/$v"
         cp -r "versions/$v/." "versions/archive/${TS}/$v/"
         echo "Archived previous version $v results to versions/archive/${TS}/$v/"
     fi
+
+    rm -rf "versions/$v"
 done
 
 _init_dirs
