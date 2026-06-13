@@ -152,7 +152,7 @@ _reset_data() {
     > data/stressor
     > data/stopped
     > data/energy.json
-    rm -f data/socket/*.json data/consumer/*.json 2>/dev/null || true
+    rm -f data/socket/*.json data/consumer/*.json data/host/*.json 2>/dev/null || true
 }
 
 _warmup() {
