@@ -52,8 +52,8 @@ _estimate_minutes() {
     # per_version = N*(stabilize + stress + stabilize) + (N-1)*stabilize
     # total = 2*per_version + warmup + between_versions_stabilize
     local n=$1
-    local per_version=$(( n * (STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
-    local total=$(( 2 * per_version + WARMUP_DURATION * NUM_VERSIONS + STABILIZE ))
+    local per_version=$(( n * (2 * STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
+    local total=$(( NUM_VERSIONS * per_version + WARMUP_DURATION * NUM_VERSIONS + STABILIZE ))
     echo $(( total / 60 ))
 }
 
@@ -140,9 +140,9 @@ _restore_noise() {
 
 _init_dirs() {
     for v in 1 2; do
-        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host"
+        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host" "versions/$v/overhead"
     done
-    mkdir -p data/socket data/consumer data/host
+    mkdir -p data/socket data/consumer data/host data/overhead
 }
 
 _reset_data() {
@@ -152,7 +152,7 @@ _reset_data() {
     > data/stressor
     > data/stopped
     > data/energy.json
-    rm -f data/socket/*.json data/consumer/*.json data/host/*.json 2>/dev/null || true
+    rm -f data/socket/*.json data/consumer/*.json data/host/*.json data/overhead/*.json 2>/dev/null || true
 }
 
 _warmup() {
@@ -176,6 +176,9 @@ _run_experiment() {
     echo "  [exp ${idx}] start"
 
     echo "$(date +%s)" >> data/start
+
+    echo "  [exp ${idx}] waiting ${STABILIZE}s"
+    sleep "${STABILIZE}"
 
     # Step 1: disable C-states on idle core → paper's baseline (C-states off)
     echo "  [exp ${idx}] disabling C-states on idle core (${IDLE_CPUS})"
@@ -228,7 +231,11 @@ _run_plots() {
             --data-dir "$dir" --input-dir "$dir/host" \
             --output "$dir/consumption_host.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        echo "  → versions/$v/consumption_{socket,consumer,host}.png"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$dir" --input-dir "$dir/overhead" \
+            --output "$dir/consumption_overhead.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+        echo "  → versions/$v/consumption_{socket,consumer,host,overhead}.png"
     done
     echo "Plots done."
 }
@@ -300,7 +307,7 @@ echo "Version 1 global slots: ${v1_slots[*]}"
 echo "Version 2 global slots: ${v2_slots[*]}"
 echo ""
 
-for v in 2 1; do
+for v in 1 2; do
     echo "════════════════════════════════════════════════════"
     echo "  VERSION $v"
     echo "════════════════════════════════════════════════════"
@@ -313,7 +320,7 @@ for v in 2 1; do
 
     # Start scaphandre once for all experiments of this version
     ./bin/scaphandre -vvvv json \
-        --process-regex "^stress-ng.+" \
+        --process-regex "^stress-ng.+|scaphandre" \
         --file ./data/energy.json \
         2>tmp &
     SC_PID=$!
@@ -355,6 +362,7 @@ for v in 2 1; do
     cp data/socket/*.json  "versions/$v/socket/"  2>/dev/null || true
     cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
     cp data/host/*.json    "versions/$v/host/"    2>/dev/null || true
+    cp data/overhead/*.json "versions/$v/overhead/" 2>/dev/null || true
 
     _restore_noise
 

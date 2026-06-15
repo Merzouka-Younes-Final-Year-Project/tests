@@ -29,8 +29,13 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
 
     # Extract consumer data for this experiment's time range
     echo "[
-    $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" '.consumers.[] | select(.exe | contains("stress-ng")) | select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber))' | sed '$!s/}$/},/g' 2> /dev/null)
+    $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.consumers) | .consumers[] | select((.exe | test("stress-ng")) and .timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber))' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/consumer/$exp_num.json"
+
+    # Extract overhead data: scaphandre consumption (non-zero) summed per timestamp, paired with host total
+    echo "[
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.consumers) | select(.host.timestamp >= ($start | tonumber) and .host.timestamp < ($end | tonumber)) | . as $rec | ([.consumers[] | select((.exe | test("scaphandre")) and .consumption > 0)] | if length == 0 then empty else . end) | {consumption: (map(.consumption) | add), total: $rec.host.consumption, timestamp: first.timestamp, pid: first.pid}' | sed '$!s/}$/},/g' 2> /dev/null)
+]" > "./data/overhead/$exp_num.json"
 
     # Extract host data for this experiment's time range
     echo "[
@@ -45,6 +50,7 @@ echo "Starting data extraction..."
 mkdir -p ./data/consumer/old
 mkdir -p ./data/socket/old
 mkdir -p ./data/host/old
+mkdir -p ./data/overhead/old
 
 # Archive existing files
 echo "Archiving existing experiment files..."
@@ -60,15 +66,21 @@ if [[ -n "$(find ./data/host -maxdepth 1 -name "*.json" -type f)" ]]; then
     mv ./data/host/*.json ./data/host/old/ 2>/dev/null || true
 fi
 
+if [[ -n "$(find ./data/overhead -maxdepth 1 -name "*.json" -type f)" ]]; then
+    mv ./data/overhead/*.json ./data/overhead/old/ 2>/dev/null || true
+fi
+
 # Get max experiment numbers from old directories
 max_consumer=$(get_max_experiment_number "./data/consumer/old")
 max_socket=$(get_max_experiment_number "./data/socket/old")
 max_host=$(get_max_experiment_number "./data/host/old")
-next_exp=$(( $(echo "$max_consumer $max_socket $max_host" | awk '{m=$1; if($2>m)m=$2; if($3>m)m=$3; print m}') + 1 ))
+max_overhead=$(get_max_experiment_number "./data/overhead/old")
+next_exp=$(( $(echo "$max_consumer $max_socket $max_host $max_overhead" | awk '{m=$1; for(i=2;i<=NF;i++) if($i>m)m=$i; print m}') + 1 ))
 
 echo "Max consumer experiment: $max_consumer"
 echo "Max socket experiment: $max_socket"
 echo "Max host experiment: $max_host"
+echo "Max overhead experiment: $max_overhead"
 echo "Starting new experiments from number: $next_exp"
 
 # Read start timestamps from the start file

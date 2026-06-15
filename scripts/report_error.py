@@ -33,8 +33,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", default="data")
     p.add_argument("--input-dir", required=True)
-    p.add_argument("--metric", choices=["mape", "diff", "all"], default="mape",
-                   help="mape: Mean Absolute Percentage Error; diff: after - before; all: reports MAPE, diff, and Welch's t-test")
+    p.add_argument("--metric", choices=["mape", "diff", "welch", "all"], default="mape",
+                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test")
     args = p.parse_args()
 
     data_dir = Path(args.data_dir)
@@ -113,6 +113,8 @@ def main():
                 print(f"{base_str}  MAPE=N/A (before_mean is 0)")
         elif args.metric == "diff":
             print(f"{base_str}  diff={diff_val:+.4f}")
+        elif args.metric == "welch":
+            print(f"{base_str}  t-stat={t_stat:+.4f}  p-value={p_val:.4e}")
         elif args.metric == "all":
             mape_str = f"{mape_val:.2f}%" if mape_val is not None else "N/A"
             print(f"{base_str}  diff={diff_val:+.4f}  MAPE={mape_str}  t-stat={t_stat:+.4f}  p-value={p_val:.4e}")
@@ -126,6 +128,8 @@ def main():
         print(f"Average diff: {statistics.mean(diffs):+.4f}")
     if args.metric in ("mape", "all") and mapes:
         print(f"Average MAPE: {statistics.mean(mapes):.2f}%")
+    if args.metric == "welch":
+        print("(p-values are per-experiment; averaging them is statistically invalid)")
     # Note: Averaging p-values is statistically invalid, so they are excluded from the aggregate block.
 
 if __name__ == "__main__":

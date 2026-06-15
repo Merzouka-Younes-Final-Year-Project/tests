@@ -62,7 +62,7 @@ _check_prerequisites() {
         echo "  Then: sudo grub2-mkconfig -o /boot/grub2/grub.cfg && reboot"
         exit 1
     fi
-    [[ -f "versions/scaphandre" ]] || { echo "ERROR: versions/scaphandre not found."; exit 1; }
+    [[ -f "bin/scaphandre" ]] || { echo "ERROR: bin/scaphandre not found."; exit 1; }
 }
 
 _reduce_noise() {
@@ -133,6 +133,11 @@ function init_structure {
         mkdir -p ./data/host/
     fi
 
+    if ! [[ -d ./data/overhead ]]; then
+        echo "Creating overhead folder..."
+        mkdir -p ./data/overhead/
+    fi
+
     echo "Cleaning up timestamp files and energy data..."
     > ./data/start
     > ./data/disabled
@@ -140,7 +145,7 @@ function init_structure {
     > ./data/stressor
     > ./data/stopped
     > ./data/energy.json
-    rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json 2>/dev/null || true
+    rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
 _warmup() {
@@ -223,7 +228,7 @@ init_structure
 _warmup
 
 echo "Starting energy measurement tool (once for all experiments)..."
-./versions/scaphandre -vvvv json --process-regex "^stress-ng.+" --file ./data/energy.json 2>tmp &
+./bin/scaphandre -vvvv json --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
 scaphandre_pid=$!
 echo "Scaphandre started with PID: ${scaphandre_pid}. Initializing 2s..."
 sleep 2

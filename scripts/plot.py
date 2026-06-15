@@ -51,7 +51,7 @@ def read_elapsed_times(elapsed_file: Path, start_file: Path) -> list[int]:
         return [int(line.strip()) - start_timestamps[i] for (i, line) in enumerate(f) if line.strip()]
 
 
-def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total: bool = False) -> list[tuple[float, float, float]]:
+def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total: bool = False) -> list[tuple[float, float, float, Optional[float]]]:
     """Load JSON measurements and convert timestamps to elapsed time."""
     try:
         with open(json_file) as f:
@@ -67,10 +67,11 @@ def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total
             continue
         elapsed = (int(ts) - start_timestamp)
         idle = item.get("idle", 0) or 0
+        host_total = item["total"] if "total" in item else None
         if total:
-            rows.append((float(elapsed), float(cons) + float(idle), 0.0))
+            rows.append((float(elapsed), float(cons) + float(idle), 0.0, None))
         else:
-            rows.append((float(elapsed), float(cons), float(idle)))
+            rows.append((float(elapsed), float(cons), float(idle), float(host_total) if host_total is not None else None))
     rows.sort(key=lambda x: x[0])
     return rows
 
@@ -141,10 +142,14 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
     all_measurements.sort(key=lambda x: x[0])
     time_to_consumptions = {}
     time_to_idles = {}
-    for time_val, consumption, idle in all_measurements:
+    time_to_totals = {}
+    has_total = any(r[3] is not None for r in all_measurements)
+    for time_val, consumption, idle, host_total in all_measurements:
         rounded_time = round(time_val)
         time_to_consumptions.setdefault(rounded_time, []).append(consumption)
         time_to_idles.setdefault(rounded_time, []).append(idle)
+        if has_total and host_total is not None:
+            time_to_totals.setdefault(rounded_time, []).append(host_total)
     
     averaged_times = sorted(time_to_consumptions.keys())
     
@@ -159,7 +164,7 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
     func = agg_funcs.get(agg_method, np.mean)
 
     # Calculate metrics
-    results = {'times': averaged_times}
+    results = {'times': averaged_times, 'has_total': has_total}
     
     for key, data_dict in [('cons', time_to_consumptions), ('idle', time_to_idles)]:
         results[f'{key}_agg'] = [func(data_dict[t]) for t in averaged_times]
@@ -167,6 +172,13 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
         results[f'{key}_p25'] = [np.percentile(data_dict[t], 25) for t in averaged_times]
         results[f'{key}_p75'] = [np.percentile(data_dict[t], 75) for t in averaged_times]
         results[f'{key}_p95'] = [np.percentile(data_dict[t], 95) for t in averaged_times]
+
+    if has_total:
+        total_times = [t for t in averaged_times if t in time_to_totals]
+        results['total_times'] = total_times
+        for suffix, fn in [('agg', func), ('p5', lambda v: np.percentile(v, 5)), ('p25', lambda v: np.percentile(v, 25)),
+                           ('p75', lambda v: np.percentile(v, 75)), ('p95', lambda v: np.percentile(v, 95))]:
+            results[f'total_{suffix}'] = [fn(time_to_totals[t]) for t in total_times]
 
     return results
 
@@ -194,6 +206,14 @@ def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg:
         ax.plot(times_arr, agg_data['idle_agg'], color=idle_color, linewidth=1.5, label=f"Idle ({agg_method})")
         ax.fill_between(times_arr, agg_data['idle_p25'], agg_data['idle_p75'], color=idle_color, alpha=0.3)
         ax.fill_between(times_arr, agg_data['idle_p5'], agg_data['idle_p95'], color=idle_color, alpha=0.1)
+
+    # Plot host total if present
+    if not total and agg_data.get('has_total'):
+        total_times_arr = np.array(agg_data['total_times'])
+        total_color = "tab:orange"
+        ax.plot(total_times_arr, agg_data['total_agg'], color=total_color, linewidth=1.5, label=f"Host Total ({agg_method})")
+        ax.fill_between(total_times_arr, agg_data['total_p25'], agg_data['total_p75'], color=total_color, alpha=0.3)
+        ax.fill_between(total_times_arr, agg_data['total_p5'], agg_data['total_p95'], color=total_color, alpha=0.1)
     
     # Add vertical event lines
     if disabled_avg is not None:
@@ -242,6 +262,12 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
         if not total and not no_idle:
             idle_arr = np.array([r[2] for r in rows])
             ax.plot(times_arr, idle_arr, linewidth=1, color=color, linestyle=":", label=f"Exp {exp_num} idle")
+
+        if not total and any(r[3] is not None for r in rows):
+            total_rows = [(r[0], r[3]) for r in rows if r[3] is not None]
+            total_times_arr = np.array([r[0] for r in total_rows])
+            total_arr = np.array([r[1] for r in total_rows])
+            ax.plot(total_times_arr, total_arr, linewidth=1, color=color, linestyle="--", label=f"Exp {exp_num} host total")
 
     vline_styles = [
         ("red", "C-states disabled"),
