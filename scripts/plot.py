@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from pathlib import Path
 from typing import Optional
@@ -34,21 +35,25 @@ def parse_experiment_range(range_str: str) -> set[int]:
     return result
 
 
-def read_start_timestamps(start_file: Path) -> list[int]:
-    """Read start timestamps, one per line for each experiment."""
-    if not start_file.exists():
-        return []
-    with open(start_file) as f:
-        return [int(line.strip()) for line in f if line.strip()]
+def read_timestamps_csv(csv_file: Path, start_col: str = "start") -> tuple[list[int], dict[str, list[int]]]:
+    """Read timestamps.csv and return (start_values, {col: [elapsed_times_per_experiment]}).
 
-
-def read_elapsed_times(elapsed_file: Path, start_file: Path) -> list[int]:
-    """Read elapsed times, one per line for each experiment."""
-    start_timestamps = read_start_timestamps(start_file)
-    if not elapsed_file.exists():
-        return []
-    with open(elapsed_file) as f:
-        return [int(line.strip()) - start_timestamps[i] for (i, line) in enumerate(f) if line.strip()]
+    All non-start columns are returned as elapsed times relative to the start column.
+    """
+    if not csv_file.exists():
+        return [], {}
+    with open(csv_file) as f:
+        reader = csv.DictReader(f)
+        rows = list(reader)
+        cols = reader.fieldnames or []
+    if not rows or start_col not in cols:
+        return [], {}
+    start_values = [int(row[start_col]) for row in rows]
+    elapsed: dict[str, list[int]] = {
+        col: [int(row[col]) - start_values[i] for i, row in enumerate(rows)]
+        for col in cols if col != start_col
+    }
+    return start_values, elapsed
 
 
 def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total: bool = False) -> list[tuple[float, float, float, Optional[float]]]:
@@ -76,11 +81,10 @@ def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total
     return rows
 
 
-def load_all_experiments(input_dir: Path, start_file: Path, total: bool, exp_range: set[int] = None) -> list[tuple[int, list[tuple[float, float, float]]]]:
+def load_all_experiments(input_dir: Path, start_values: list[int], total: bool, exp_range: set[int] = None) -> list[tuple[int, list[tuple[float, float, float]]]]:
     """Load experiment files sequentially, handling arbitrary numeric names and filtering."""
-    start_timestamps = read_start_timestamps(start_file)
-    if not start_timestamps:
-        raise SystemExit("No start timestamps found in start file")
+    if not start_values:
+        raise SystemExit("No start timestamps found in timestamps file")
 
     # Fetch and strictly sort numerically
     json_files = [f for f in input_dir.glob("*.json") if f.stem.isdigit()]
@@ -90,19 +94,18 @@ def load_all_experiments(input_dir: Path, start_file: Path, total: bool, exp_ran
         json_files = [f for f in json_files if int(f.stem) in exp_range]
 
     results = []
-    # Enumerate to map chronological execution order to start timestamps
     for exp_idx, json_file in enumerate(json_files):
         exp_num = int(json_file.stem)
-        
-        if exp_idx >= len(start_timestamps):
+
+        if exp_idx >= len(start_values):
             print(f"Warning: No start timestamp for chronological execution index {exp_idx} (File {json_file.name}), skipping")
             continue
-            
-        start_ts = start_timestamps[exp_idx]
+
+        start_ts = start_values[exp_idx]
         rows = load_and_timeslide_measurements(json_file, start_ts, total=total)
         if rows:
             results.append((exp_num, rows))
-            
+
     return results
 
 
@@ -183,8 +186,7 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
     return results
 
 
-def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg: Optional[float],
-                    enabled_avg: Optional[float], stopped_avg: Optional[float], out: Path,
+def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path,
                     experiments_count: int, legend: bool, total: bool, no_idle: bool, agg_method: str):
     """Plot aggregated consumption with IQR and 5th/95th percentile bands."""
     if not agg_data:
@@ -216,14 +218,10 @@ def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg:
         ax.fill_between(total_times_arr, agg_data['total_p5'], agg_data['total_p95'], color=total_color, alpha=0.1)
     
     # Add vertical event lines
-    if disabled_avg is not None:
-        ax.axvline(disabled_avg, color="red", linestyle="--", label=f"C-states disabled ({disabled_avg:.0f}s)")
-    if stressor_avg is not None:
-        ax.axvline(stressor_avg, color="orange", linestyle="--", label=f"Stressor started ({stressor_avg:.0f}s)")
-    if enabled_avg is not None:
-        ax.axvline(enabled_avg, color="green", linestyle="--", label=f"C-states enabled ({enabled_avg:.0f}s)")
-    if stopped_avg is not None:
-        ax.axvline(stopped_avg, color="purple", linestyle="--", label=f"Stressor stopped ({stopped_avg:.0f}s)")
+    for col, times in event_times.items():
+        if times:
+            avg = np.mean(times)
+            ax.axvline(avg, linestyle="--", label=f"{col} ({avg:.0f}s)")
     
     ax.set_xlabel("Elapsed Time (seconds)")
     ax.set_ylabel("Consumption (W)")
@@ -243,8 +241,7 @@ def plot_aggregated(agg_data: dict, disabled_avg: Optional[float], stressor_avg:
 
 
 def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float, float]]]],
-                      disabled_times: list[int], stressor_times: list[int], enabled_times: list[int],
-                      stopped_times: list[int], out: Path, legend: bool, total: bool, no_idle: bool):
+                      event_times: dict[str, list[int]], out: Path, legend: bool, total: bool, no_idle: bool):
     """Plot each experiment as a separate line without aggregation."""
     fig, ax = plt.subplots(figsize=(12, 5))
     colors = plt.cm.tab10.colors
@@ -269,19 +266,10 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
             total_arr = np.array([r[1] for r in total_rows])
             ax.plot(total_times_arr, total_arr, linewidth=1, color=color, linestyle="--", label=f"Exp {exp_num} host total")
 
-    vline_styles = [
-        ("red", "C-states disabled"),
-        ("orange", "Stressor started"),
-        ("green", "C-states enabled"),
-        ("purple", "Stressor stopped"),
-    ]
-    for times_list, (color, label) in zip(
-        [disabled_times, stressor_times, enabled_times, stopped_times],
-        vline_styles
-    ):
-        for j, t in enumerate(times_list):
-            ax.axvline(t, color=color, linestyle="--", alpha=0.6,
-                       label=f"{label} ({t}s)" if j == 0 else None)
+    for col, times in event_times.items():
+        for j, t in enumerate(times):
+            ax.axvline(t, linestyle="--", alpha=0.6,
+                       label=f"{col} ({t}s)" if j == 0 else None)
 
     ax.set_xlabel("Elapsed Time (seconds)")
     ax.set_ylabel("Consumption (W)")
@@ -299,9 +287,10 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--data-dir", default="data", help="Directory containing event timing files (start, disabled, stressor, enabled)")
+    p.add_argument("--data-dir", default="data", help="Directory containing timestamps.csv")
     p.add_argument("--input-dir", required=True, help="Directory containing experiment JSON files to plot")
     p.add_argument("--output", default="plots/consumption.png", help="Output image path")
+    p.add_argument("--start-column", default="start", help="Column name in timestamps.csv to use as timeslide base (default: start)")
     p.add_argument("--no-aggregate", action="store_true", help="Plot each experiment individually instead of aggregating")
     p.add_argument("--no-legend", action="store_true", help="Omit the legend from the plot")
     p.add_argument("--total", action="store_true", help="Sum consumption and idle into a single total energy series")
@@ -310,48 +299,34 @@ def main():
     p.add_argument("--remove-outliers", action="store_true", help="Apply IQR method on experiment means to drop outlier runs")
     p.add_argument("--agg", type=str, choices=["mean", "average", "median", "min", "max"], default="mean", help="Aggregation method (default: mean)")
     args = p.parse_args()
-    
+
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
-    start_file = data_dir / "start"
-    disabled_file = data_dir / "disabled"
-    stressor_file = data_dir / "stressor"
-    enabled_file = data_dir / "enabled"
-    stopped_file = data_dir / "stopped"
-    
+
     if not input_dir.exists():
         raise SystemExit(f"Input directory not found: {input_dir}")
-    
-    # Standardize 'average' to 'mean' if selected
+
     agg_method = "mean" if args.agg == "average" else args.agg
-    
+
+    start_values, event_times = read_timestamps_csv(data_dir / "timestamps.csv", args.start_column)
+
     exp_range = parse_experiment_range(args.experiments)
-    experiments_data = load_all_experiments(input_dir, start_file, args.total, exp_range)
-    
+    experiments_data = load_all_experiments(input_dir, start_values, args.total, exp_range)
+
     if args.remove_outliers:
         experiments_data = remove_outlier_experiments(experiments_data)
 
-    disabled_times = read_elapsed_times(disabled_file, start_file)
-    stressor_times = read_elapsed_times(stressor_file, start_file)
-    enabled_times = read_elapsed_times(enabled_file, start_file)
-    stopped_times = read_elapsed_times(stopped_file, start_file)
-
     if args.no_aggregate:
-        plot_no_aggregate(experiments_data, disabled_times, stressor_times, enabled_times, stopped_times,
-                          Path(args.output), legend=not args.no_legend, total=args.total, no_idle=args.no_idle)
+        plot_no_aggregate(experiments_data, event_times, Path(args.output),
+                          legend=not args.no_legend, total=args.total, no_idle=args.no_idle)
     else:
         agg_data = aggregate_measurements(experiments_data, agg_method)
-        disabled_avg = np.mean(disabled_times) if disabled_times else None
-        stressor_avg = np.mean(stressor_times) if stressor_times else None
-        enabled_avg = np.mean(enabled_times) if enabled_times else None
-        stopped_avg = np.mean(stopped_times) if stopped_times else None
-        
-        if disabled_avg: print(f"Disabled (avg): {disabled_avg:.2f}")
-        if stressor_avg: print(f"Stressor (avg): {stressor_avg:.2f}")
-        if enabled_avg: print(f"Enabled (avg): {enabled_avg:.2f}")
-        if stopped_avg: print(f"Stopped (avg): {stopped_avg:.2f}")
-        
-        plot_aggregated(agg_data, disabled_avg, stressor_avg, enabled_avg, stopped_avg, Path(args.output),
+
+        for col, times in event_times.items():
+            if times:
+                print(f"{col} (avg): {np.mean(times):.2f}")
+
+        plot_aggregated(agg_data, event_times, Path(args.output),
                         len(experiments_data), legend=not args.no_legend, total=args.total,
                         no_idle=args.no_idle, agg_method=agg_method)
 

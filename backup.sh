@@ -16,11 +16,15 @@ for f in "$HISTORIC/socket/"*.json "$HISTORIC/consumer/"*.json; do
     [[ "$n" =~ ^[0-9]+$ ]] && (( n > max )) && max=$n
 done
 
-# Append timestamp files (one line per experiment run, not overwritten)
-for ts in start disabled enabled stressor; do
-    src="./data/$ts"
-    [[ -f "$src" ]] && cat "$src" >> "$HISTORIC/$ts"
-done
+# Append timestamp rows (skip header if historic file already exists)
+src="./data/timestamps.csv"
+if [[ -f "$src" ]]; then
+    if [[ ! -f "$HISTORIC/timestamps.csv" ]]; then
+        cp "$src" "$HISTORIC/timestamps.csv"
+    else
+        tail -n +2 "$src" >> "$HISTORIC/timestamps.csv"
+    fi
+fi
 
 # Copy socket and consumer JSONs with renumbered filenames (old/ first, then upper)
 for dir in socket consumer; do

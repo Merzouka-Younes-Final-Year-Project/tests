@@ -15,7 +15,7 @@ METRIC="${1:-mape}"
 
 for v in versions/*/; do
     v="${v%/}"
-    [[ -f "$v/enabled" ]] || continue
+    [[ -f "$v/timestamps.csv" ]] || continue
     echo "=== $v ==="
 
     if [[ "$METRIC" != "overhead" ]]; then

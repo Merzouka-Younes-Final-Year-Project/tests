@@ -29,6 +29,21 @@ def read_lines(path: Path) -> list[str]:
         return [l.strip() for l in f if l.strip()]
 
 
+def read_timestamps_csv(csv_file: Path) -> tuple[list[int], list[int]]:
+    """Return (start_values, enabled_elapsed_values) from timestamps.csv."""
+    import csv
+    if not csv_file.exists():
+        raise SystemExit(f"File not found: {csv_file}")
+    with open(csv_file) as f:
+        reader = csv.DictReader(f)
+        rows = list(reader)
+    if not rows:
+        raise SystemExit(f"No data in {csv_file}")
+    starts  = [int(row["start"])   for row in rows]
+    enabled = [int(row["enabled"]) for row in rows]
+    return starts, enabled
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", default="data")
@@ -40,8 +55,7 @@ def main():
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
 
-    start_timestamps = [int(x) for x in read_lines(data_dir / "start")]
-    enabled_elapsed  = [int(x) for x in read_lines(data_dir / "enabled")]
+    start_timestamps, enabled_elapsed = read_timestamps_csv(data_dir / "timestamps.csv")
 
     if len(start_timestamps) != len(enabled_elapsed):
         raise SystemExit("Mismatch: number of start timestamps vs enabled timestamps")
