@@ -197,11 +197,7 @@ _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
 
     echo "Cleaning up timestamp files and energy data..."
-    > ./data/start
-    > ./data/disabled
-    > ./data/enabled
-    > ./data/stressor
-    > ./data/stopped
+    printf 'start,disabled,stressor,enabled,stopped\n' > ./data/timestamps.csv
     > ./data/energy.json
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
@@ -226,11 +222,12 @@ _run_experiment() {
 
     echo "=== Experiment ${experiment_index} ==="
 
-    echo "$(date +%s)" >> ./data/start
+    local TS_START TS_DISABLED TS_STRESSOR TS_ENABLED TS_STOPPED
+    TS_START=$(date +%s)
 
     # Step 1: disable C-states on idle cores → baseline (C-states off)
     echo "  Disabling C-states on idle cores (${IDLE_CPU_ARRAY[*]})..."
-    echo "$(date +%s)" >> ./data/disabled
+    TS_DISABLED=$(date +%s)
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
@@ -240,7 +237,7 @@ _run_experiment() {
 
     # Launch stressor on isolated CPU
     echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
-    echo "$(date +%s)" >> ./data/stressor
+    TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
         /home/merzouka/code/projects/pfe/tests/stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
@@ -250,13 +247,14 @@ _run_experiment() {
 
     # Step 2: re-enable C-states → dynamic C-state transition
     echo "  Enabling C-states..."
-    echo "$(date +%s)" >> ./data/enabled
+    TS_ENABLED=$(date +%s)
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
     wait "$stress_pid" 2>/dev/null || true
-    echo "$(date +%s)" >> ./data/stopped
+    TS_STOPPED=$(date +%s)
+    printf '%s,%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_STRESSOR" "$TS_ENABLED" "$TS_STOPPED" >> ./data/timestamps.csv
     echo "  Experiment ${experiment_index} done."
 }
 

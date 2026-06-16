@@ -83,19 +83,19 @@ echo "Max host experiment: $max_host"
 echo "Max overhead experiment: $max_overhead"
 echo "Starting new experiments from number: $next_exp"
 
-# Read start timestamps from the start file
-if [[ ! -f ./data/start ]]; then
-    echo "Error: ./data/start file not found!"
+# Read start timestamps from the timestamps csv
+if [[ ! -f ./data/timestamps.csv ]]; then
+    echo "Error: ./data/timestamps.csv file not found!"
     exit 1
 fi
 
-# Read all start timestamps into array
+# Read all start timestamps into array (first column, skip header)
 declare -a start_timestamps
 while IFS= read -r ts; do
     if [[ -n "$ts" ]]; then
         start_timestamps+=("$ts")
     fi
-done < ./data/start
+done < <(awk -F, 'NR>1 {print $1}' ./data/timestamps.csv)
 
 num_experiments=${#start_timestamps[@]}
 echo "Found $num_experiments experiment(s) to extract"
