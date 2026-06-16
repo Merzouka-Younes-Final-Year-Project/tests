@@ -230,6 +230,8 @@ N=${1:-1}
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  c-state.sh — ${N} repetition(s)"
+printf "  Estimated time: ~%d minutes\n" \
+    "$(( ( N * (STABILIZE + 4*DURATION + 8*INTER) + (N-1)*STABILIZE ) / 60 ))"
 echo "  DURATION=${DURATION}s  INTER=${INTER}s  STABILIZE=${STABILIZE}s"
 echo "  FREQUENCY=${FREQUENCY}MHz  IDLE_CPUS=${IDLE_CPU_ARRAY[*]}"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
