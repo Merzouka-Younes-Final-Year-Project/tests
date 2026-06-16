@@ -66,6 +66,12 @@ _load_env() {
         HW_FREQ_MIN_MHZ="${FREQUENCY_MIN:-400}"
         HW_FREQ_MAX_MHZ="${FREQUENCY_MAX:-4100}"
     fi
+
+    [[ -n "${IRQ_CPU:-}" ]] || { echo "ERROR: IRQ_CPU not set in .env"; exit 1; }
+    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
+    IRQ_AFFINITY_MASK=$(printf '%x' $(( 1 << IRQ_CPU )))
+    local num_cpus; num_cpus=$(nproc --all)
+    ALL_CPU_MASK=$(printf '%x' $(( (1 << num_cpus) - 1 )))
 }
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -90,6 +96,20 @@ _enable_cstates() {
     done
 }
 
+_pin_irqs() {
+    sudo systemctl stop irqbalance 2>/dev/null || true
+    for f in /proc/irq/*/smp_affinity; do
+        echo "$IRQ_AFFINITY_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
+    done
+}
+
+_reset_irqs() {
+    for f in /proc/irq/*/smp_affinity; do
+        echo "$ALL_CPU_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
+    done
+    sudo systemctl start irqbalance 2>/dev/null || true
+}
+
 ts() { date +%s; }
 
 # ─── Single full experiment ───────────────────────────────────────────────────
@@ -109,24 +129,24 @@ _run_experiment() {
     echo "  [exp ${idx}] start"
 
     # ── Phase 1: Freq only ────────────────────────────────────────────────────
-    echo "  [exp ${idx}] phase 1: set freq"
-    TS_P1_FREQ_SET=$(ts); _set_freq
+    echo "  [exp ${idx}] phase 1: set freq + pin IRQs"
+    TS_P1_FREQ_SET=$(ts); _set_freq; _pin_irqs
     sleep "${DURATION}"
-    echo "  [exp ${idx}] phase 1: reset freq"
-    TS_P1_FREQ_RESET=$(ts); _reset_freq
+    echo "  [exp ${idx}] phase 1: reset freq + reset IRQs"
+    TS_P1_FREQ_RESET=$(ts); _reset_freq; _reset_irqs
     sleep "${INTER}"
 
     # ── Phase 2: C-states only ────────────────────────────────────────────────
-    echo "  [exp ${idx}] phase 2: disable c-states"
-    TS_P2_CSTATE_DISABLED=$(ts); _disable_cstates
+    echo "  [exp ${idx}] phase 2: disable c-states + pin IRQs"
+    TS_P2_CSTATE_DISABLED=$(ts); _disable_cstates; _pin_irqs
     sleep "${DURATION}"
-    echo "  [exp ${idx}] phase 2: enable c-states"
-    TS_P2_CSTATE_ENABLED=$(ts); _enable_cstates
+    echo "  [exp ${idx}] phase 2: enable c-states + reset IRQs"
+    TS_P2_CSTATE_ENABLED=$(ts); _enable_cstates; _reset_irqs
     sleep "${INTER}"
 
     # ── Phase 3: Freq first, then C-states ───────────────────────────────────
-    echo "  [exp ${idx}] phase 3: set freq"
-    TS_P3_FREQ_SET=$(ts); _set_freq
+    echo "  [exp ${idx}] phase 3: set freq + pin IRQs"
+    TS_P3_FREQ_SET=$(ts); _set_freq; _pin_irqs
     sleep "${INTER}"
     echo "  [exp ${idx}] phase 3: disable c-states"
     TS_P3_CSTATE_DISABLED=$(ts); _disable_cstates
@@ -134,13 +154,13 @@ _run_experiment() {
     echo "  [exp ${idx}] phase 3: enable c-states"
     TS_P3_CSTATE_ENABLED=$(ts); _enable_cstates
     sleep "${INTER}"
-    echo "  [exp ${idx}] phase 3: reset freq"
-    TS_P3_FREQ_RESET=$(ts); _reset_freq
+    echo "  [exp ${idx}] phase 3: reset freq + reset IRQs"
+    TS_P3_FREQ_RESET=$(ts); _reset_freq; _reset_irqs
     sleep "${INTER}"
 
     # ── Phase 4: C-states first, then freq ───────────────────────────────────
-    echo "  [exp ${idx}] phase 4: disable c-states"
-    TS_P4_CSTATE_DISABLED=$(ts); _disable_cstates
+    echo "  [exp ${idx}] phase 4: disable c-states + pin IRQs"
+    TS_P4_CSTATE_DISABLED=$(ts); _disable_cstates; _pin_irqs
     sleep "${INTER}"
     echo "  [exp ${idx}] phase 4: set freq"
     TS_P4_FREQ_SET=$(ts); _set_freq
@@ -148,8 +168,8 @@ _run_experiment() {
     echo "  [exp ${idx}] phase 4: reset freq"
     TS_P4_FREQ_RESET=$(ts); _reset_freq
     sleep "${INTER}"
-    echo "  [exp ${idx}] phase 4: enable c-states"
-    TS_P4_CSTATE_ENABLED=$(ts); _enable_cstates
+    echo "  [exp ${idx}] phase 4: enable c-states + reset IRQs"
+    TS_P4_CSTATE_ENABLED=$(ts); _enable_cstates; _reset_irqs
     sleep "${INTER}"
 
     printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
