@@ -259,11 +259,7 @@ _init_dirs() {
 }
 
 _reset_data() {
-    > data/start
-    > data/disabled
-    > data/enabled
-    > data/stressor
-    > data/stopped
+    printf 'start,disabled,stressor,enabled,stopped\n' > data/timestamps.csv
     > data/energy.json
     rm -f data/socket/*.json data/consumer/*.json data/host/*.json data/overhead/*.json 2>/dev/null || true
 }
@@ -287,13 +283,14 @@ _run_experiment() {
     local idx=$1
     echo "  [exp ${idx}] start"
 
-    echo "$(date +%s)" >> data/start
+    local TS_START TS_DISABLED TS_STRESSOR TS_ENABLED TS_STOPPED
+    TS_START=$(date +%s)
 
     echo "  [exp ${idx}] waiting ${STABILIZE}s"
     sleep "${STABILIZE}"
 
     echo "  [exp ${idx}] disabling C-states on idle cores (${IDLE_CPU_ARRAY[*]})"
-    echo "$(date +%s)" >> data/disabled
+    TS_DISABLED=$(date +%s)
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
@@ -302,7 +299,7 @@ _run_experiment() {
     sleep "${STABILIZE}"
 
     echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
-    echo "$(date +%s)" >> data/stressor
+    TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
@@ -311,13 +308,14 @@ _run_experiment() {
     sleep "${STABILIZE}"
 
     echo "  [exp ${idx}] enabling C-states (paper Step 2 transition)"
-    echo "$(date +%s)" >> data/enabled
+    TS_ENABLED=$(date +%s)
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
     wait "$stress_pid" 2>/dev/null || true
-    echo "$(date +%s)" >> data/stopped
+    TS_STOPPED=$(date +%s)
+    printf '%s,%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_STRESSOR" "$TS_ENABLED" "$TS_STOPPED" >> data/timestamps.csv
     echo "  [exp ${idx}] done"
 }
 
@@ -466,7 +464,7 @@ for v in 1 2; do
     ./extract.sh
 
     echo "Saving version $v results..."
-    cp data/start data/disabled data/enabled data/stressor data/stopped data/energy.json \
+    cp data/timestamps.csv data/energy.json \
         "versions/$v/" 2>/dev/null || true
     cp data/socket/*.json  "versions/$v/socket/"  2>/dev/null || true
     cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
