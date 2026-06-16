@@ -7,10 +7,16 @@
 #   ./compare.sh <N>          Run N experiments per version (full pipeline)
 #   ./compare.sh plot [ARGS]  Re-generate plots only, passing ARGS to plotter
 #
-# Hardware layout (2 physical cores, 4 logical CPUs with HT):
-#   Physical core 0 → logical CPUs 0, 2  (active: OS, scaphandre)
+# CPU topology is read from .env (copy .env.example and configure per system).
+# Required variables:
+#   WORKLOAD_CPU   — single logical CPU for the stressor (isolcpus target)
+#   IDLE_CPUS      — comma-separated logical CPUs to hold idle (C-state targets)
+#   IRQ_CPU        — single logical CPU to receive all pinned IRQs
+#
+# Example (4-core HT, 2 physical cores):
+#   Physical core 0 → logical CPUs 0, 2  (active: OS, scaphandre, IRQ sink)
 #   Physical core 1 → logical CPUs 1, 3  (idle: C-state deep-sleep target)
-#   stress-ng pinned to CPU 2 (HT sibling on core 0, away from idle core)
+#   WORKLOAD_CPU=2  IDLE_CPUS=1,3  IRQ_CPU=0
 #
 # NOTE: 30 experiments per version is strongly recommended for statistical
 #       reliability. Estimated time for N=30: ~330 minutes (~5.5 hours).
@@ -19,8 +25,6 @@
 NUM_VERSIONS=2
 DIVIDER=1
 SEED=42
-WORKLOAD_CPU=2
-IDLE_CPUS="1 3"
 STRESS_DURATION=$(( 180 / DIVIDER ))
 STABILIZE=$(( 60  / DIVIDER ))
 WARMUP_DURATION=300
@@ -45,6 +49,59 @@ NOISY_SERVICES=(
     systemd-resolved  # DNS caching with timers
     upower            # power event polling
 )
+
+# ─── Load topology from .env ──────────────────────────────────────────────────
+
+_load_env() {
+    local env_file="${BASH_SOURCE[0]%/*}/.env"
+    [[ -f "$env_file" ]] || {
+        echo "ERROR: .env not found."
+        echo "  Copy .env.example to .env and configure for this system."
+        exit 1
+    }
+    # shellcheck source=/dev/null
+    source "$env_file"
+
+    # Validate required variables are set and non-empty
+    for var in WORKLOAD_CPU IDLE_CPUS IRQ_CPU; do
+        [[ -n "${!var:-}" ]] || {
+            echo "ERROR: $var is not set in .env"
+            exit 1
+        }
+    done
+
+    # Parse IDLE_CPUS: accepts isolcpus-style comma-separated list (e.g. "1,3" or "5-7,9")
+    # Expand any ranges (e.g. 5-7 → 5 6 7) then collect into array
+    IDLE_CPU_ARRAY=()
+    IFS=',' read -ra _raw_idle <<< "$IDLE_CPUS"
+    for _token in "${_raw_idle[@]}"; do
+        if [[ "$_token" =~ ^([0-9]+)-([0-9]+)$ ]]; then
+            for (( _c=${BASH_REMATCH[1]}; _c<=${BASH_REMATCH[2]}; _c++ )); do
+                IDLE_CPU_ARRAY+=("$_c")
+            done
+        elif [[ "$_token" =~ ^[0-9]+$ ]]; then
+            IDLE_CPU_ARRAY+=("$_token")
+        else
+            echo "ERROR: Unrecognised token '$_token' in IDLE_CPUS='$IDLE_CPUS'"
+            exit 1
+        fi
+    done
+    (( ${#IDLE_CPU_ARRAY[@]} > 0 )) || { echo "ERROR: IDLE_CPUS parsed to empty list"; exit 1; }
+
+    # IRQ_CPU must be a single integer and must not overlap with WORKLOAD_CPU
+    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
+    [[ "$WORKLOAD_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: WORKLOAD_CPU must be a single integer"; exit 1; }
+    if [[ "$IRQ_CPU" == "$WORKLOAD_CPU" ]]; then
+        echo "ERROR: IRQ_CPU ($IRQ_CPU) and WORKLOAD_CPU ($WORKLOAD_CPU) cannot be the same core."
+        exit 1
+    fi
+
+    # Precompute affinity masks
+    IRQ_AFFINITY_MASK=$(printf '%x' $(( 1 << IRQ_CPU )))
+    local num_cpus
+    num_cpus=$(nproc --all)
+    ALL_CPU_MASK=$(printf '%x' $(( (1 << num_cpus) - 1 )))
+}
 
 # ─── Functions ────────────────────────────────────────────────────────────────
 
@@ -105,10 +162,9 @@ _reduce_noise() {
         pkill -SIGRTMIN+1 i3blocks 2>/dev/null || true
     fi
 
-    # Pin all IRQs to CPU 0 (mask=1); keeps idle core 1 free of wakeups
-    # irqbalance is already stopped above
+    # Pin all IRQs to IRQ_CPU (irqbalance is already stopped above)
     for f in /proc/irq/*/smp_affinity; do
-        echo 1 | sudo tee "$f" >/dev/null 2>/dev/null || true
+        echo "$IRQ_AFFINITY_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
 
     # Lock experiment core frequency
@@ -126,9 +182,9 @@ _restore_noise() {
     cpupower idle-set --enable-all 2>/dev/null || true
     cpupower frequency-set -g performance -d 400MHz -u 4100MHz 2>/dev/null || true
 
-    # Restore IRQ affinity to all CPUs (4 logical CPUs → mask 0xf)
+    # Restore IRQ affinity to all logical CPUs
     for f in /proc/irq/*/smp_affinity; do
-        echo f | sudo tee "$f" >/dev/null 2>/dev/null || true
+        echo "$ALL_CPU_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
 
     for svc in "${NOISY_SERVICES[@]}"; do
@@ -157,14 +213,14 @@ _reset_data() {
 
 _warmup() {
     echo "=== Warmup (${WARMUP_DURATION}s, results discarded) ==="
-    # Disable C-states on idle core during warmup so the core is primed
-    for cpu in $IDLE_CPUS; do
+    # Disable C-states on idle cores during warmup so they are primed
+    for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "${WARMUP_DURATION}s" --cpu-method prime -q
-    for cpu in $IDLE_CPUS; do
+    for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
     echo "Warmup complete. Settling ${STABILIZE}s..."
@@ -180,10 +236,10 @@ _run_experiment() {
     echo "  [exp ${idx}] waiting ${STABILIZE}s"
     sleep "${STABILIZE}"
 
-    # Step 1: disable C-states on idle core → paper's baseline (C-states off)
-    echo "  [exp ${idx}] disabling C-states on idle core (${IDLE_CPUS})"
+    # Step 1: disable C-states on idle cores → paper's baseline (C-states off)
+    echo "  [exp ${idx}] disabling C-states on idle cores (${IDLE_CPU_ARRAY[*]})"
     echo "$(date +%s)" >> data/disabled
-    for cpu in $IDLE_CPUS; do
+    for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
 
@@ -203,7 +259,7 @@ _run_experiment() {
     # Step 2: re-enable C-states → paper's dynamic C-state transition
     echo "  [exp ${idx}] enabling C-states (paper Step 2 transition)"
     echo "$(date +%s)" >> data/enabled
-    for cpu in $IDLE_CPUS; do
+    for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
@@ -242,6 +298,8 @@ _run_plots() {
 
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
+_load_env
+
 if [[ "${1:-}" == "plot" ]]; then
     shift
     _run_plots "$@"
@@ -260,6 +318,7 @@ TIME_30=$(_estimate_minutes 30)
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Scaphandre Comparison — ${N} experiment(s) per version"
 printf "  Estimated total time: ~%d minutes\n" "$ESTIMATED"
+echo "  CPU topology: WORKLOAD=${WORKLOAD_CPU}  IDLE=${IDLE_CPU_ARRAY[*]}  IRQ_SINK=${IRQ_CPU}"
 if (( N < 30 )); then
     echo ""
     echo "  ⚠  30 experiments per version is strongly recommended for"
@@ -366,7 +425,6 @@ for v in 1 2; do
 
     _restore_noise
 
-
     if (( v == 1 )); then
         echo "Version 1 done. Settling ${STABILIZE}s before version 2..."
         sleep "${STABILIZE}"
@@ -378,7 +436,6 @@ echo "════════════════════════�
 echo "  Generating plots"
 echo "════════════════════════════════════════════════════"
 _run_plots
-
 
 echo ""
 echo "Done. Results in versions/1/ and versions/2/"
