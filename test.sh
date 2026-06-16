@@ -14,10 +14,13 @@ set -euo pipefail
 #   IRQ_CPU        — single logical CPU to receive all pinned IRQs
 # ─────────────────────────────────────────────────────────────────────────────
 
+# These defaults are overridden by .env values when set.
 DIVIDER=1
-STRESS_DURATION=$(( 180 / DIVIDER ))
-STABILIZE=$(( 60  / DIVIDER ))
+SEED=42
+STRESS_DURATION=180
+STABILIZE=60
 WARMUP_DURATION=300
+FREQUENCY=2000
 
 # Services stopped before experiments to eliminate polling/IRQ noise.
 # Restarted after. irqbalance listed first — it fights our IRQ pinning.
@@ -56,6 +59,13 @@ _load_env() {
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
 
+    # ── Optional overrides from .env (defaults set above) ────────────────────
+    if (( DIVIDER != 1 )); then
+        STRESS_DURATION=$(( STRESS_DURATION / DIVIDER ))
+        STABILIZE=$(( STABILIZE / DIVIDER ))
+        WARMUP_DURATION=$(( WARMUP_DURATION / DIVIDER ))
+    fi
+
     # Parse IDLE_CPUS: isolcpus-style comma-separated list with optional ranges
     IDLE_CPU_ARRAY=()
     IFS=',' read -ra _raw_idle <<< "$IDLE_CPUS"
@@ -80,10 +90,27 @@ _load_env() {
         exit 1
     fi
 
+    # ── Validate FREQUENCY ────────────────────────────────────────────────────
+    [[ "$FREQUENCY" =~ ^[0-9]+$ ]] || { echo "ERROR: FREQUENCY must be a positive integer (MHz)"; exit 1; }
+
     IRQ_AFFINITY_MASK=$(printf '%x' $(( 1 << IRQ_CPU )))
     local num_cpus
     num_cpus=$(nproc --all)
     ALL_CPU_MASK=$(printf '%x' $(( (1 << num_cpus) - 1 )))
+
+    # ── Read hardware frequency limits for restore ────────────────────────────
+    local cpufreq_dir="/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq"
+    if [[ -r "${cpufreq_dir}/cpuinfo_min_freq" && -r "${cpufreq_dir}/cpuinfo_max_freq" ]]; then
+        HW_FREQ_MIN_KHZ=$(cat "${cpufreq_dir}/cpuinfo_min_freq")
+        HW_FREQ_MAX_KHZ=$(cat "${cpufreq_dir}/cpuinfo_max_freq")
+        HW_FREQ_MIN_MHZ=$(( HW_FREQ_MIN_KHZ / 1000 ))
+        HW_FREQ_MAX_MHZ=$(( HW_FREQ_MAX_KHZ / 1000 ))
+    else
+        echo "WARNING: Cannot read cpuinfo_{min,max}_freq for cpu${WORKLOAD_CPU}."
+        echo "  Falling back to FREQUENCY_MIN=${FREQUENCY_MIN:-400} and FREQUENCY_MAX=${FREQUENCY_MAX:-4100} from .env."
+        HW_FREQ_MIN_MHZ="${FREQUENCY_MIN:-400}"
+        HW_FREQ_MAX_MHZ="${FREQUENCY_MAX:-4100}"
+    fi
 }
 
 # ─── Functions ────────────────────────────────────────────────────────────────
@@ -135,7 +162,8 @@ _reduce_noise() {
     done
 
     # Lock workload core frequency for reproducibility
-    cpupower frequency-set -g performance -u 2000MHz -d 2000MHz
+    echo "  Locking CPU ${WORKLOAD_CPU} to ${FREQUENCY} MHz (FREQUENCY from .env)"
+    cpupower frequency-set -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
 
     echo "System tuned. Settling 10s..."
     sleep 10
@@ -147,7 +175,11 @@ _restore_noise() {
     echo 2 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
     echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
     cpupower idle-set --enable-all 2>/dev/null || true
-    cpupower frequency-set -g performance -d 400MHz -u 4100MHz 2>/dev/null || true
+    # Restore frequency to hardware limits (read from cpuinfo_{min,max}_freq at startup).
+    echo "  Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
+    cpupower frequency-set -g performance \
+        -d "${HW_FREQ_MIN_MHZ}MHz" \
+        -u "${HW_FREQ_MAX_MHZ}MHz" 2>/dev/null || true
 
     # Restore IRQ affinity to all logical CPUs
     for f in /proc/irq/*/smp_affinity; do
@@ -244,6 +276,8 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  Scaphandre Test — ${N} experiment(s)"
 printf "  Estimated total time: ~%d minutes\n" "$ESTIMATED"
 echo "  CPU topology: WORKLOAD=${WORKLOAD_CPU}  IDLE=${IDLE_CPU_ARRAY[*]}  IRQ_SINK=${IRQ_CPU}"
+echo "  Frequency: ${FREQUENCY} MHz (restore range: ${HW_FREQ_MIN_MHZ}–${HW_FREQ_MAX_MHZ} MHz)"
+echo "  Timings: STRESS=${STRESS_DURATION}s  STABILIZE=${STABILIZE}s  WARMUP=${WARMUP_DURATION}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 

@@ -92,6 +92,19 @@ _load_env() {
         WARMUP_DURATION=$(( WARMUP_DURATION / DIVIDER ))
     fi
 
+    # ── Optional overrides from .env (defaults set above) ────────────────────
+    # DIVIDER, SEED, STRESS_DURATION, STABILIZE, WARMUP_DURATION, FREQUENCY
+    # are already set to defaults; source "$env_file" above may have overridden them.
+    # Apply DIVIDER scaling now (only if durations were not set directly in .env).
+    # If DIVIDER != 1 and individual durations were NOT overridden in .env,
+    # scale the defaults. To keep things predictable we always apply DIVIDER
+    # to whatever the current values are after sourcing .env.
+    if (( DIVIDER != 1 )); then
+        STRESS_DURATION=$(( STRESS_DURATION / DIVIDER ))
+        STABILIZE=$(( STABILIZE / DIVIDER ))
+        WARMUP_DURATION=$(( WARMUP_DURATION / DIVIDER ))
+    fi
+
     # ── Parse IDLE_CPUS ───────────────────────────────────────────────────────
     # Accepts isolcpus-style comma-separated list (e.g. "1,3" or "5-7,9").
     # Expand ranges then collect into array.
