@@ -7,27 +7,35 @@
 #   ./compare.sh <N>          Run N experiments per version (full pipeline)
 #   ./compare.sh plot [ARGS]  Re-generate plots only, passing ARGS to plotter
 #
-# CPU topology is read from .env (copy .env.example and configure per system).
-# Required variables:
-#   WORKLOAD_CPU   — single logical CPU for the stressor (isolcpus target)
-#   IDLE_CPUS      — comma-separated logical CPUs to hold idle (C-state targets)
-#   IRQ_CPU        — single logical CPU to receive all pinned IRQs
+# CPU topology and experiment parameters are read from .env
+# (copy .env.example and configure per system).
 #
-# Example (4-core HT, 2 physical cores):
-#   Physical core 0 → logical CPUs 0, 2  (active: OS, scaphandre, IRQ sink)
-#   Physical core 1 → logical CPUs 1, 3  (idle: C-state deep-sleep target)
-#   WORKLOAD_CPU=2  IDLE_CPUS=1,3  IRQ_CPU=0
+# Required variables:
+#   WORKLOAD_CPU      — single logical CPU for the stressor (isolcpus target)
+#   IDLE_CPUS         — comma-separated logical CPUs to hold idle (C-state targets)
+#   IRQ_CPU           — single logical CPU to receive all pinned IRQs
+#
+# Optional variables (defaults shown):
+#   FREQUENCY         — fixed CPU frequency for experiment core in MHz (default: 2000)
+#   STRESS_DURATION   — duration of each stress phase in seconds (default: 180)
+#   STABILIZE         — settling/cooldown time in seconds (default: 60)
+#   WARMUP_DURATION   — warmup phase duration in seconds (default: 300)
+#   SEED              — RNG seed for schedule randomisation (default: 42)
+#   DIVIDER           — scale factor applied to all durations (default: 1)
 #
 # NOTE: 30 experiments per version is strongly recommended for statistical
 #       reliability. Estimated time for N=30: ~330 minutes (~5.5 hours).
 # ─────────────────────────────────────────────────────────────────────────────
 
 NUM_VERSIONS=2
+
+# These defaults are overridden by .env values when set.
 DIVIDER=1
 SEED=42
-STRESS_DURATION=$(( 180 / DIVIDER ))
-STABILIZE=$(( 60  / DIVIDER ))
+STRESS_DURATION=180
+STABILIZE=60
 WARMUP_DURATION=300
+FREQUENCY=2000
 
 # Services stopped before experiments to eliminate polling/IRQ noise.
 # Restarted after. Ordered: irqbalance first (it fights our IRQ pinning).
@@ -62,7 +70,7 @@ _load_env() {
     # shellcheck source=/dev/null
     source "$env_file"
 
-    # Validate required variables are set and non-empty
+    # ── Required variables ────────────────────────────────────────────────────
     for var in WORKLOAD_CPU IDLE_CPUS IRQ_CPU; do
         [[ -n "${!var:-}" ]] || {
             echo "ERROR: $var is not set in .env"
@@ -70,8 +78,23 @@ _load_env() {
         }
     done
 
-    # Parse IDLE_CPUS: accepts isolcpus-style comma-separated list (e.g. "1,3" or "5-7,9")
-    # Expand any ranges (e.g. 5-7 → 5 6 7) then collect into array
+
+    # ── Optional overrides from .env (defaults set above) ────────────────────
+    # DIVIDER, SEED, STRESS_DURATION, STABILIZE, WARMUP_DURATION, FREQUENCY
+    # are already set to defaults; source "$env_file" above may have overridden them.
+    # Apply DIVIDER scaling now (only if durations were not set directly in .env).
+    # If DIVIDER != 1 and individual durations were NOT overridden in .env,
+    # scale the defaults. To keep things predictable we always apply DIVIDER
+    # to whatever the current values are after sourcing .env.
+    if (( DIVIDER != 1 )); then
+        STRESS_DURATION=$(( STRESS_DURATION / DIVIDER ))
+        STABILIZE=$(( STABILIZE / DIVIDER ))
+        WARMUP_DURATION=$(( WARMUP_DURATION / DIVIDER ))
+    fi
+
+    # ── Parse IDLE_CPUS ───────────────────────────────────────────────────────
+    # Accepts isolcpus-style comma-separated list (e.g. "1,3" or "5-7,9").
+    # Expand ranges then collect into array.
     IDLE_CPU_ARRAY=()
     IFS=',' read -ra _raw_idle <<< "$IDLE_CPUS"
     for _token in "${_raw_idle[@]}"; do
@@ -88,26 +111,44 @@ _load_env() {
     done
     (( ${#IDLE_CPU_ARRAY[@]} > 0 )) || { echo "ERROR: IDLE_CPUS parsed to empty list"; exit 1; }
 
-    # IRQ_CPU must be a single integer and must not overlap with WORKLOAD_CPU
-    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
+    # ── Validate CPU identifiers ──────────────────────────────────────────────
+    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]]      || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
     [[ "$WORKLOAD_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: WORKLOAD_CPU must be a single integer"; exit 1; }
     if [[ "$IRQ_CPU" == "$WORKLOAD_CPU" ]]; then
         echo "ERROR: IRQ_CPU ($IRQ_CPU) and WORKLOAD_CPU ($WORKLOAD_CPU) cannot be the same core."
         exit 1
     fi
 
-    # Precompute affinity masks
+    # ── Validate FREQUENCY ────────────────────────────────────────────────────
+    [[ "$FREQUENCY" =~ ^[0-9]+$ ]] || { echo "ERROR: FREQUENCY must be a positive integer (MHz)"; exit 1; }
+
+    # ── Precompute affinity masks ─────────────────────────────────────────────
     IRQ_AFFINITY_MASK=$(printf '%x' $(( 1 << IRQ_CPU )))
     local num_cpus
     num_cpus=$(nproc --all)
     ALL_CPU_MASK=$(printf '%x' $(( (1 << num_cpus) - 1 )))
+
+    # ── Read hardware frequency limits for restore ────────────────────────────
+    # cpuinfo_{min,max}_freq are reported by the driver as the hardware limits —
+    # they are never altered by userspace and are the closest thing to "factory
+    # defaults" that cpupower exposes.
+    local cpufreq_dir="/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq"
+    if [[ -r "${cpufreq_dir}/cpuinfo_min_freq" && -r "${cpufreq_dir}/cpuinfo_max_freq" ]]; then
+        HW_FREQ_MIN_KHZ=$(cat "${cpufreq_dir}/cpuinfo_min_freq")
+        HW_FREQ_MAX_KHZ=$(cat "${cpufreq_dir}/cpuinfo_max_freq")
+        HW_FREQ_MIN_MHZ=$(( HW_FREQ_MIN_KHZ / 1000 ))
+        HW_FREQ_MAX_MHZ=$(( HW_FREQ_MAX_KHZ / 1000 ))
+    else
+        echo "WARNING: Cannot read cpuinfo_{min,max}_freq for cpu${WORKLOAD_CPU}."
+        echo "  Falling back to FREQUENCY_MIN=${FREQUENCY_MIN:-400} and FREQUENCY_MAX=${FREQUENCY_MAX:-4100} from .env."
+        HW_FREQ_MIN_MHZ="${FREQUENCY_MIN:-400}"
+        HW_FREQ_MAX_MHZ="${FREQUENCY_MAX:-4100}"
+    fi
 }
 
 # ─── Functions ────────────────────────────────────────────────────────────────
 
 _estimate_minutes() {
-    # per_version = N*(stabilize + stress + stabilize) + (N-1)*stabilize
-    # total = 2*per_version + warmup + between_versions_stabilize
     local n=$1
     local per_version=$(( n * (2 * STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
     local total=$(( NUM_VERSIONS * per_version + WARMUP_DURATION * NUM_VERSIONS + STABILIZE ))
@@ -131,8 +172,6 @@ _check_prerequisites() {
 }
 
 _build_schedule() {
-    # Returns a space-separated list of version numbers (1s and 2s), length 2*N,
-    # balanced and seeded for reproducibility.
     local n=$1 seed=$2
     python3 - <<EOF
 import random
@@ -156,19 +195,18 @@ _reduce_noise() {
     echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
     echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
 
-    # Brightness ~10% to reduce backlight/GPU power noise
     if command -v brightnessctl &>/dev/null; then
         brightnessctl set "10%" 2>/dev/null || true
         pkill -SIGRTMIN+1 i3blocks 2>/dev/null || true
     fi
 
-    # Pin all IRQs to IRQ_CPU (irqbalance is already stopped above)
     for f in /proc/irq/*/smp_affinity; do
         echo "$IRQ_AFFINITY_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
 
-    # Lock experiment core frequency
-    cpupower frequency-set -g performance -u 2000MHz -d 2000MHz
+    # Lock experiment core to the configured frequency.
+    echo "  Locking CPU ${WORKLOAD_CPU} to ${FREQUENCY} MHz (FREQUENCY from .env)"
+    cpupower frequency-set -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
 
     echo "System tuned. Settling 10s..."
     sleep 10
@@ -180,9 +218,15 @@ _restore_noise() {
     echo 2 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
     echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
     cpupower idle-set --enable-all 2>/dev/null || true
-    cpupower frequency-set -g performance -d 400MHz -u 4100MHz 2>/dev/null || true
 
-    # Restore IRQ affinity to all logical CPUs
+    # Restore frequency to hardware limits (read from cpuinfo_{min,max}_freq at
+    # startup; fall back to FREQUENCY_MIN / FREQUENCY_MAX from .env if sysfs
+    # was unavailable).
+    echo "  Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
+    cpupower frequency-set -g performance \
+        -d "${HW_FREQ_MIN_MHZ}MHz" \
+        -u "${HW_FREQ_MAX_MHZ}MHz" 2>/dev/null || true
+
     for f in /proc/irq/*/smp_affinity; do
         echo "$ALL_CPU_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
@@ -213,7 +257,6 @@ _reset_data() {
 
 _warmup() {
     echo "=== Warmup (${WARMUP_DURATION}s, results discarded) ==="
-    # Disable C-states on idle cores during warmup so they are primed
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
@@ -236,7 +279,6 @@ _run_experiment() {
     echo "  [exp ${idx}] waiting ${STABILIZE}s"
     sleep "${STABILIZE}"
 
-    # Step 1: disable C-states on idle cores → paper's baseline (C-states off)
     echo "  [exp ${idx}] disabling C-states on idle cores (${IDLE_CPU_ARRAY[*]})"
     echo "$(date +%s)" >> data/disabled
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
@@ -246,17 +288,15 @@ _run_experiment() {
     echo "  [exp ${idx}] stabilizing ${STABILIZE}s"
     sleep "${STABILIZE}"
 
-    # Launch stressor on isolated CPU
     echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
     echo "$(date +%s)" >> data/stressor
     taskset -c "${WORKLOAD_CPU}" \
-        /home/merzouka/code/projects/pfe/tests/stress-ng \
+        ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
     local stress_pid=$!
 
     sleep "${STABILIZE}"
 
-    # Step 2: re-enable C-states → paper's dynamic C-state transition
     echo "  [exp ${idx}] enabling C-states (paper Step 2 transition)"
     echo "$(date +%s)" >> data/enabled
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
@@ -319,6 +359,8 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  Scaphandre Comparison — ${N} experiment(s) per version"
 printf "  Estimated total time: ~%d minutes\n" "$ESTIMATED"
 echo "  CPU topology: WORKLOAD=${WORKLOAD_CPU}  IDLE=${IDLE_CPU_ARRAY[*]}  IRQ_SINK=${IRQ_CPU}"
+echo "  Frequency: ${FREQUENCY} MHz (restore range: ${HW_FREQ_MIN_MHZ}–${HW_FREQ_MAX_MHZ} MHz)"
+echo "  Timings: STRESS=${STRESS_DURATION}s  STABILIZE=${STABILIZE}s  WARMUP=${WARMUP_DURATION}s  SEED=${SEED}"
 if (( N < 30 )); then
     echo ""
     echo "  ⚠  30 experiments per version is strongly recommended for"
@@ -330,7 +372,6 @@ sleep 4
 
 _check_prerequisites
 
-# Archive previous results
 TS=$(date +%Y%m%d_%H%M%S)
 for v in 1 2; do
     if compgen -G "versions/$v" >/dev/null 2>&1; then
@@ -348,7 +389,6 @@ done
 
 _init_dirs
 
-# Build interleaved schedule and split by version
 read -ra SCHEDULE <<< "$(_build_schedule "$N" "$SEED")"
 echo ""
 echo "Randomized schedule (seed=${SEED}): ${SCHEDULE[*]}"
@@ -377,7 +417,6 @@ for v in 1 2; do
     cp "bin/v${v}" bin/scaphandre
     chmod +x bin/scaphandre
 
-    # Start scaphandre once for all experiments of this version
     ./bin/scaphandre -vvvv json \
         --process-regex "^stress-ng.+|scaphandre" \
         --file ./data/energy.json \
@@ -386,7 +425,6 @@ for v in 1 2; do
     echo "Scaphandre PID ${SC_PID}. Initializing 2s..."
     sleep 2
 
-    # Get this version's slot list
     if (( v == 1 )); then
         slots=("${v1_slots[@]}")
     else
@@ -414,7 +452,6 @@ for v in 1 2; do
     echo "Extracting..."
     ./extract.sh
 
-    # Save results
     echo "Saving version $v results..."
     cp data/start data/disabled data/enabled data/stressor data/stopped data/energy.json \
         "versions/$v/" 2>/dev/null || true
