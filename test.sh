@@ -261,13 +261,49 @@ _run_experiment() {
     echo "  Experiment ${experiment_index} done."
 }
 
+_run_plots() {
+    local extra_args=("$@")
+    echo "=== Generating plots ==="
+    local data_dir="data"
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/socket" \
+        --output "$data_dir/consumption_socket.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/consumer" \
+        --output "$data_dir/consumption_consumer.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/host" \
+        --output "$data_dir/consumption_host.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/overhead" \
+        --output "$data_dir/consumption_overhead.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    for core_dir in "$data_dir/cores/"/*/; do
+        [[ -d "$core_dir" ]] || continue
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" --input-dir "$core_dir" \
+            --output "$core_dir/consumption.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    done
+    echo "Plots done. Results in ./data/"
+}
+
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
 _load_env
 
+if [[ "${1:-}" == "plot" ]]; then
+    shift
+    _run_plots "$@"
+    exit 0
+fi
+
 N=${1:-1}
 if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
-    echo "Usage: $0 [N]"
+    echo "Usage: $0 [N]  or  $0 plot [plot-args]"
     exit 1
 fi
 
@@ -314,5 +350,8 @@ echo "All experiments complete. Extracting data..."
 
 _restore_noise
 
+_run_plots
+
 echo ""
 echo "Done. Results in ./data/"
+echo "Re-plot anytime:  ./test.sh plot [extra-args]"
