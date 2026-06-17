@@ -38,7 +38,7 @@ INTER=30
 DURATION=60
 FREQUENCY=2000
 
-DATA_DIR="data/workload-vs-idle"
+DATA_DIR="data"
 TIMESTAMPS_CSV="${DATA_DIR}/timestamps.csv"
 ENERGY_JSON="data/energy.json"
 
@@ -220,7 +220,11 @@ _plot() {
     mkdir -p plots
     venv/bin/python scripts/plot.py \
         --data-dir "$DATA_DIR" \
-        --input-dir "${DATA_DIR}/host" \
+        --input-dir "${DATA_DIR}/workload-vs-idle/host" \
+        --output "plots/workload-vs-idle.png" \
+    venv/bin/python scripts/plot.py \
+        --data-dir "data" \
+        --input-dir "data/workload-vs-idle/host" \
         --output "plots/workload-vs-idle.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
     echo "→ plots/workload-vs-idle.png"
