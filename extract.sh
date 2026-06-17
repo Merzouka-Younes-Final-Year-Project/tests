@@ -43,7 +43,7 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
 ]" > "./data/host/$exp_num.json"
 
     # Extract per-core data for this experiment's time range
-    cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" '
+    cat ./data/energy.json | grep -aE '{.+' | jq -c --arg start "$start_ts" --arg end "$end_ts" '
         select(.cores) |
         .cores[] |
         select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber)) |
