@@ -41,6 +41,26 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
     echo "[
 $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.host.timestamp >= ($start | tonumber) and .host.timestamp < ($end | tonumber)) | {consumption: .host.consumption, timestamp: .host.timestamp, idle: (.idle // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/host/$exp_num.json"
+
+    # Extract per-core data for this experiment's time range
+    cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" '
+        select(.cores) |
+        .cores[] |
+        select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber)) |
+        {id: .id, consumption: .consumption, timestamp: .timestamp}
+    ' 2>/dev/null | while IFS= read -r line; do
+        core_id=$(echo "$line" | jq -r '.id')
+        mkdir -p "./data/cores/$core_id"
+        echo "$line" >> "./data/cores/$core_id/$exp_num.ndjson"
+    done
+    for core_dir in ./data/cores/*/; do
+        core_id=$(basename "$core_dir")
+        local ndjson="$core_dir/$exp_num.ndjson"
+        if [[ -f "$ndjson" ]]; then
+            echo "[$(sed '$!s/}$/},/' "$ndjson")]" > "$core_dir/$exp_num.json"
+            rm "$ndjson"
+        fi
+    done
 }
 
 # Main extraction logic
@@ -70,17 +90,32 @@ if [[ -n "$(find ./data/overhead -maxdepth 1 -name "*.json" -type f)" ]]; then
     mv ./data/overhead/*.json ./data/overhead/old/ 2>/dev/null || true
 fi
 
+# Archive existing core dirs
+max_cores=0
+if [[ -d ./data/cores ]]; then
+    for core_dir in ./data/cores/*/; do
+        [[ -d "$core_dir" ]] || continue
+        mkdir -p "$core_dir/old"
+        if [[ -n "$(find "$core_dir" -maxdepth 1 -name "*.json" -type f)" ]]; then
+            mv "$core_dir"*.json "$core_dir/old/" 2>/dev/null || true
+        fi
+        m=$(get_max_experiment_number "$core_dir/old")
+        (( m > max_cores )) && max_cores=$m
+    done
+fi
+
 # Get max experiment numbers from old directories
 max_consumer=$(get_max_experiment_number "./data/consumer/old")
 max_socket=$(get_max_experiment_number "./data/socket/old")
 max_host=$(get_max_experiment_number "./data/host/old")
 max_overhead=$(get_max_experiment_number "./data/overhead/old")
-next_exp=$(( $(echo "$max_consumer $max_socket $max_host $max_overhead" | awk '{m=$1; for(i=2;i<=NF;i++) if($i>m)m=$i; print m}') + 1 ))
+next_exp=$(( $(echo "$max_consumer $max_socket $max_host $max_overhead $max_cores" | awk '{m=$1; for(i=2;i<=NF;i++) if($i>m)m=$i; print m}') + 1 ))
 
 echo "Max consumer experiment: $max_consumer"
 echo "Max socket experiment: $max_socket"
 echo "Max host experiment: $max_host"
 echo "Max overhead experiment: $max_overhead"
+echo "Max cores experiment: $max_cores"
 echo "Starting new experiments from number: $next_exp"
 
 # Read start timestamps from the timestamps csv

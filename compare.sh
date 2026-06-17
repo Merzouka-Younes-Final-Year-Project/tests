@@ -253,7 +253,7 @@ _restore_noise() {
 
 _init_dirs() {
     for v in 1 2; do
-        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host" "versions/$v/overhead"
+        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host" "versions/$v/overhead" "versions/$v/cores"
     done
     mkdir -p data/socket data/consumer data/host data/overhead
 }
@@ -262,6 +262,7 @@ _reset_data() {
     printf 'start,disabled,stressor,enabled,stopped\n' > data/timestamps.csv
     > data/energy.json
     rm -f data/socket/*.json data/consumer/*.json data/host/*.json data/overhead/*.json 2>/dev/null || true
+    rm -rf data/cores
 }
 
 _warmup() {
@@ -342,7 +343,15 @@ _run_plots() {
             --data-dir "$dir" --input-dir "$dir/overhead" \
             --output "$dir/consumption_overhead.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        echo "  → versions/$v/consumption_{socket,consumer,host,overhead}.png"
+        for core_dir in "$dir/cores/"/*/; do
+            [[ -d "$core_dir" ]] || continue
+            core_id=$(basename "$core_dir")
+            venv/bin/python scripts/plot.py \
+                --data-dir "$dir" --input-dir "$core_dir" \
+                --output "$core_dir/consumption.png" \
+                "${extra_args[@]+"${extra_args[@]}"}"
+        done
+        echo "  → versions/$v/consumption_{socket,consumer,host,overhead}.png + cores/*/consumption.png"
     done
     echo "Plots done."
 }
@@ -470,6 +479,11 @@ for v in 1 2; do
     cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
     cp data/host/*.json    "versions/$v/host/"    2>/dev/null || true
     cp data/overhead/*.json "versions/$v/overhead/" 2>/dev/null || true
+    for core_dir in data/cores/*/; do
+        core_id=$(basename "$core_dir")
+        mkdir -p "versions/$v/cores/$core_id"
+        cp "$core_dir"*.json "versions/$v/cores/$core_id/" 2>/dev/null || true
+    done
 
     _restore_noise
 
