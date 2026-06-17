@@ -431,7 +431,7 @@ for v in 1 2; do
     ./bin/scaphandre -vvvv json \
         --process-regex "^stress-ng.+|scaphandre" \
         --file ./data/energy.json \
-        2>tmp &
+        2> "./versions/$v/log" &
     SC_PID=$!
     echo "Scaphandre PID ${SC_PID}. Initializing 2s..."
     sleep 2
