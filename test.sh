@@ -197,7 +197,7 @@ _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
 
     echo "Cleaning up timestamp files and energy data..."
-    printf 'start,disabled,stressor,enabled,stopped\n' > ./data/timestamps.csv
+    printf 'start,disabled,enabled,stopped\n' > ./data/timestamps.csv
     > ./data/energy.json
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
@@ -222,8 +222,19 @@ _run_experiment() {
 
     echo "=== Experiment ${experiment_index} ==="
 
-    local TS_START TS_DISABLED TS_STRESSOR TS_ENABLED TS_STOPPED
+    local TS_START TS_DISABLED TS_ENABLED TS_STOPPED
     TS_START=$(date +%s)
+
+    # Launch stressor on isolated CPU
+    echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
+    TS_STRESSOR=$(date +%s)
+    taskset -c "${WORKLOAD_CPU}" \
+        /home/merzouka/code/projects/pfe/tests/stress-ng \
+        -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
+    local stress_pid=$!
+
+    echo "  Stabilizing ${STABILIZE}s..."
+    sleep "${STABILIZE}"
 
     # Step 1: disable C-states on idle cores → baseline (C-states off)
     echo "  Disabling C-states on idle cores (${IDLE_CPU_ARRAY[*]})..."
@@ -235,16 +246,6 @@ _run_experiment() {
     echo "  Stabilizing ${STABILIZE}s..."
     sleep "${STABILIZE}"
 
-    # Launch stressor on isolated CPU
-    echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
-    TS_STRESSOR=$(date +%s)
-    taskset -c "${WORKLOAD_CPU}" \
-        /home/merzouka/code/projects/pfe/tests/stress-ng \
-        -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
-    local stress_pid=$!
-
-    sleep "${STABILIZE}"
-
     # Step 2: re-enable C-states → dynamic C-state transition
     echo "  Enabling C-states..."
     TS_ENABLED=$(date +%s)
@@ -254,7 +255,7 @@ _run_experiment() {
 
     wait "$stress_pid" 2>/dev/null || true
     TS_STOPPED=$(date +%s)
-    printf '%s,%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_STRESSOR" "$TS_ENABLED" "$TS_STOPPED" >> ./data/timestamps.csv
+    printf '%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" >> ./data/timestamps.csv
     echo "  Experiment ${experiment_index} done."
 }
 
