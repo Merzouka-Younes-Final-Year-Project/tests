@@ -229,8 +229,8 @@ _run_experiment() {
     echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
     TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
-        /home/merzouka/code/projects/pfe/tests/stress-ng \
-        -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
+        ./stress-ng \
+        -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
 
     echo "  Stabilizing ${STABILIZE}s..."

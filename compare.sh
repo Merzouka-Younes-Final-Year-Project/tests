@@ -290,7 +290,7 @@ _run_experiment() {
     echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
-        -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
+        -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
 
     echo "  [exp ${idx}] waiting ${STABILIZE}s"
