@@ -209,7 +209,7 @@ _warmup() {
     done
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
-        -c 1 -t "${WARMUP_DURATION}s" --cpu-method prime -q
+        -c 1 -t "${WARMUP_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
