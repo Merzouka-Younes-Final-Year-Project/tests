@@ -259,7 +259,7 @@ _init_dirs() {
 }
 
 _reset_data() {
-    printf 'start,disabled,stressor,enabled,stopped\n' > data/timestamps.csv
+    printf 'start,disabled,enabled,stopped\n' > data/timestamps.csv
     > data/energy.json
     rm -f data/socket/*.json data/consumer/*.json data/host/*.json data/overhead/*.json 2>/dev/null || true
     rm -rf data/cores
@@ -284,8 +284,14 @@ _run_experiment() {
     local idx=$1
     echo "  [exp ${idx}] start"
 
-    local TS_START TS_DISABLED TS_STRESSOR TS_ENABLED TS_STOPPED
+    local TS_START TS_DISABLED TS_ENABLED TS_STOPPED
     TS_START=$(date +%s)
+
+    echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
+    taskset -c "${WORKLOAD_CPU}" \
+        ./stress-ng \
+        -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
+    local stress_pid=$!
 
     echo "  [exp ${idx}] waiting ${STABILIZE}s"
     sleep "${STABILIZE}"
@@ -299,15 +305,6 @@ _run_experiment() {
     echo "  [exp ${idx}] stabilizing ${STABILIZE}s"
     sleep "${STABILIZE}"
 
-    echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
-    TS_STRESSOR=$(date +%s)
-    taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng \
-        -c 1 -t "${STRESS_DURATION}s" --cpu-method prime -q &
-    local stress_pid=$!
-
-    sleep "${STABILIZE}"
-
     echo "  [exp ${idx}] enabling C-states (paper Step 2 transition)"
     TS_ENABLED=$(date +%s)
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
@@ -316,7 +313,7 @@ _run_experiment() {
 
     wait "$stress_pid" 2>/dev/null || true
     TS_STOPPED=$(date +%s)
-    printf '%s,%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_STRESSOR" "$TS_ENABLED" "$TS_STOPPED" >> data/timestamps.csv
+    printf '%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" >> data/timestamps.csv
     echo "  [exp ${idx}] done"
 }
 
