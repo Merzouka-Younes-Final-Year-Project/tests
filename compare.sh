@@ -163,8 +163,8 @@ _load_env() {
 
 _estimate_minutes() {
     local n=$1
-    local per_version=$(( n * (2 * STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
-    local total=$(( NUM_VERSIONS * per_version + WARMUP_DURATION * NUM_VERSIONS + STABILIZE ))
+    local per_version=$(( n * (STABILIZE + STRESS_DURATION) ))
+    local total=$(( NUM_VERSIONS * per_version + WARMUP_DURATION * NUM_VERSIONS + NUM_VERSIONS * STABILIZE ))
     echo $(( total / 60 ))
 }
 
@@ -259,7 +259,7 @@ _init_dirs() {
 }
 
 _reset_data() {
-    printf 'start,disabled,enabled,stopped\n' > data/timestamps.csv
+    printf 'start,stressor,disabled,enabled,stopped\n' > data/timestamps.csv
     > data/energy.json
     rm -f data/socket/*.json data/consumer/*.json data/host/*.json data/overhead/*.json 2>/dev/null || true
     rm -rf data/cores
@@ -284,10 +284,14 @@ _run_experiment() {
     local idx=$1
     echo "  [exp ${idx}] start"
 
-    local TS_START TS_DISABLED TS_ENABLED TS_STOPPED
+    local TS_START TS_STRESSOR TS_DISABLED TS_ENABLED TS_STOPPED
     TS_START=$(date +%s)
 
+    echo "  [exp ${idx}] waiting ${STABILIZE}s"
+    sleep "${STABILIZE}"
+
     echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}"
+    TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
@@ -313,7 +317,7 @@ _run_experiment() {
 
     wait "$stress_pid" 2>/dev/null || true
     TS_STOPPED=$(date +%s)
-    printf '%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" >> data/timestamps.csv
+    printf '%s,%s,%s,%s,%s\n' "$TS_START" "$TS_STRESSOR" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" >> data/timestamps.csv
     echo "  [exp ${idx}] done"
 }
 
@@ -454,11 +458,6 @@ for v in 1 2; do
         echo ""
         echo "Version $v — experiment ${exp_idx}/${N} (was global slot ${slot})"
         _run_experiment "${exp_idx}"
-
-        if (( exp_idx < N )); then
-            echo "  Inter-experiment rest: ${STABILIZE}s..."
-            sleep "${STABILIZE}"
-        fi
     done
 
     echo ""
@@ -484,10 +483,8 @@ for v in 1 2; do
 
     _restore_noise
 
-    if (( v == 1 )); then
-        echo "Version 1 done. Settling ${STABILIZE}s before version 2..."
-        sleep "${STABILIZE}"
-    fi
+    echo "Version 1 done. Settling ${STABILIZE}s before version 2..."
+    sleep "${STABILIZE}"
 done
 
 echo ""

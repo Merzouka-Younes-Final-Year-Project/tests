@@ -117,9 +117,9 @@ _load_env() {
 
 _estimate_minutes() {
     local n=$1
-    # total = warmup + stabilize + N*(stabilize + stress + stabilize) + (N-1)*stabilize
-    local experiments=$(( n * (STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
-    local total=$(( WARMUP_DURATION + STABILIZE + experiments ))
+    local per_version=$(( n * (STABILIZE + STRESS_DURATION) ))
+    local total=$(( NUM_VERSIONS * per_version + WARMUP_DURATION * NUM_VERSIONS + NUM_VERSIONS * STABILIZE ))
+    local total=$(( WARMUP_DURATION + experiments ))
     echo $(( total / 60 ))
 }
 
@@ -197,7 +197,7 @@ _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
 
     echo "Cleaning up timestamp files and energy data..."
-    printf 'start,disabled,enabled,stopped\n' > ./data/timestamps.csv
+    printf 'start,stressor,disabled,enabled,stopped\n' > ./data/timestamps.csv
     > ./data/energy.json
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
@@ -222,10 +222,12 @@ _run_experiment() {
 
     echo "=== Experiment ${experiment_index} ==="
 
-    local TS_START TS_DISABLED TS_ENABLED TS_STOPPED
+    local TS_START TS_STRESSOR TS_DISABLED TS_ENABLED TS_STOPPED
     TS_START=$(date +%s)
 
-    # Launch stressor on isolated CPU
+    echo "  Stabilizing ${STABILIZE}s..."
+    sleep "${STABILIZE}"
+
     echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
     TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
@@ -255,7 +257,7 @@ _run_experiment() {
 
     wait "$stress_pid" 2>/dev/null || true
     TS_STOPPED=$(date +%s)
-    printf '%s,%s,%s,%s\n' "$TS_START" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" >> ./data/timestamps.csv
+    printf '%s,%s,%s,%s,%s\n' "$TS_START" "$TS_STRESSOR" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" >> ./data/timestamps.csv
     echo "  Experiment ${experiment_index} done."
 }
 
