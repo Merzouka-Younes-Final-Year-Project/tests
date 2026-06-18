@@ -218,10 +218,11 @@ def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path
         ax.fill_between(total_times_arr, agg_data['total_p5'], agg_data['total_p95'], color=total_color, alpha=0.1)
     
     # Add vertical event lines
-    for col, times in event_times.items():
+    event_colors = plt.cm.tab10.colors
+    for i, (col, times) in enumerate(event_times.items()):
         if times:
             avg = np.mean(times)
-            ax.axvline(avg, linestyle="--", label=f"{col} ({avg:.0f}s)")
+            ax.axvline(avg, linestyle="--", color=event_colors[i % len(event_colors)], label=f"{col} ({avg:.0f}s)")
     
     ax.set_xlabel("Elapsed Time (seconds)")
     ax.set_ylabel("Consumption (W)")
@@ -266,9 +267,10 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
             total_arr = np.array([r[1] for r in total_rows])
             ax.plot(total_times_arr, total_arr, linewidth=1, color=color, linestyle="--", label=f"Exp {exp_num} host total")
 
-    for col, times in event_times.items():
+    event_colors = plt.cm.tab10.colors
+    for i, (col, times) in enumerate(event_times.items()):
         for j, t in enumerate(times):
-            ax.axvline(t, linestyle="--", alpha=0.6,
+            ax.axvline(t, linestyle="--", alpha=0.6, color=event_colors[i % len(event_colors)],
                        label=f"{col} ({t}s)" if j == 0 else None)
 
     ax.set_xlabel("Elapsed Time (seconds)")
