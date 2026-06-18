@@ -165,7 +165,7 @@ _run_experiment() {
     echo "  [${idx}] phase 2: disabling c-states + starting stressor on TARGET_CPU ${TARGET_CPU}"
     p2_disabled=$(ts)
     cpupower -c "${TARGET_CPU}" idle-set -D 0 2>/dev/null || true
-    local target_stress_pid; target_stress_pid=$(_stressor "${TARGET_CPU}")
+    local target_stress_pid; target_stress_pid=$(_stressor "${TARGET_CPU}" "${DURATION}s")
 
     sleep "${DURATION}"
 
@@ -193,21 +193,12 @@ _extract() {
     echo "Extracting..."
     mkdir -p "${DATA_DIR}/host"
 
-    local max=0
-    for f in "${DATA_DIR}/host"/*.json; do
-        [[ -f "$f" ]] || continue
-        local n; n=$(basename "$f" .json)
-        [[ "$n" =~ ^[0-9]+$ ]] && (( n > max )) && max=$n
-    done
-    local next=$(( max + 1 ))
-
-    local idx=0
+    local next=1 idx=0
     while IFS=',' read -r p1_start _rest; do
-        # Use p1_start as the start; last field before idx is p2_stopped
         local p2_stopped; p2_stopped=$(echo "$_rest" | awk -F, '{print $9}')
         local out="${DATA_DIR}/host/${next}.json"
         echo "[
-$(grep -aE '{.+' "$ENERGY_JSON" | jq --arg s "$p1_start" --arg e "$p2_stopped" \
+$(grep -aE '^\{' "$ENERGY_JSON" | jq --arg s "$p1_start" --arg e "$p2_stopped" \
     'select(.host.timestamp >= ($s|tonumber) and .host.timestamp < ($e|tonumber)) | {consumption: .host.consumption, timestamp: .host.timestamp, idle: (.idle // 0)}' \
     | sed '$!s/}$/},/g' 2>/dev/null)
 ]" > "$out"
@@ -250,6 +241,7 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 sleep 2
 
 mkdir -p "${DATA_DIR}/host"
+rm -f "${DATA_DIR}/host"/*.json
 > "$ENERGY_JSON"
 printf 'start,p1_stressor,p1_disabled,p1_enabled,p1_stopped,p2_start,p2_stressor,p2_disabled,p2_enabled,p2_stopped\n' > "$TIMESTAMPS_CSV"
 
