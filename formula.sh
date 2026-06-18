@@ -15,11 +15,10 @@ set -euo pipefail
 #   IRQ_CPU        — IRQ sink CPU (consumed by test.sh)
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Timing defaults (mirror test.sh; overridden by .env via DIVIDER)
-STRESS_DURATION=180
-STABILIZE=60
+# Timing defaults (mirror test.sh; overridden by .env)
+PRE_STRESS=60
+OBSERVATION=60
 WARMUP_DURATION=300
-DIVIDER=1
 
 TAGS=(
     v_ipc
@@ -46,17 +45,13 @@ _load_env() {
     for var in SYSTEM WORKLOAD_CPU IDLE_CPUS IRQ_CPU; do
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
-    if (( DIVIDER != 1 )); then
-        STRESS_DURATION=$(( STRESS_DURATION / DIVIDER ))
-        STABILIZE=$(( STABILIZE / DIVIDER ))
-        WARMUP_DURATION=$(( WARMUP_DURATION / DIVIDER ))
-    fi
+    STRESS_DURATION=$(( OBSERVATION * 3 ))
 }
 
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
-    # Per tag: warmup + STABILIZE cooldown + N*(3*STABILIZE + STRESS_DURATION) + (N-1)*STABILIZE inter-gaps
-    local per_tag=$(( WARMUP_DURATION + STABILIZE + n * (3 * STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
+    # Per tag: warmup + N*(PRE_STRESS + STRESS_DURATION + PRE_STRESS)
+    local per_tag=$(( WARMUP_DURATION + n * (PRE_STRESS + STRESS_DURATION + PRE_STRESS) ))
     echo $(( num_tags * per_tag / 60 ))
 }
 
@@ -192,7 +187,7 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  Formula Evaluation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
 echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
-echo "  Timings: STRESS=${STRESS_DURATION}s  STABILIZE=${STABILIZE}s  WARMUP=${WARMUP_DURATION}s"
+echo "  Timings: PRE_STRESS=${PRE_STRESS}s  OBSERVATION=${OBSERVATION}s  STRESS_DURATION=${STRESS_DURATION}s (derived)  WARMUP=${WARMUP_DURATION}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
