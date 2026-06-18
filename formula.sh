@@ -211,6 +211,7 @@ for tag in "${TAGS[@]}"; do
     cp "bin/$tag" bin/scaphandre
     chmod +x bin/scaphandre
 
+    sudo -v
     ./test.sh "$N"
 
     # Save results
