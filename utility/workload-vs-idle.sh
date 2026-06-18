@@ -110,7 +110,9 @@ _restore_noise() {
 }
 
 _stressor() {
-    taskset -c "$1" "${BASE_DIR}/stress-ng" -c 1 -t "$2" --taskset "$1" --cpu-method prime -q &
+    taskset -c "$1" \
+        "${BASE_DIR}/stress-ng" \
+        -c 1 -t "${2}s" --taskset "$1" --cpu-method prime -q &> /dev/null &
     echo $!
 }
 
@@ -131,26 +133,30 @@ _run_experiment() {
     local p1_stressor p1_disabled p1_enabled p1_stopped
     p1_stressor=$(ts)
     local stress_pid
-    stress_pid=$(_stressor "${WORKLOAD_CPU}" "$(( $INTER + $DURATION + $INTER ))s")
+    stress_pid=$(_stressor "${WORKLOAD_CPU}" "$(( $INTER + $DURATION + $INTER ))")
 
+    echo "  [${idx}] phase 1: Stabilizing"
     sleep "${INTER}"
 
     echo "  [${idx}] phase 1: disabling c-states on TARGET_CPU ${TARGET_CPU}"
     p1_disabled=$(ts)
     cpupower -c "${TARGET_CPU}" idle-set -D 0 2>/dev/null || true
 
+    echo "  [${idx}] phase 1: Stabilizing"
     sleep "${DURATION}"
 
     echo "  [${idx}] phase 1: enabling c-states on TARGET_CPU ${TARGET_CPU}"
     p1_enabled=$(ts)
     cpupower -c "${TARGET_CPU}" idle-set --enable-all 2>/dev/null || true
 
+    echo "  [${idx}] phase 1: Stabilizing"
     sleep "${INTER}"
 
     echo "  [${idx}] phase 1: stopping stressor"
-    kill "$stress_pid" 2>/dev/null || true; wait "$stress_pid" 2>/dev/null || true
+    wait "$stress_pid" 2>/dev/null || true
     p1_stopped=$(ts)
 
+    echo "  [${idx}] Inter phase stabilization"
     sleep "${STABILIZE}"
 
     # ── Phase 2: TARGET in C0, loaded ────────────────────────────────────────
@@ -158,15 +164,18 @@ _run_experiment() {
     local p2_start p2_stressor p2_disabled p2_enabled p2_stopped
     p2_start=$(ts)
     p2_stressor=$(ts)
+    local stress_pid
     stress_pid=$(_stressor "${WORKLOAD_CPU}" "$(( $INTER + $DURATION + $INTER ))")
 
+    echo "  [${idx}] phase 2: Stabilizing"
     sleep "${INTER}"
 
     echo "  [${idx}] phase 2: disabling c-states + starting stressor on TARGET_CPU ${TARGET_CPU}"
     p2_disabled=$(ts)
     cpupower -c "${TARGET_CPU}" idle-set -D 0 2>/dev/null || true
-    local target_stress_pid; target_stress_pid=$(_stressor "${TARGET_CPU}" "${DURATION}s")
+    local target_stress_pid; target_stress_pid=$(_stressor "${TARGET_CPU}" "${DURATION}")
 
+    echo "  [${idx}] phase 2: Stabilizing"
     sleep "${DURATION}"
 
     echo "  [${idx}] phase 2: enabling c-states + stopping TARGET stressor"
@@ -174,6 +183,7 @@ _run_experiment() {
     cpupower -c "${TARGET_CPU}" idle-set --enable-all 2>/dev/null || true
     kill "$target_stress_pid" 2>/dev/null || true; wait "$target_stress_pid" 2>/dev/null || true
 
+    echo "  [${idx}] phase 2: Stabilizing"
     sleep "${INTER}"
 
     echo "  [${idx}] phase 2: stopping stressor"
