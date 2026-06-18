@@ -246,7 +246,7 @@ rm -f "${DATA_DIR}/host"/*.json
 printf 'start,p1_stressor,p1_disabled,p1_enabled,p1_stopped,p2_start,p2_stressor,p2_disabled,p2_enabled,p2_stopped\n' > "$TIMESTAMPS_CSV"
 
 echo "Starting Scaphandre..."
-"${BASE_DIR}/utility/bin/scaphandre" -vvvv json --file "$ENERGY_JSON" 2>/dev/null &
+"${BASE_DIR}/bin/scaphandre" -vvvv json --file "$ENERGY_JSON" 2>/dev/null &
 SC_PID=$!
 sleep 2
 
