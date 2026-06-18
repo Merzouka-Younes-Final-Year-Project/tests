@@ -121,6 +121,7 @@ ts() { date +%s; }
 _run_experiment() {
     local idx=$1
     local p1_start 
+    echo "  [${idx}] phase 1: Starting"
     p1_start=$(ts)
     echo "  [${idx}] settling ${STABILIZE}s..."
     sleep "${STABILIZE}"
@@ -179,10 +180,9 @@ _run_experiment() {
     kill "$stress_pid" 2>/dev/null || true; wait "$stress_pid" 2>/dev/null || true
     p2_stopped=$(ts)
 
-    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
         "$p1_start" "$p1_stressor" "$p1_disabled" "$p1_enabled" "$p1_stopped" \
         "$p2_start" "$p2_stressor" "$p2_disabled" "$p2_enabled" "$p2_stopped" \
-        "$idx" \
         >> "$TIMESTAMPS_CSV"
     echo "  [${idx}] done"
 }
@@ -251,7 +251,7 @@ sleep 2
 
 mkdir -p "${DATA_DIR}/host"
 > "$ENERGY_JSON"
-printf 'start,p1_stressor,p1_disabled,p1_enabled,p1_stopped,p2_start,p2_stressor,p2_disabled,p2_enabled,p2_stopped,idx\n' > "$TIMESTAMPS_CSV"
+printf 'start,p1_stressor,p1_disabled,p1_enabled,p1_stopped,p2_start,p2_stressor,p2_disabled,p2_enabled,p2_stopped\n' > "$TIMESTAMPS_CSV"
 
 echo "Starting Scaphandre..."
 "${BASE_DIR}/utility/bin/scaphandre" -vvvv json --file "$ENERGY_JSON" 2>/dev/null &
