@@ -7,20 +7,37 @@ set -euo pipefail
 # Usage:
 #   ./test.sh [N]   Run N experiments (default: 1)
 #
-# CPU topology is read from .env (copy .env.example and configure per system).
-# Required variables:
+# All configuration is read from .env (copy .env.example and configure per
+# system). Required variables:
 #   WORKLOAD_CPU   — single logical CPU for the stressor (isolcpus target)
 #   IDLE_CPUS      — comma-separated logical CPUs to hold idle (C-state targets)
 #   IRQ_CPU        — single logical CPU to receive all pinned IRQs
+#
+# Timing variables (set in .env, defaults below):
+#   PRE_STRESS     — idle observation before stressor starts, also used as
+#                    POST_STRESS after stressor is killed (seconds)
+#   OBSERVATION    — duration of each of the three in-stress observation
+#                    windows: post-start, post-C-state-disable,
+#                    post-C-state-enable (seconds)
+#                    STRESS_DURATION is derived as OBSERVATION * 3.
+#   WARMUP_DURATION — CPU warm-up before experiments begin (seconds)
+#   FREQUENCY      — locked frequency for workload core (MHz)
+#
+# Per-experiment timeline:
+#
+#   |<-- PRE_STRESS -->|<-- OBSERVATION -->|<-- OBSERVATION -->|<-- OBSERVATION -->|<-- PRE_STRESS -->|
+#   idle               stressor starts     C-states OFF        C-states ON         stressor killed    idle
+#
 # ─────────────────────────────────────────────────────────────────────────────
 
-# These defaults are overridden by .env values when set.
-DIVIDER=1
-SEED=42
-STRESS_DURATION=180
-STABILIZE=60
-WARMUP_DURATION=300
-FREQUENCY=2000
+# ── Timing defaults (overridden by .env) ─────────────────────────────────────
+PRE_STRESS=60        # idle window before/after stressor (seconds)
+OBSERVATION=60       # each in-stress observation window (seconds)
+WARMUP_DURATION=300  # warm-up duration before experiments (seconds)
+FREQUENCY=2000       # workload core locked frequency (MHz)
+
+# ── Derived (do not set in .env) ─────────────────────────────────────────────
+# STRESS_DURATION = OBSERVATION * 3  (computed after .env load)
 
 # Services stopped before experiments to eliminate polling/IRQ noise.
 # Restarted after. irqbalance listed first — it fights our IRQ pinning.
@@ -43,7 +60,7 @@ NOISY_SERVICES=(
     upower            # power event polling
 )
 
-# ─── Load topology from .env ──────────────────────────────────────────────────
+# ─── Load topology and timing from .env ──────────────────────────────────────
 
 _load_env() {
     local env_file="${BASH_SOURCE[0]%/*}/.env"
@@ -59,14 +76,10 @@ _load_env() {
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
 
-    # ── Optional overrides from .env (defaults set above) ────────────────────
-    if (( DIVIDER != 1 )); then
-        STRESS_DURATION=$(( STRESS_DURATION / DIVIDER ))
-        STABILIZE=$(( STABILIZE / DIVIDER ))
-        WARMUP_DURATION=$(( WARMUP_DURATION / DIVIDER ))
-    fi
+    # ── Derive STRESS_DURATION from OBSERVATION ───────────────────────────────
+    STRESS_DURATION=$(( OBSERVATION * 3 ))
 
-    # Parse IDLE_CPUS: isolcpus-style comma-separated list with optional ranges
+    # ── Parse IDLE_CPUS: isolcpus-style comma-separated list with optional ranges
     IDLE_CPU_ARRAY=()
     IFS=',' read -ra _raw_idle <<< "$IDLE_CPUS"
     for _token in "${_raw_idle[@]}"; do
@@ -83,7 +96,7 @@ _load_env() {
     done
     (( ${#IDLE_CPU_ARRAY[@]} > 0 )) || { echo "ERROR: IDLE_CPUS parsed to empty list"; exit 1; }
 
-    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]]    || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
+    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]]     || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
     [[ "$WORKLOAD_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: WORKLOAD_CPU must be a single integer"; exit 1; }
     if [[ "$IRQ_CPU" == "$WORKLOAD_CPU" ]]; then
         echo "ERROR: IRQ_CPU ($IRQ_CPU) and WORKLOAD_CPU ($WORKLOAD_CPU) cannot be the same core."
@@ -117,9 +130,10 @@ _load_env() {
 
 _estimate_minutes() {
     local n=$1
-    local per_version=$(( n * (STABILIZE + STRESS_DURATION) ))
-    local total=$(( NUM_VERSIONS * per_version + WARMUP_DURATION * NUM_VERSIONS + NUM_VERSIONS * STABILIZE ))
-    local total=$(( WARMUP_DURATION + experiments ))
+    # Per experiment: PRE_STRESS + STRESS_DURATION + PRE_STRESS
+    # (PRE_STRESS is reused as POST_STRESS; no inter-experiment sleep)
+    local per_exp=$(( PRE_STRESS + STRESS_DURATION + PRE_STRESS ))
+    local total=$(( WARMUP_DURATION + n * per_exp ))
     echo $(( total / 60 ))
 }
 
@@ -175,7 +189,6 @@ _restore_noise() {
     echo 2 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
     echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
     cpupower idle-set --enable-all 2>/dev/null || true
-    # Restore frequency to hardware limits (read from cpuinfo_{min,max}_freq at startup).
     echo "  Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
     cpupower frequency-set -g performance \
         -d "${HW_FREQ_MIN_MHZ}MHz" \
@@ -197,7 +210,7 @@ _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
 
     echo "Cleaning up timestamp files and energy data..."
-    printf 'start,stressor,disabled,enabled,stopped\n' > ./data/timestamps.csv
+    printf 'start,stressor,disabled,enabled,stopped,post_stop\n' > ./data/timestamps.csv
     > ./data/energy.json
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
@@ -213,8 +226,7 @@ _warmup() {
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
-    echo "Warmup complete. Settling ${STABILIZE}s..."
-    sleep "${STABILIZE}"
+    echo "Warmup complete."
 }
 
 _run_experiment() {
@@ -222,42 +234,54 @@ _run_experiment() {
 
     echo "=== Experiment ${experiment_index} ==="
 
-    local TS_START TS_STRESSOR TS_DISABLED TS_ENABLED TS_STOPPED
+    # ── Window 0: pre-stressor idle baseline ─────────────────────────────────
+    local TS_START
     TS_START=$(date +%s)
+    echo "  [1/5] Pre-stress idle observation (${PRE_STRESS}s)..."
+    sleep "${PRE_STRESS}"
 
-    echo "  Stabilizing ${STABILIZE}s..."
-    sleep "${STABILIZE}"
-
-    echo "  Launching stress-ng on CPU ${WORKLOAD_CPU}..."
+    # ── Window 1: stressor running, C-states untouched ───────────────────────
+    echo "  [2/5] Launching stressor on CPU ${WORKLOAD_CPU}, observing (${OBSERVATION}s)..."
+    local TS_STRESSOR
     TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
+    sleep "${OBSERVATION}"
 
-    echo "  Stabilizing ${STABILIZE}s..."
-    sleep "${STABILIZE}"
-
-    # Step 1: disable C-states on idle cores → baseline (C-states off)
-    echo "  Disabling C-states on idle cores (${IDLE_CPU_ARRAY[*]})..."
+    # ── Window 2: C-states disabled on idle cores ─────────────────────────────
+    echo "  [3/5] Disabling C-states on idle cores (${IDLE_CPU_ARRAY[*]}), observing (${OBSERVATION}s)..."
+    local TS_DISABLED
     TS_DISABLED=$(date +%s)
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
+    sleep "${OBSERVATION}"
 
-    echo "  Stabilizing ${STABILIZE}s..."
-    sleep "${STABILIZE}"
-
-    # Step 2: re-enable C-states → dynamic C-state transition
-    echo "  Enabling C-states..."
+    # ── Window 3: C-states re-enabled ────────────────────────────────────────
+    echo "  [4/5] Re-enabling C-states, observing (${OBSERVATION}s)..."
+    local TS_ENABLED
     TS_ENABLED=$(date +%s)
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
+    sleep "${OBSERVATION}"
 
+    # ── Kill stressor, observe return to idle ────────────────────────────────
+    echo "  [5/5] Stopping stressor, observing post-stress idle (${PRE_STRESS}s)..."
+    kill "$stress_pid" 2>/dev/null || true
     wait "$stress_pid" 2>/dev/null || true
+    local TS_STOPPED
     TS_STOPPED=$(date +%s)
-    printf '%s,%s,%s,%s,%s\n' "$TS_START" "$TS_STRESSOR" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" >> ./data/timestamps.csv
+    sleep "${PRE_STRESS}"
+    local TS_POST_STOP
+    TS_POST_STOP=$(date +%s)
+
+    printf '%s,%s,%s,%s,%s,%s\n' \
+        "$TS_START" "$TS_STRESSOR" "$TS_DISABLED" "$TS_ENABLED" "$TS_STOPPED" "$TS_POST_STOP" \
+        >> ./data/timestamps.csv
+
     echo "  Experiment ${experiment_index} done."
 }
 
@@ -314,7 +338,9 @@ echo "  Scaphandre Test — ${N} experiment(s)"
 printf "  Estimated total time: ~%d minutes\n" "$ESTIMATED"
 echo "  CPU topology: WORKLOAD=${WORKLOAD_CPU}  IDLE=${IDLE_CPU_ARRAY[*]}  IRQ_SINK=${IRQ_CPU}"
 echo "  Frequency: ${FREQUENCY} MHz (restore range: ${HW_FREQ_MIN_MHZ}–${HW_FREQ_MAX_MHZ} MHz)"
-echo "  Timings: STRESS=${STRESS_DURATION}s  STABILIZE=${STABILIZE}s  WARMUP=${WARMUP_DURATION}s"
+echo "  Timings: PRE_STRESS=${PRE_STRESS}s  OBSERVATION=${OBSERVATION}s  STRESS_DURATION=${STRESS_DURATION}s (derived)  WARMUP=${WARMUP_DURATION}s"
+echo "  Per-experiment timeline:"
+echo "    PRE_STRESS(${PRE_STRESS}s) → stressor → OBSERVATION(${OBSERVATION}s) → C-states OFF → OBSERVATION(${OBSERVATION}s) → C-states ON → OBSERVATION(${OBSERVATION}s) → stressor killed → PRE_STRESS(${PRE_STRESS}s)"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
@@ -334,11 +360,6 @@ sleep 2
 
 for i in $(seq 1 "$N"); do
     _run_experiment "$i"
-
-    if (( i < N )); then
-        echo "  Inter-experiment rest: ${STABILIZE}s..."
-        sleep "${STABILIZE}"
-    fi
 done
 
 echo "Stopping energy measurement tool..."
