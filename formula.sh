@@ -1,0 +1,237 @@
+#!/bin/bash
+set -euo pipefail
+
+# ─────────────────────────────────────────────────────────────────────────────
+# formula.sh — Evaluate multiple Scaphandre formula tags
+#
+# Usage:
+#   ./formula.sh <N>          Run N experiments per tag (full pipeline)
+#   ./formula.sh plot [ARGS]  Re-generate + curate plots only
+#
+# Required .env variables (in addition to those required by test.sh):
+#   SYSTEM         — hardware identifier, used in output paths
+#   WORKLOAD_CPU   — core index of stressor (for curated core plot)
+#   IDLE_CPUS      — idle CPU list (consumed by test.sh)
+#   IRQ_CPU        — IRQ sink CPU (consumed by test.sh)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Timing defaults (mirror test.sh; overridden by .env via DIVIDER)
+STRESS_DURATION=180
+STABILIZE=60
+WARMUP_DURATION=300
+DIVIDER=1
+
+TAGS=(
+    v_ipc
+    v_aperf
+    v_inst
+    v_aperf_div_mperf
+    v_aperf_aperf_div_mperf
+    v_ipc_aperf_aperf_div_mperf
+    v_inst_aperf_aperf_div_mperf
+    v_active_aperf_aperf_div_mperf
+    v_active_aperf
+)
+
+# ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
+RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
+
+# ─── Load .env ────────────────────────────────────────────────────────────────
+
+_load_env() {
+    local env_file="${BASH_SOURCE[0]%/*}/.env"
+    [[ -f "$env_file" ]] || { echo "ERROR: .env not found."; exit 1; }
+    # shellcheck source=/dev/null
+    source "$env_file"
+    for var in SYSTEM WORKLOAD_CPU IDLE_CPUS IRQ_CPU; do
+        [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
+    done
+    if (( DIVIDER != 1 )); then
+        STRESS_DURATION=$(( STRESS_DURATION / DIVIDER ))
+        STABILIZE=$(( STABILIZE / DIVIDER ))
+        WARMUP_DURATION=$(( WARMUP_DURATION / DIVIDER ))
+    fi
+}
+
+_estimate_minutes() {
+    local n=$1 num_tags=${#TAGS[@]}
+    # Per tag: warmup + STABILIZE cooldown + N*(3*STABILIZE + STRESS_DURATION) + (N-1)*STABILIZE inter-gaps
+    local per_tag=$(( WARMUP_DURATION + STABILIZE + n * (3 * STABILIZE + STRESS_DURATION) + (n - 1) * STABILIZE ))
+    echo $(( num_tags * per_tag / 60 ))
+}
+
+# ─── Safety guard ─────────────────────────────────────────────────────────────
+
+_is_reserved() {
+    local name=$1
+    for r in "${RESERVED_BIN_NAMES[@]}"; do
+        [[ "$name" == "$r" ]] && return 0
+    done
+    return 1
+}
+
+# ─── Compilation ──────────────────────────────────────────────────────────────
+
+_ensure_binaries() {
+    local scaphandre_dir="../scaphandre"
+    local missing=()
+    for tag in "${TAGS[@]}"; do
+        [[ -f "bin/$tag" ]] || missing+=("$tag")
+    done
+    [[ ${#missing[@]} -eq 0 ]] && return 0
+
+    echo "Missing binaries: ${missing[*]}"
+    [[ -d "$scaphandre_dir" ]] || { echo "ERROR: $scaphandre_dir not found."; exit 1; }
+
+    local orig_branch orig_commit
+    orig_commit=$(git -C "$scaphandre_dir" rev-parse HEAD)
+    orig_branch=$(git -C "$scaphandre_dir" symbolic-ref --short HEAD 2>/dev/null || echo "")
+
+    _restore_scaphandre_repo() {
+        if [[ -n "$orig_branch" ]]; then
+            git -C "$scaphandre_dir" checkout "$orig_branch" 2>/dev/null || true
+        else
+            git -C "$scaphandre_dir" checkout "$orig_commit" 2>/dev/null || true
+        fi
+    }
+    trap _restore_scaphandre_repo EXIT
+
+    for tag in "${missing[@]}"; do
+        _is_reserved "$tag" && { echo "ERROR: tag '$tag' clashes with a reserved bin/ name."; exit 1; }
+        echo "=== Compiling $tag ==="
+        git -C "$scaphandre_dir" checkout "$tag"
+        if ! cargo build --release --manifest-path "$scaphandre_dir/Cargo.toml"; then
+            echo "ERROR: cargo build failed for tag $tag"
+            exit 1
+        fi
+        cp "$scaphandre_dir/target/release/scaphandre" "bin/$tag"
+        chmod +x "bin/$tag"
+        echo "  → bin/$tag"
+    done
+
+    trap - EXIT
+    _restore_scaphandre_repo
+}
+
+# ─── Plotting ─────────────────────────────────────────────────────────────────
+
+_run_tag_plots() {
+    local tag=$1
+    shift
+    local extra_args=("$@")
+    local data_dir="formula/data/${SYSTEM}/${tag}"
+    [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping plots."; return; }
+    echo "  Plotting $tag..."
+    for metric in socket consumer host overhead; do
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$data_dir/$metric" \
+            --output "$data_dir/consumption_${metric}.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    done
+    for core_dir in "$data_dir/cores/"/*/; do
+        [[ -d "$core_dir" ]] || continue
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$core_dir" \
+            --output "$core_dir/consumption.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    done
+}
+
+_curate_graphs() {
+    local tag=$1
+    local src="formula/data/${SYSTEM}/${tag}"
+    local dst="formula/graphs/${SYSTEM}/${tag}"
+    mkdir -p "$dst"
+    for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png; do
+        [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
+    done
+    local core_plot="$src/cores/${WORKLOAD_CPU}/consumption.png"
+    [[ -f "$core_plot" ]] && cp "$core_plot" "${dst}/consumption_core_${WORKLOAD_CPU}.png"
+}
+
+# ─── Archive ──────────────────────────────────────────────────────────────────
+
+_archive_existing() {
+    local tag=$1
+    local src="formula/data/${SYSTEM}/${tag}"
+    [[ -d "$src" ]] || return 0
+    local ts; ts=$(date +%Y%m%d_%H%M%S)
+    local dst="formula/archive/${SYSTEM}/${tag}/${ts}"
+    mkdir -p "$dst"
+    cp -r "$src/." "$dst/"
+    echo "  Archived $tag → formula/archive/${SYSTEM}/${tag}/${ts}/"
+}
+
+# ─── Entry point ──────────────────────────────────────────────────────────────
+
+_load_env
+
+# ── plot-only mode ────────────────────────────────────────────────────────────
+if [[ "${1:-}" == "plot" ]]; then
+    shift
+    for tag in "${TAGS[@]}"; do
+        _run_tag_plots "$tag" "$@"
+        _curate_graphs "$tag"
+    done
+    exit 0
+fi
+
+# ── full pipeline ─────────────────────────────────────────────────────────────
+N=${1:-1}
+if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
+    echo "Usage: $0 <N>  or  $0 plot [plot-args]"
+    exit 1
+fi
+
+_ensure_binaries
+
+ESTIMATED=$(_estimate_minutes "$N")
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "  Formula Evaluation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
+printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
+echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
+echo "  Timings: STRESS=${STRESS_DURATION}s  STABILIZE=${STABILIZE}s  WARMUP=${WARMUP_DURATION}s"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+sleep 3
+
+# Backup active scaphandre binary
+[[ -f bin/scaphandre ]] && cp bin/scaphandre bin/scaphandre.bak
+
+_restore_bin() {
+    if [[ -f bin/scaphandre.bak ]]; then
+        mv bin/scaphandre.bak bin/scaphandre
+    fi
+}
+trap _restore_bin EXIT
+
+for tag in "${TAGS[@]}"; do
+    echo "════════════════════════════════════════════════════"
+    echo "  TAG: $tag"
+    echo "════════════════════════════════════════════════════"
+
+    _archive_existing "$tag"
+
+    cp "bin/$tag" bin/scaphandre
+    chmod +x bin/scaphandre
+
+    ./test.sh "$N"
+
+    # Save results
+    local_data="formula/data/${SYSTEM}/${tag}"
+    mkdir -p "$local_data"
+    cp -r ./data/. "$local_data/"
+
+    _curate_graphs "$tag"
+
+    echo "  → Results saved to $local_data"
+    echo "  → Graphs curated to formula/graphs/${SYSTEM}/${tag}/"
+done
+
+trap - EXIT
+_restore_bin
+
+echo ""
+echo "Done. All tags evaluated."
+echo "Re-plot anytime:  ./formula.sh plot [extra-args]"
