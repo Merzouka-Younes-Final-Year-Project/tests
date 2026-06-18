@@ -38,9 +38,9 @@ INTER=30
 DURATION=60
 FREQUENCY=2000
 
-DATA_DIR="data"
+DATA_DIR="../data"
 TIMESTAMPS_CSV="${DATA_DIR}/timestamps.csv"
-ENERGY_JSON="data/energy.json"
+ENERGY_JSON="../data/energy.json"
 
 NOISY_SERVICES=(
     irqbalance thermald cron anacron bluetooth NetworkManager
@@ -107,7 +107,7 @@ _restore_noise() {
 }
 
 _stressor() {
-    taskset -c "$1" ../stress-ng -c 1 --taskset "$1" --cpu-method prime -q &
+    taskset -c "$1" ../stress-ng -c 1 -t "$2" --taskset "$1" --cpu-method prime -q &
     echo $!
 }
 
@@ -117,15 +117,17 @@ ts() { date +%s; }
 
 _run_experiment() {
     local idx=$1
+    local p1_start 
+    p1_start=$(ts)
     echo "  [${idx}] settling ${STABILIZE}s..."
     sleep "${STABILIZE}"
 
     # ── Phase 1: TARGET in C0, unloaded ──────────────────────────────────────
     echo "  [${idx}] phase 1: starting stressor on WORKLOAD_CPU ${WORKLOAD_CPU}"
-    local p1_start p1_stressor p1_disabled p1_enabled p1_stopped
-    p1_start=$(ts)
+    local p1_stressor p1_disabled p1_enabled p1_stopped
     p1_stressor=$(ts)
-    local stress_pid; stress_pid=$(_stressor "${WORKLOAD_CPU}")
+    local stress_pid
+    stress_pid=$(_stressor "${WORKLOAD_CPU}" "$(( $INTER + $DURATION + $INTER ))s")
 
     sleep "${INTER}"
 
@@ -152,7 +154,7 @@ _run_experiment() {
     local p2_start p2_stressor p2_disabled p2_enabled p2_stopped
     p2_start=$(ts)
     p2_stressor=$(ts)
-    stress_pid=$(_stressor "${WORKLOAD_CPU}")
+    stress_pid=$(_stressor "${WORKLOAD_CPU}" "$(( $INTER + $DURATION + $INTER ))")
 
     sleep "${INTER}"
 
@@ -218,16 +220,16 @@ $(grep -aE '{.+' "$ENERGY_JSON" | jq --arg s "$p1_start" --arg e "$p2_stopped" \
 _plot() {
     local extra_args=("$@")
     mkdir -p plots
-    venv/bin/python scripts/plot.py \
+    ../venv/bin/python ../scripts/plot.py \
         --data-dir "$DATA_DIR" \
-        --input-dir "${DATA_DIR}/workload-vs-idle/host" \
-        --output "plots/workload-vs-idle.png" \
-    venv/bin/python scripts/plot.py \
-        --data-dir "data" \
-        --input-dir "data/workload-vs-idle/host" \
-        --output "plots/workload-vs-idle.png" \
+        --input-dir "${DATA_DIR}/host" \
+        --output "../plots/workload-vs-idle.png" \
+    ../venv/bin/python ../scripts/plot.py \
+        --data-dir "$DATA_DIR" \
+        --input-dir "${DATA_DIR}/host" \
+        --output "../plots/workload-vs-idle.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
-    echo "→ plots/workload-vs-idle.png"
+    echo "→ ../plots/workload-vs-idle.png"
 }
 
 # ─── Entry point ──────────────────────────────────────────────────────────────
