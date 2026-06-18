@@ -187,7 +187,7 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
 
 
 def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path,
-                    experiments_count: int, legend: bool, total: bool, no_idle: bool, agg_method: str):
+                    experiments_count: int, legend: bool, min_legend: bool, total: bool, no_idle: bool, agg_method: str):
     """Plot aggregated consumption with IQR and 5th/95th percentile bands."""
     if not agg_data:
         raise SystemExit("No data points found to plot.")
@@ -198,14 +198,18 @@ def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path
     # Plot Consumption/Total
     cons_label = "Total" if total else "Consumption"
     cons_color = "tab:blue"
-    ax.plot(times_arr, agg_data['cons_agg'], color=cons_color, linewidth=1.5, label=f"{cons_label} ({agg_method})")
-    ax.fill_between(times_arr, agg_data['cons_p25'], agg_data['cons_p75'], color=cons_color, alpha=0.3, label="IQR (25th-75th)")
-    ax.fill_between(times_arr, agg_data['cons_p5'], agg_data['cons_p95'], color=cons_color, alpha=0.1, label="5th & 95th Percentiles")
+    ax.plot(times_arr, agg_data['cons_agg'], color=cons_color, linewidth=1.5,
+            label=None if min_legend else f"{cons_label} ({agg_method})")
+    ax.fill_between(times_arr, agg_data['cons_p25'], agg_data['cons_p75'], color=cons_color, alpha=0.3,
+                    label=None if min_legend else "IQR (25th-75th)")
+    ax.fill_between(times_arr, agg_data['cons_p5'], agg_data['cons_p95'], color=cons_color, alpha=0.1,
+                    label=None if min_legend else "5th & 95th Percentiles")
     
     # Plot Idle
     if not total and not no_idle:
         idle_color = "tab:gray"
-        ax.plot(times_arr, agg_data['idle_agg'], color=idle_color, linewidth=1.5, label=f"Idle ({agg_method})")
+        ax.plot(times_arr, agg_data['idle_agg'], color=idle_color, linewidth=1.5,
+                label=None if min_legend else f"Idle ({agg_method})")
         ax.fill_between(times_arr, agg_data['idle_p25'], agg_data['idle_p75'], color=idle_color, alpha=0.3)
         ax.fill_between(times_arr, agg_data['idle_p5'], agg_data['idle_p95'], color=idle_color, alpha=0.1)
 
@@ -213,9 +217,19 @@ def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path
     if not total and agg_data.get('has_total'):
         total_times_arr = np.array(agg_data['total_times'])
         total_color = "tab:orange"
-        ax.plot(total_times_arr, agg_data['total_agg'], color=total_color, linewidth=1.5, label=f"Host Total ({agg_method})")
+        ax.plot(total_times_arr, agg_data['total_agg'], color=total_color, linewidth=1.5,
+                label=None if min_legend else f"Host Total ({agg_method})")
         ax.fill_between(total_times_arr, agg_data['total_p25'], agg_data['total_p75'], color=total_color, alpha=0.3)
         ax.fill_between(total_times_arr, agg_data['total_p5'], agg_data['total_p95'], color=total_color, alpha=0.1)
+
+    if min_legend:
+        # Generic series entries
+        from matplotlib.lines import Line2D
+        handles = [Line2D([0], [0], color="tab:blue", linewidth=1.5, label=cons_label)]
+        if not total and not no_idle:
+            handles.append(Line2D([0], [0], color="tab:gray", linewidth=1.5, label="Idle"))
+        if not total and agg_data.get('has_total'):
+            handles.append(Line2D([0], [0], color="tab:orange", linewidth=1.5, label="Host Total"))
     
     # Add vertical event lines
     event_colors = plt.cm.tab10.colors
@@ -231,6 +245,9 @@ def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path
     
     if legend:
         ax.legend()
+    elif min_legend:
+        event_handles, _ = ax.get_legend_handles_labels()
+        ax.legend(handles=handles + event_handles, fontsize="small")
     
     fig.tight_layout()
     fig.subplots_adjust(bottom=0.15)
@@ -242,7 +259,7 @@ def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path
 
 
 def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float, float]]]],
-                      event_times: dict[str, list[int]], out: Path, legend: bool, total: bool, no_idle: bool):
+                      event_times: dict[str, list[int]], out: Path, legend: bool, min_legend: bool, total: bool, no_idle: bool):
     """Plot each experiment as a separate line without aggregation."""
     fig, ax = plt.subplots(figsize=(12, 5))
     colors = plt.cm.tab10.colors
@@ -255,17 +272,20 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
         cons_arr = np.array([r[1] for r in rows])
         cons_label = "total" if total else "consumption"
         
-        ax.plot(times_arr, cons_arr, linewidth=1, color=color, label=f"Exp {exp_num} {cons_label}")
+        ax.plot(times_arr, cons_arr, linewidth=1, color=color,
+                label=None if min_legend else f"Exp {exp_num} {cons_label}")
         
         if not total and not no_idle:
             idle_arr = np.array([r[2] for r in rows])
-            ax.plot(times_arr, idle_arr, linewidth=1, color=color, linestyle=":", label=f"Exp {exp_num} idle")
+            ax.plot(times_arr, idle_arr, linewidth=1, color=color, linestyle=":",
+                    label=None if min_legend else f"Exp {exp_num} idle")
 
         if not total and any(r[3] is not None for r in rows):
             total_rows = [(r[0], r[3]) for r in rows if r[3] is not None]
             total_times_arr = np.array([r[0] for r in total_rows])
             total_arr = np.array([r[1] for r in total_rows])
-            ax.plot(total_times_arr, total_arr, linewidth=1, color=color, linestyle="--", label=f"Exp {exp_num} host total")
+            ax.plot(total_times_arr, total_arr, linewidth=1, color=color, linestyle="--",
+                    label=None if min_legend else f"Exp {exp_num} host total")
 
     event_colors = plt.cm.tab10.colors
     for i, (col, times) in enumerate(event_times.items()):
@@ -280,6 +300,14 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
     
     if legend:
         ax.legend(fontsize="small", ncol=2)
+    elif min_legend:
+        from matplotlib.lines import Line2D
+        handles = [Line2D([0], [0], color="gray", linewidth=1.5, label="Consumption")]
+        if not total and not no_idle:
+            handles.append(Line2D([0], [0], color="gray", linewidth=1, linestyle=":", label="Idle"))
+        event_handles, event_labels = ax.get_legend_handles_labels()
+        ax.legend(handles=handles + event_handles, labels=[h.get_label() for h in handles] + event_labels,
+                  fontsize="small")
 
     fig.tight_layout()
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -295,6 +323,7 @@ def main():
     p.add_argument("--start-column", default="start", help="Column name in timestamps.csv to use as timeslide base (default: start)")
     p.add_argument("--no-aggregate", action="store_true", help="Plot each experiment individually instead of aggregating")
     p.add_argument("--no-legend", action="store_true", help="Omit the legend from the plot")
+    p.add_argument("--min-legend", action="store_true", help="Show only event lines and generic series labels in the legend")
     p.add_argument("--total", action="store_true", help="Sum consumption and idle into a single total energy series")
     p.add_argument("--no-idle", action="store_true", help="Omit the idle energy consumption from the plot")
     p.add_argument("--experiments", type=str, help="Comma-separated ranges of experiments to include (e.g., '1-3,5')")
@@ -320,7 +349,8 @@ def main():
 
     if args.no_aggregate:
         plot_no_aggregate(experiments_data, event_times, Path(args.output),
-                          legend=not args.no_legend, total=args.total, no_idle=args.no_idle)
+                          legend=not args.no_legend, min_legend=args.min_legend,
+                          total=args.total, no_idle=args.no_idle)
     else:
         agg_data = aggregate_measurements(experiments_data, agg_method)
 
@@ -329,8 +359,8 @@ def main():
                 print(f"{col} (avg): {np.mean(times):.2f}")
 
         plot_aggregated(agg_data, event_times, Path(args.output),
-                        len(experiments_data), legend=not args.no_legend, total=args.total,
-                        no_idle=args.no_idle, agg_method=agg_method)
+                        len(experiments_data), legend=not args.no_legend, min_legend=args.min_legend,
+                        total=args.total, no_idle=args.no_idle, agg_method=agg_method)
 
 
 if __name__ == "__main__":
