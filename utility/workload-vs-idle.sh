@@ -38,9 +38,12 @@ INTER=30
 DURATION=60
 FREQUENCY=2000
 
-DATA_DIR="../data"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BASE_DIR="${BASE_DIR:-"${SCRIPT_DIR}/.."}"
+
+DATA_DIR="${BASE_DIR}/data"
 TIMESTAMPS_CSV="${DATA_DIR}/timestamps.csv"
-ENERGY_JSON="../data/energy.json"
+ENERGY_JSON="${DATA_DIR}/energy.json"
 
 NOISY_SERVICES=(
     irqbalance thermald cron anacron bluetooth NetworkManager
@@ -107,7 +110,7 @@ _restore_noise() {
 }
 
 _stressor() {
-    taskset -c "$1" ../stress-ng -c 1 -t "$2" --taskset "$1" --cpu-method prime -q &
+    taskset -c "$1" "${BASE_DIR}/stress-ng" -c 1 -t "$2" --taskset "$1" --cpu-method prime -q &
     echo $!
 }
 
@@ -219,17 +222,13 @@ $(grep -aE '{.+' "$ENERGY_JSON" | jq --arg s "$p1_start" --arg e "$p2_stopped" \
 
 _plot() {
     local extra_args=("$@")
-    mkdir -p plots
-    ../venv/bin/python ../scripts/plot.py \
+    mkdir -p "${BASE_DIR}/plots"
+    "${BASE_DIR}/venv/bin/python" "${BASE_DIR}/scripts/plot.py" \
         --data-dir "$DATA_DIR" \
         --input-dir "${DATA_DIR}/host" \
-        --output "../plots/workload-vs-idle.png" \
-    ../venv/bin/python ../scripts/plot.py \
-        --data-dir "$DATA_DIR" \
-        --input-dir "${DATA_DIR}/host" \
-        --output "../plots/workload-vs-idle.png" \
+        --output "${BASE_DIR}/plots/workload-vs-idle.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
-    echo "→ ../plots/workload-vs-idle.png"
+    echo "→ ${BASE_DIR}/plots/workload-vs-idle.png"
 }
 
 # ─── Entry point ──────────────────────────────────────────────────────────────
@@ -255,7 +254,7 @@ mkdir -p "${DATA_DIR}/host"
 printf 'start,p1_stressor,p1_disabled,p1_enabled,p1_stopped,p2_start,p2_stressor,p2_disabled,p2_enabled,p2_stopped,idx\n' > "$TIMESTAMPS_CSV"
 
 echo "Starting Scaphandre..."
-./bin/scaphandre -vvvv json --file "$ENERGY_JSON" 2>/dev/null &
+"${BASE_DIR}/utility/bin/scaphandre" -vvvv json --file "$ENERGY_JSON" 2>/dev/null &
 SC_PID=$!
 sleep 2
 
