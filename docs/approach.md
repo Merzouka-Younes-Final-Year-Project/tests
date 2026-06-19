@@ -63,7 +63,7 @@ The test scripts use a dedicated role assignment to avoid cross-core interferenc
 | `IRQ_CPU` | 0 | All hardware IRQs are pinned here |
 | `SYSTEM` | `intel` | Hardware identifier used in output directory paths |
 
-> **Note:** With only 4 logical CPUs, core 3 (HT sibling of core 2, the workload core) is included in `IDLE_CPUS`. This means C-state toggling affects a sibling thread of the active workload core, which differs from the AMD setup where all idle cores are on physically separate cores.
+> **Note:** With only 4 logical CPUs, core 3 (HT sibling of core 2, the workload core) is included in `IDLE_CPUS`. This means C-state toggling affects a sibling thread of the active workload core.
 
 ---
 
