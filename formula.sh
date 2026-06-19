@@ -22,10 +22,10 @@ WARMUP_DURATION=300
 
 TAGS=(
     # v_ipc
-    v_aperf
+    # v_aperf
     # v_inst
     # v_aperf_div_mperf
-    v_aperf_aperf_div_mperf
+    # v_aperf_aperf_div_mperf
     # v_ipc_aperf_aperf_div_mperf
     # v_inst_aperf_aperf_div_mperf
     v_active_aperf_aperf_div_mperf
@@ -33,6 +33,11 @@ TAGS=(
     v_active_ipc_aperf_aperf_div_mperf
     v_enhanced_ipc_aperf_aperf_div_mperf
 )
+
+# Document results
+# Add support for error reporting using ./error.sh
+# Add support for also copying a graph of an idle core to the graphs folder
+# Figure out a fix to this per-core attribution mayham
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
 RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
