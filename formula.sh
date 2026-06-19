@@ -171,7 +171,7 @@ _report_metrics() {
     local metrics_file="formula/results/${SYSTEM}/${tag}/metrics"
     [[ -d "$data_dir/consumer" ]] || return 0
     mkdir -p "formula/results/${SYSTEM}/${tag}"
-    python3 scripts/report_error.py --data-dir "$data_dir" --input-dir "$data_dir/consumer" --metric all \
+    venv/bin/python scripts/report_error.py --data-dir "$data_dir" --input-dir "$data_dir/consumer" --metric all \
         > "$metrics_file" 2>&1 || true
     echo "  → Metrics saved to $metrics_file"
 }
