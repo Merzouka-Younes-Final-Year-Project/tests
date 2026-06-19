@@ -22,10 +22,10 @@ WARMUP_DURATION=300
 
 TAGS=(
     # v_ipc
-    # v_aperf
+    v_aperf
     # v_inst
     # v_aperf_div_mperf
-    # v_aperf_aperf_div_mperf
+    v_aperf_aperf_div_mperf
     # v_ipc_aperf_aperf_div_mperf
     # v_inst_aperf_aperf_div_mperf
     v_active_aperf_aperf_div_mperf
