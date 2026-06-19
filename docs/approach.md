@@ -40,6 +40,33 @@ The test scripts use a dedicated role assignment to avoid cross-core interferenc
 
 ---
 
+## 2b. Test Machine (Intel Laptop)
+
+| Component | Details |
+|-----------|---------|
+| CPU | Intel Core i3-10110U — 2 physical cores / 4 logical threads (HT) |
+| CPU frequency range | 400 MHz – 4100 MHz |
+| Locked experiment frequency | **2000 MHz** (set via `cpupower`) |
+| RAM | 7.5 GiB |
+| Swap | 7.5 GiB (zram) + 3.7 GiB (partition) |
+| Storage | 931.5 GB HDD (WDC WD10SPZX-08Z10) + 476.9 GB NVMe SSD (Vi3000 Internal PCIe NVMe M.2 SSD 512GB) |
+| OS | Fedora Linux 43 (Workstation Edition) |
+| Kernel | 7.0.9-105.fc43.x86_64 |
+| Virtualization | Intel VT-x (bare metal, no hypervisor) |
+
+### CPU Topology Configuration (`.env`)
+
+| Variable | Value | Role |
+|----------|-------|------|
+| `WORKLOAD_CPU` | 2 | The single logical CPU running the stress-ng stressor |
+| `IDLE_CPUS` | 1,3 | Logical CPUs held idle; their C-states are toggled during experiments |
+| `IRQ_CPU` | 0 | All hardware IRQs are pinned here |
+| `SYSTEM` | `intel` | Hardware identifier used in output directory paths |
+
+> **Note:** With only 4 logical CPUs, core 3 (HT sibling of core 2, the workload core) is included in `IDLE_CPUS`. This means C-state toggling affects a sibling thread of the active workload core, which differs from the AMD setup where all idle cores are on physically separate cores.
+
+---
+
 ## 3. Measurement Tool: Scaphandre
 
 Scaphandre reads CPU energy counters (RAPL — Running Average Power Limit, via MSR registers) and attributes consumption to individual processes. It is run in `json` mode, which streams time-series power readings to a JSON file. It is configured to capture only the stress-ng process and itself:
