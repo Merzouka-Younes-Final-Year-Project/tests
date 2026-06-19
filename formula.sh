@@ -34,9 +34,11 @@ TAGS=(
     v_enhanced_ipc_aperf_aperf_div_mperf
 )
 
-# Add support for error reporting using ./error.sh reporting all values (using all) for the consumer
+# Rename the graphs folder to results
+# Add support for error reporting using ./metrics.sh reporting all values (using all) for the consumer save to ./formula/results/$SYSTEM/{v_...}/metrics
 # Add support for also copying a graph of an idle core to the graphs folder use any of the idle cores in ${IDLE_CPUS}
-# Add support for changing ownership of the formula folder to a user:group specified in $USER and $GROUP env vars in .env, update .env.example as well, and also update the current .env to have user 'merzouka' and group 'merzouka'
+# Add support for changing ownership of the formula folder to a user:group specified in $USER and $GROUP env vars in .env, update .env.example as well, and also update the current .env to have user 'merzouka' and group 'merzouka'. The changing of ownership happens at the end of execution for the whole ./formula/ directory using chown -R
+# Add logging for scaphandre to a 'log' file in ./formula/data/$SYSTEM/{v_...,...}/log
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
 RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
