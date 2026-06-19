@@ -1,2 +1,9 @@
-Error: The 'scipy' library is required to calculate the Welch's t-test.
-Please install it using: pip install scipy
+Experiment 20: before=929197.1105  after=1133963.6955  diff=+204766.5850  MAPE=22.04%  t-stat=-6.3961  p-value=8.9885e-08
+Experiment 21: before=938815.2105  after=1127059.3870  diff=+188244.1765  MAPE=20.05%  t-stat=-5.2057  p-value=2.3654e-06
+Experiment 22: before=627012.1074  after=730747.1413  diff=+103735.0339  MAPE=16.54%  t-stat=-2.5564  p-value=1.3181e-02
+Experiment 23: before=603929.3377  after=734618.3073  diff=+130688.9695  MAPE=21.64%  t-stat=-3.9091  p-value=2.4884e-04
+Experiment 24: before=632705.7721  after=848648.2083  diff=+215942.4362  MAPE=34.13%  t-stat=-4.5511  p-value=3.2486e-05
+
+--- Aggregate Results (5 experiments) ---
+Average diff: +168675.4402
+Average MAPE: 22.88%
