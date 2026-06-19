@@ -322,6 +322,7 @@ _load_env
 if [[ "${1:-}" == "plot" ]]; then
     shift
     _run_plots "$@"
+    [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" data/
     exit 0
 fi
 
@@ -372,6 +373,8 @@ echo "All experiments complete. Extracting data..."
 _restore_noise
 
 _run_plots
+
+[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" data/
 
 echo ""
 echo "Done. Results in ./data/"

@@ -1,5 +1,7 @@
 #!/bin/bash
 
+source "$(dirname "${BASH_SOURCE[0]}")/.env" 2>/dev/null || true
+
 case "$1" in
     current)
         DATA_DIR="data"
@@ -22,3 +24,5 @@ esac
 mkdir -p plots
 venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$SOCKET_DIR" --output "plots/consumption_socket${SUFFIX}.png"
 venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$CONSUMER_DIR" --output "plots/consumption_consumer${SUFFIX}.png"
+
+[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" plots/

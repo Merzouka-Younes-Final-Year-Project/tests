@@ -313,6 +313,7 @@ _load_env
 if [[ "${1:-}" == "plot" ]]; then
     shift
     _run_plots "$@"
+    [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" versions/
     exit 0
 fi
 
@@ -434,3 +435,5 @@ _run_plots
 echo ""
 echo "Done. Results in versions/1/ and versions/2/"
 echo "Re-plot anytime:  ./compare.sh plot [extra-args]"
+
+[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" versions/
