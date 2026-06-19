@@ -7,4 +7,4 @@ DURATION=$1
 source "$(dirname "${BASH_SOURCE[0]}")/.env"
 [[ -n "${WORKLOAD_CPU:-}" ]] || { echo "ERROR: WORKLOAD_CPU is not set in .env"; exit 1; }
 
-taskset -c "${WORKLOAD_CPU}" ./stress-ng -c 1 -t "${DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q
+taskset -c "${WORKLOAD_CPU}" ../stress-ng -c 1 -t "${DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q
