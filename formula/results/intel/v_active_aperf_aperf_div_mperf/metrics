@@ -1,0 +1,2 @@
+Error: The 'scipy' library is required to calculate the Welch's t-test.
+Please install it using: pip install scipy
