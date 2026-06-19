@@ -1,0 +1,9 @@
+Experiment 27: before=8307705.6071  after=12259056.0833  diff=+3951350.4762  MAPE=47.56%  t-stat=-4.5825  p-value=4.9610e-05
+Experiment 28: before=8455669.3103  after=12204032.1765  diff=+3748362.8661  MAPE=44.33%  t-stat=-4.2335  p-value=1.2239e-04
+Experiment 29: before=5869880.8034  after=7842009.5833  diff=+1972128.7799  MAPE=33.60%  t-stat=-3.7055  p-value=5.8265e-04
+Experiment 30: before=5878970.9862  after=7933930.9444  diff=+2054959.9582  MAPE=34.95%  t-stat=-3.9120  p-value=3.1033e-04
+Experiment 31: before=5833283.1000  after=7801697.8235  diff=+1968414.7235  MAPE=33.74%  t-stat=-3.7289  p-value=5.4939e-04
+
+--- Aggregate Results (5 experiments) ---
+Average diff: +2739043.3608
+Average MAPE: 38.84%
