@@ -22,10 +22,10 @@ WARMUP_DURATION=300
 
 TAGS=(
     # v_ipc
-    v_aperf
+    # v_aperf
     # v_inst
     # v_aperf_div_mperf
-    v_aperf_aperf_div_mperf
+    # v_aperf_aperf_div_mperf
     # v_ipc_aperf_aperf_div_mperf
     # v_inst_aperf_aperf_div_mperf
     v_active_aperf_aperf_div_mperf
@@ -33,6 +33,10 @@ TAGS=(
     v_active_ipc_aperf_aperf_div_mperf
     v_enhanced_ipc_aperf_aperf_div_mperf
 )
+
+# Add support for error reporting using ./error.sh reporting all values (using all) for the consumer
+# Add support for also copying a graph of an idle core to the graphs folder use any of the idle cores in ${IDLE_CPUS}
+# Add support for changing ownership of the formula folder to a user:group specified in $USER and $GROUP env vars in .env, update .env.example as well, and also update the current .env to have user 'merzouka' and group 'merzouka'
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
 RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
