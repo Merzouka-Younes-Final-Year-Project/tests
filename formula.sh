@@ -34,12 +34,6 @@ TAGS=(
     v_enhanced_ipc_aperf_aperf_div_mperf
 )
 
-# Rename the graphs folder to results
-# Add support for error reporting using ./metrics.sh reporting all values (using all) for the consumer save to ./formula/results/$SYSTEM/{v_...}/metrics
-# Add support for also copying a graph of an idle core to the graphs folder use any of the idle cores in ${IDLE_CPUS}
-# Add support for changing ownership of the formula folder to a user:group specified in $USER and $GROUP env vars in .env, update .env.example as well, and also update the current .env to have user 'merzouka' and group 'merzouka'. The changing of ownership happens at the end of execution for the whole ./formula/ directory using chown -R
-# Add logging for scaphandre to a 'log' file in ./formula/data/$SYSTEM/{v_...,...}/log
-
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
 RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
 
@@ -54,6 +48,19 @@ _load_env() {
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
     STRESS_DURATION=$(( OBSERVATION * 3 ))
+
+    # Parse IDLE_CPUS into array (same logic as test.sh)
+    IDLE_CPU_ARRAY=()
+    IFS=',' read -ra _raw_idle <<< "$IDLE_CPUS"
+    for _token in "${_raw_idle[@]}"; do
+        if [[ "$_token" =~ ^([0-9]+)-([0-9]+)$ ]]; then
+            for (( _c=${BASH_REMATCH[1]}; _c<=${BASH_REMATCH[2]}; _c++ )); do
+                IDLE_CPU_ARRAY+=("$_c")
+            done
+        elif [[ "$_token" =~ ^[0-9]+$ ]]; then
+            IDLE_CPU_ARRAY+=("$_token")
+        fi
+    done
 }
 
 _estimate_minutes() {
@@ -145,13 +152,28 @@ _run_tag_plots() {
 _curate_graphs() {
     local tag=$1
     local src="formula/data/${SYSTEM}/${tag}"
-    local dst="formula/graphs/${SYSTEM}/${tag}"
+    local dst="formula/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
     for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
     local core_plot="$src/cores/${WORKLOAD_CPU}/consumption.png"
     [[ -f "$core_plot" ]] && cp "$core_plot" "${dst}/consumption_core_${WORKLOAD_CPU}.png"
+    # Copy an idle core plot
+    local idle_core="${IDLE_CPU_ARRAY[0]}"
+    local idle_plot="$src/cores/${idle_core}/consumption.png"
+    [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/consumption_core_idle_${idle_core}.png"
+}
+
+_report_metrics() {
+    local tag=$1
+    local data_dir="formula/data/${SYSTEM}/${tag}"
+    local metrics_file="formula/results/${SYSTEM}/${tag}/metrics"
+    [[ -d "$data_dir/consumer" ]] || return 0
+    mkdir -p "formula/results/${SYSTEM}/${tag}"
+    python3 scripts/report_error.py --data-dir "$data_dir" --input-dir "$data_dir/consumer" --metric all \
+        > "$metrics_file" 2>&1 || true
+    echo "  → Metrics saved to $metrics_file"
 }
 
 # ─── Archive ──────────────────────────────────────────────────────────────────
@@ -177,6 +199,7 @@ if [[ "${1:-}" == "plot" ]]; then
     for tag in "${TAGS[@]}"; do
         _run_tag_plots "$tag" "$@"
         _curate_graphs "$tag"
+        _report_metrics "$tag"
     done
     exit 0
 fi
@@ -227,14 +250,22 @@ for tag in "${TAGS[@]}"; do
     mkdir -p "$local_data"
     cp -r ./data/. "$local_data/"
 
+    # Move scaphandre log
+    [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
+
+    _run_tag_plots "$tag"
     _curate_graphs "$tag"
+    _report_metrics "$tag"
 
     echo "  → Results saved to $local_data"
-    echo "  → Graphs curated to formula/graphs/${SYSTEM}/${tag}/"
+    echo "  → Curated results in formula/results/${SYSTEM}/${tag}/"
 done
 
 trap - EXIT
 _restore_bin
+
+[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
+    chown -R "${OWNER_USER}:${OWNER_GROUP}" formula/
 
 echo ""
 echo "Done. All tags evaluated."
