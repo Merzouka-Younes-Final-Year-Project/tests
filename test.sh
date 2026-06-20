@@ -291,25 +291,40 @@ _run_plots() {
     local data_dir="data"
     venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" --input-dir "$data_dir/socket" \
+        --metrics consumption,activation,idle,background \
         --output "$data_dir/consumption_socket.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
     venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" --input-dir "$data_dir/consumer" \
+        --metrics consumption \
         --output "$data_dir/consumption_consumer.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
     venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" --input-dir "$data_dir/host" \
+        --metrics consumption,activation,idle,background \
         --output "$data_dir/consumption_host.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
     venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" --input-dir "$data_dir/overhead" \
+        --metrics consumption \
         --output "$data_dir/consumption_overhead.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
     for core_dir in "$data_dir/cores/"/*/; do
         [[ -d "$core_dir" ]] || continue
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" --input-dir "$core_dir" \
+            --metrics consumption \
             --output "$core_dir/consumption.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" --input-dir "$core_dir" \
+            --metrics proportion \
+            --output "$core_dir/proportion.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" --input-dir "$core_dir" \
+            --metrics coefficient \
+            --output "$core_dir/coefficient.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
     echo "Plots done. Results in ./data/"

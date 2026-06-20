@@ -232,6 +232,7 @@ _plot() {
     venv/bin/python scripts/plot.py \
         --data-dir data \
         --input-dir "$HOST_DIR" \
+        --metrics consumption,activation,idle,background \
         --output plots/c-state_host.png \
         "${extra_args[@]+"${extra_args[@]}"}"
     echo "→ plots/c-state_host.png"

@@ -227,6 +227,7 @@ _plot() {
     "${BASE_DIR}/venv/bin/python" "${BASE_DIR}/scripts/plot.py" \
         --data-dir "$DATA_DIR" \
         --input-dir "${DATA_DIR}/host" \
+        --metrics consumption,activation,idle,background \
         --output "${BASE_DIR}/plots/workload-vs-idle.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
     echo "→ ${BASE_DIR}/plots/workload-vs-idle.png"

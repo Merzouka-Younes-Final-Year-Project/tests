@@ -131,10 +131,19 @@ _run_tag_plots() {
     local data_dir="formula/data/${SYSTEM}/${tag}"
     [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping plots."; return; }
     echo "  Plotting $tag..."
-    for metric in socket consumer host overhead; do
+    for metric in socket host; do
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$data_dir/$metric" \
+            --metrics consumption,activation,idle,background \
+            --output "$data_dir/consumption_${metric}.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    done
+    for metric in consumer overhead; do
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$data_dir/$metric" \
+            --metrics consumption \
             --output "$data_dir/consumption_${metric}.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
@@ -143,7 +152,20 @@ _run_tag_plots() {
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$core_dir" \
+            --metrics consumption \
             --output "$core_dir/consumption.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$core_dir" \
+            --metrics proportion \
+            --output "$core_dir/proportion.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$core_dir" \
+            --metrics coefficient \
+            --output "$core_dir/coefficient.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
 }

@@ -288,9 +288,17 @@ _run_plots() {
         local dir="versions/$v"
         [[ -d "$dir" ]] || { echo "  Skipping v$v (no data)"; continue; }
         echo "  Version $v..."
-        for metric in socket consumer host overhead; do
+        for metric in socket host; do
             venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$dir/$metric" \
+                --metrics consumption,activation,idle,background \
+                --output "$dir/consumption_${metric}.png" \
+                "${extra_args[@]+"${extra_args[@]}"}"
+        done
+        for metric in consumer overhead; do
+            venv/bin/python scripts/plot.py \
+                --data-dir "$dir" --input-dir "$dir/$metric" \
+                --metrics consumption \
                 --output "$dir/consumption_${metric}.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
@@ -298,10 +306,21 @@ _run_plots() {
             [[ -d "$core_dir" ]] || continue
             venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
+                --metrics consumption \
                 --output "$core_dir/consumption.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
+            venv/bin/python scripts/plot.py \
+                --data-dir "$dir" --input-dir "$core_dir" \
+                --metrics proportion \
+                --output "$core_dir/proportion.png" \
+                "${extra_args[@]+"${extra_args[@]}"}"
+            venv/bin/python scripts/plot.py \
+                --data-dir "$dir" --input-dir "$core_dir" \
+                --metrics coefficient \
+                --output "$core_dir/coefficient.png" \
+                "${extra_args[@]+"${extra_args[@]}"}"
         done
-        echo "  → versions/$v/consumption_{socket,consumer,host,overhead}.png + cores/*/consumption.png"
+        echo "  → versions/$v/consumption_{socket,consumer,host,overhead}.png + cores/*/{consumption,proportion,coefficient}.png"
     done
     echo "Plots done."
 }
