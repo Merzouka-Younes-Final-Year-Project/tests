@@ -28,10 +28,9 @@ TAGS=(
     # v_aperf_aperf_div_mperf
     # v_ipc_aperf_aperf_div_mperf
     # v_inst_aperf_aperf_div_mperf
-    v_active_aperf_aperf_div_mperf
-    v_active_aperf
     v_active_ipc_aperf_aperf_div_mperf
     v_enhanced_ipc_aperf_aperf_div_mperf
+    v_activation
 )
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
@@ -178,15 +177,28 @@ _report_metrics() {
 
 # ─── Archive ──────────────────────────────────────────────────────────────────
 
-_archive_existing() {
-    local tag=$1
-    local src="formula/data/${SYSTEM}/${tag}"
-    [[ -d "$src" ]] || return 0
+_archive_all_existing() {
+    # Check if formula/data or formula/results directories exist
+    if [[ ! -d "formula/data" && ! -d "formula/results" ]]; then
+        return 0
+    fi
+    
     local ts; ts=$(date +%Y%m%d_%H%M%S)
-    local dst="formula/archive/${SYSTEM}/${tag}/${ts}"
-    mkdir -p "$dst"
-    cp -r "$src/." "$dst/"
-    echo "  Archived $tag → formula/archive/${SYSTEM}/${tag}/${ts}/"
+    local archive_base="formula/archive/${ts}"
+    
+    # Archive entire data directory if it exists
+    if [[ -d "formula/data" ]]; then
+        mkdir -p "$archive_base"
+        mv "formula/data" "${archive_base}/data"
+        echo "  Archived all data → formula/archive/${ts}/data/"
+    fi
+    
+    # Archive entire results directory if it exists
+    if [[ -d "formula/results" ]]; then
+        mkdir -p "$archive_base"
+        mv "formula/results" "${archive_base}/results"
+        echo "  Archived all results → formula/archive/${ts}/results/"
+    fi
 }
 
 # ─── Entry point ──────────────────────────────────────────────────────────────
@@ -213,6 +225,10 @@ fi
 
 _ensure_binaries
 
+# Archive existing data and results before starting
+echo "Archiving existing data and results..."
+_archive_all_existing
+
 ESTIMATED=$(_estimate_minutes "$N")
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Formula Evaluation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
@@ -236,8 +252,6 @@ for tag in "${TAGS[@]}"; do
     echo "════════════════════════════════════════════════════"
     echo "  TAG: $tag"
     echo "════════════════════════════════════════════════════"
-
-    _archive_existing "$tag"
 
     cp "bin/$tag" bin/scaphandre
     chmod +x bin/scaphandre

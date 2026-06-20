@@ -8,4 +8,4 @@ modif*
 bin/
 .env
 formula/data/
-formula/archive/
+formula/archive/data
