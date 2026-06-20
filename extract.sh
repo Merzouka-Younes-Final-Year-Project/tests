@@ -154,3 +154,6 @@ for i in "${!start_timestamps[@]}"; do
 done
 
 echo "Data extraction complete. Experiments saved from $next_exp to $(( next_exp + num_experiments - 1 ))"
+
+echo "Generating expected prediction data..."
+venv/bin/python scripts/expected.py --data-dir ./data

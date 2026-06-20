@@ -148,6 +148,12 @@ _run_tag_plots() {
             --output "$data_dir/consumption_${metric}.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" \
+        --input-dir "$data_dir/expected" \
+        --metrics expected,consumption \
+        --output "$data_dir/consumption_expected.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
     for core_dir in "$data_dir/cores/"/*/; do
         [[ -d "$core_dir" ]] || continue
         venv/bin/python scripts/plot.py \
@@ -176,7 +182,7 @@ _curate_graphs() {
     local src="formula/data/${SYSTEM}/${tag}"
     local dst="formula/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
-    for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png; do
+    for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_expected.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
     local core_plot="$src/cores/${WORKLOAD_CPU}/consumption.png"

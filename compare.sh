@@ -201,7 +201,7 @@ _restore_noise() {
 
 _init_dirs() {
     for v in 1 2; do
-        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host" "versions/$v/overhead" "versions/$v/cores"
+        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host" "versions/$v/overhead" "versions/$v/cores" "versions/$v/expected"
     done
     mkdir -p data/socket data/consumer data/host data/overhead
 }
@@ -302,6 +302,11 @@ _run_plots() {
                 --output "$dir/consumption_${metric}.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
+        venv/bin/python scripts/plot.py \
+            --data-dir "$dir" --input-dir "$dir/expected" \
+            --metrics expected,consumption \
+            --output "$dir/consumption_expected.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
         for core_dir in "$dir/cores/"/*/; do
             [[ -d "$core_dir" ]] || continue
             venv/bin/python scripts/plot.py \
@@ -436,6 +441,8 @@ for v in 1 2; do
     cp data/consumer/*.json "versions/$v/consumer/" 2>/dev/null || true
     cp data/host/*.json     "versions/$v/host/"     2>/dev/null || true
     cp data/overhead/*.json "versions/$v/overhead/" 2>/dev/null || true
+    mkdir -p "versions/$v/expected"
+    cp data/expected/*.json "versions/$v/expected/" 2>/dev/null || true
     for core_dir in data/cores/*/; do
         core_id=$(basename "$core_dir")
         mkdir -p "versions/$v/cores/$core_id"

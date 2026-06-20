@@ -309,6 +309,11 @@ _run_plots() {
         --metrics consumption \
         --output "$data_dir/consumption_overhead.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/expected" \
+        --metrics expected,consumption \
+        --output "$data_dir/consumption_expected.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
     for core_dir in "$data_dir/cores/"/*/; do
         [[ -d "$core_dir" ]] || continue
         venv/bin/python scripts/plot.py \
