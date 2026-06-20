@@ -30,7 +30,8 @@ TAGS=(
     # v_inst_aperf_aperf_div_mperf
     # v_active_ipc_aperf_aperf_div_mperf
     # v_enhanced_ipc_aperf_aperf_div_mperf
-    v_activation
+    # v_activation
+    v_coef_proportion
 )
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
