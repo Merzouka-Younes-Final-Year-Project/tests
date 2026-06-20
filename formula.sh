@@ -185,12 +185,13 @@ _curate_graphs() {
     for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_expected.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
-    local core_plot="$src/cores/${WORKLOAD_CPU}/consumption.png"
-    [[ -f "$core_plot" ]] && cp "$core_plot" "${dst}/consumption_core_${WORKLOAD_CPU}.png"
-    # Copy an idle core plot
     local idle_core="${IDLE_CPU_ARRAY[0]}"
-    local idle_plot="$src/cores/${idle_core}/consumption.png"
-    [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/consumption_core_idle_${idle_core}.png"
+    for metric in consumption proportion coefficient; do
+        local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
+        [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
+        local idle_plot="$src/cores/${idle_core}/${metric}.png"
+        [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/${metric}_core_idle_${idle_core}.png"
+    done
 }
 
 _report_metrics() {
