@@ -28,8 +28,8 @@ TAGS=(
     # v_aperf_aperf_div_mperf
     # v_ipc_aperf_aperf_div_mperf
     # v_inst_aperf_aperf_div_mperf
-    v_active_ipc_aperf_aperf_div_mperf
-    v_enhanced_ipc_aperf_aperf_div_mperf
+    # v_active_ipc_aperf_aperf_div_mperf
+    # v_enhanced_ipc_aperf_aperf_div_mperf
     v_activation
 )
 
