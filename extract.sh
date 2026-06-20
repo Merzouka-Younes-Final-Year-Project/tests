@@ -24,7 +24,7 @@ function extract_experiment_data {
     
     # Extract socket data for this experiment's time range
     echo "[
-$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.sockets[0].timestamp >= ($start | tonumber) and .sockets[0].timestamp < ($end | tonumber)) | {id: .sockets.[0].id, consumption: .sockets.[0].consumption, timestamp: .sockets.[0].timestamp, idle: (.idle // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.sockets[0].timestamp >= ($start | tonumber) and .sockets[0].timestamp < ($end | tonumber)) | {id: .sockets.[0].id, consumption: .sockets.[0].consumption, timestamp: .sockets.[0].timestamp, idle: (.idle // 0), activation: (.sockets[0].activation // null), background: (.sockets[0].background // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/socket/$exp_num.json"
 
     # Extract consumer data for this experiment's time range
@@ -39,7 +39,7 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
 
     # Extract host data for this experiment's time range
     echo "[
-$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.host.timestamp >= ($start | tonumber) and .host.timestamp < ($end | tonumber)) | {consumption: .host.consumption, timestamp: .host.timestamp, idle: (.idle // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.host.timestamp >= ($start | tonumber) and .host.timestamp < ($end | tonumber)) | {consumption: .host.consumption, timestamp: .host.timestamp, idle: (.idle // 0), activation: (.host.activation // 0), background: (.host.background // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/host/$exp_num.json"
 
     # Extract per-core data for this experiment's time range

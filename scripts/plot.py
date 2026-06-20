@@ -56,7 +56,7 @@ def read_timestamps_csv(csv_file: Path, start_col: str = "start") -> tuple[list[
     return start_values, elapsed
 
 
-def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total: bool = False) -> list[tuple[float, float, float, Optional[float]]]:
+def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total: bool = False) -> list[tuple[float, float, float, Optional[float], Optional[float], Optional[float]]]:
     """Load JSON measurements and convert timestamps to elapsed time."""
     try:
         with open(json_file) as f:
@@ -73,10 +73,15 @@ def load_and_timeslide_measurements(json_file: Path, start_timestamp: int, total
         elapsed = (int(ts) - start_timestamp)
         idle = item.get("idle", 0) or 0
         host_total = item["total"] if "total" in item else None
+        activation = item.get("activation")
+        background = item.get("background")
         if total:
-            rows.append((float(elapsed), float(cons) + float(idle), 0.0, None))
+            rows.append((float(elapsed), float(cons) + float(idle), 0.0, None, None, None))
         else:
-            rows.append((float(elapsed), float(cons), float(idle), float(host_total) if host_total is not None else None))
+            rows.append((float(elapsed), float(cons), float(idle), 
+                        float(host_total) if host_total is not None else None,
+                        float(activation) if activation is not None else None,
+                        float(background) if background is not None else None))
     rows.sort(key=lambda x: x[0])
     return rows
 
@@ -146,13 +151,29 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
     time_to_consumptions = {}
     time_to_idles = {}
     time_to_totals = {}
-    has_total = any(r[3] is not None for r in all_measurements)
-    for time_val, consumption, idle, host_total in all_measurements:
+    time_to_activations = {}
+    time_to_backgrounds = {}
+    has_total = any(len(r) > 3 and r[3] is not None for r in all_measurements)
+    has_activation = any(len(r) > 4 and r[4] is not None for r in all_measurements)
+    has_background = any(len(r) > 5 and r[5] is not None for r in all_measurements)
+    
+    for measurement in all_measurements:
+        time_val = measurement[0]
+        consumption = measurement[1]
+        idle = measurement[2]
+        host_total = measurement[3] if len(measurement) > 3 else None
+        activation = measurement[4] if len(measurement) > 4 else None
+        background = measurement[5] if len(measurement) > 5 else None
+        
         rounded_time = round(time_val)
         time_to_consumptions.setdefault(rounded_time, []).append(consumption)
         time_to_idles.setdefault(rounded_time, []).append(idle)
         if has_total and host_total is not None:
             time_to_totals.setdefault(rounded_time, []).append(host_total)
+        if has_activation and activation is not None:
+            time_to_activations.setdefault(rounded_time, []).append(activation)
+        if has_background and background is not None:
+            time_to_backgrounds.setdefault(rounded_time, []).append(background)
     
     averaged_times = sorted(time_to_consumptions.keys())
     
@@ -167,7 +188,7 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
     func = agg_funcs.get(agg_method, np.mean)
 
     # Calculate metrics
-    results = {'times': averaged_times, 'has_total': has_total}
+    results = {'times': averaged_times, 'has_total': has_total, 'has_activation': has_activation, 'has_background': has_background}
     
     for key, data_dict in [('cons', time_to_consumptions), ('idle', time_to_idles)]:
         results[f'{key}_agg'] = [func(data_dict[t]) for t in averaged_times]
@@ -182,6 +203,20 @@ def aggregate_measurements(experiments_data: list[tuple[int, list]], agg_method:
         for suffix, fn in [('agg', func), ('p5', lambda v: np.percentile(v, 5)), ('p25', lambda v: np.percentile(v, 25)),
                            ('p75', lambda v: np.percentile(v, 75)), ('p95', lambda v: np.percentile(v, 95))]:
             results[f'total_{suffix}'] = [fn(time_to_totals[t]) for t in total_times]
+
+    if has_activation:
+        activation_times = [t for t in averaged_times if t in time_to_activations]
+        results['activation_times'] = activation_times
+        for suffix, fn in [('agg', func), ('p5', lambda v: np.percentile(v, 5)), ('p25', lambda v: np.percentile(v, 25)),
+                           ('p75', lambda v: np.percentile(v, 75)), ('p95', lambda v: np.percentile(v, 95))]:
+            results[f'activation_{suffix}'] = [fn(time_to_activations[t]) for t in activation_times]
+
+    if has_background:
+        background_times = [t for t in averaged_times if t in time_to_backgrounds]
+        results['background_times'] = background_times
+        for suffix, fn in [('agg', func), ('p5', lambda v: np.percentile(v, 5)), ('p25', lambda v: np.percentile(v, 25)),
+                           ('p75', lambda v: np.percentile(v, 75)), ('p95', lambda v: np.percentile(v, 95))]:
+            results[f'background_{suffix}'] = [fn(time_to_backgrounds[t]) for t in background_times]
 
     return results
 
@@ -222,6 +257,24 @@ def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path
         ax.fill_between(total_times_arr, agg_data['total_p25'], agg_data['total_p75'], color=total_color, alpha=0.3)
         ax.fill_between(total_times_arr, agg_data['total_p5'], agg_data['total_p95'], color=total_color, alpha=0.1)
 
+    # Plot activation if present
+    if agg_data.get('has_activation'):
+        activation_times_arr = np.array(agg_data['activation_times'])
+        activation_color = "tab:green"
+        ax.plot(activation_times_arr, agg_data['activation_agg'], color=activation_color, linewidth=1.5,
+                label=None if min_legend else f"Activation ({agg_method})")
+        ax.fill_between(activation_times_arr, agg_data['activation_p25'], agg_data['activation_p75'], color=activation_color, alpha=0.3)
+        ax.fill_between(activation_times_arr, agg_data['activation_p5'], agg_data['activation_p95'], color=activation_color, alpha=0.1)
+
+    # Plot background if present
+    if agg_data.get('has_background'):
+        background_times_arr = np.array(agg_data['background_times'])
+        background_color = "tab:purple"
+        ax.plot(background_times_arr, agg_data['background_agg'], color=background_color, linewidth=1.5,
+                label=None if min_legend else f"Background ({agg_method})")
+        ax.fill_between(background_times_arr, agg_data['background_p25'], agg_data['background_p75'], color=background_color, alpha=0.3)
+        ax.fill_between(background_times_arr, agg_data['background_p5'], agg_data['background_p95'], color=background_color, alpha=0.1)
+
     if min_legend:
         # Generic series entries
         from matplotlib.lines import Line2D
@@ -230,6 +283,10 @@ def plot_aggregated(agg_data: dict, event_times: dict[str, list[int]], out: Path
             handles.append(Line2D([0], [0], color="tab:gray", linewidth=1.5, label="Idle"))
         if not total and agg_data.get('has_total'):
             handles.append(Line2D([0], [0], color="tab:orange", linewidth=1.5, label="Host Total"))
+        if agg_data.get('has_activation'):
+            handles.append(Line2D([0], [0], color="tab:green", linewidth=1.5, label="Activation"))
+        if agg_data.get('has_background'):
+            handles.append(Line2D([0], [0], color="tab:purple", linewidth=1.5, label="Background"))
     
     # Add vertical event lines
     event_colors = plt.cm.tab10.colors
@@ -280,12 +337,29 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
             ax.plot(times_arr, idle_arr, linewidth=1, color=color, linestyle=":",
                     label=None if min_legend else f"Exp {exp_num} idle")
 
-        if not total and any(r[3] is not None for r in rows):
-            total_rows = [(r[0], r[3]) for r in rows if r[3] is not None]
-            total_times_arr = np.array([r[0] for r in total_rows])
-            total_arr = np.array([r[1] for r in total_rows])
-            ax.plot(total_times_arr, total_arr, linewidth=1, color=color, linestyle="--",
-                    label=None if min_legend else f"Exp {exp_num} host total")
+        if not total and any(len(r) > 3 and r[3] is not None for r in rows):
+            total_rows = [(r[0], r[3]) for r in rows if len(r) > 3 and r[3] is not None]
+            if total_rows:
+                total_times_arr = np.array([r[0] for r in total_rows])
+                total_arr = np.array([r[1] for r in total_rows])
+                ax.plot(total_times_arr, total_arr, linewidth=1, color=color, linestyle="--",
+                        label=None if min_legend else f"Exp {exp_num} host total")
+
+        if any(len(r) > 4 and r[4] is not None for r in rows):
+            activation_rows = [(r[0], r[4]) for r in rows if len(r) > 4 and r[4] is not None]
+            if activation_rows:
+                activation_times_arr = np.array([r[0] for r in activation_rows])
+                activation_arr = np.array([r[1] for r in activation_rows])
+                ax.plot(activation_times_arr, activation_arr, linewidth=1, color=color, linestyle="-.",
+                        label=None if min_legend else f"Exp {exp_num} activation")
+
+        if any(len(r) > 5 and r[5] is not None for r in rows):
+            background_rows = [(r[0], r[5]) for r in rows if len(r) > 5 and r[5] is not None]
+            if background_rows:
+                background_times_arr = np.array([r[0] for r in background_rows])
+                background_arr = np.array([r[1] for r in background_rows])
+                ax.plot(background_times_arr, background_arr, linewidth=1, color=color, linestyle=(0, (3, 1, 1, 1)),
+                        label=None if min_legend else f"Exp {exp_num} background")
 
     event_colors = plt.cm.tab10.colors
     for i, (col, times) in enumerate(event_times.items()):
@@ -305,6 +379,18 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[tuple[float, float,
         handles = [Line2D([0], [0], color="gray", linewidth=1.5, label="Consumption")]
         if not total and not no_idle:
             handles.append(Line2D([0], [0], color="gray", linewidth=1, linestyle=":", label="Idle"))
+        # Check if any experiment has additional data fields
+        has_host_total = any(len(r) > 3 and r[3] is not None for _, rows in experiments_data for r in rows)
+        has_activation = any(len(r) > 4 and r[4] is not None for _, rows in experiments_data for r in rows)
+        has_background = any(len(r) > 5 and r[5] is not None for _, rows in experiments_data for r in rows)
+        
+        if has_host_total:
+            handles.append(Line2D([0], [0], color="gray", linewidth=1, linestyle="--", label="Host Total"))
+        if has_activation:
+            handles.append(Line2D([0], [0], color="gray", linewidth=1, linestyle="-.", label="Activation"))
+        if has_background:
+            handles.append(Line2D([0], [0], color="gray", linewidth=1, linestyle=(0, (3, 1, 1, 1)), label="Background"))
+            
         event_handles, event_labels = ax.get_legend_handles_labels()
         ax.legend(handles=handles + event_handles, labels=[h.get_label() for h in handles] + event_labels,
                   fontsize="small")
