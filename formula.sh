@@ -178,8 +178,8 @@ _run_tag_plots() {
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$core_dir" \
-            --metrics coefficient_diff_proportion,power_change_proportion \
-            --output "$core_dir/change_proportions.png" \
+            --metrics coefficient_diff,power_change_microwatts \
+            --output "$core_dir/coef_diff_vs_power_change.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
