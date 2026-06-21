@@ -210,14 +210,14 @@ _curate_graphs() {
     [[ -f "$agg_plot" ]] && cp "$agg_plot" "$dst/avg_proportion_ratio.png"
     local idle_core="${IDLE_CPU_ARRAY[0]}"
 
-    for metric in consumption ; do
+    for metric in consumption; do
         local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
         [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
         local idle_plot="$src/cores/${idle_core}/${metric}.png"
         [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/${metric}_core_idle_${idle_core}.png"
     done
 
-    for metric in coefficient change_proportions; do
+    for metric in coefficient coef_diff_vs_power_change; do
         local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
         [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
     done
