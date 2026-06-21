@@ -308,7 +308,7 @@ _run_plots() {
             --output "$dir/consumption_expected.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
         for core_dir in "$dir/cores/"/*/; do
-            [[ -d "$core_dir" ]] || continue
+            [[ -d "$core_dir" && "$core_dir" != "agg" ]] || continue
             venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics consumption \
