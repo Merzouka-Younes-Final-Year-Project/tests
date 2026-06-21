@@ -47,7 +47,23 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
         select(.cores) |
         .cores[] |
         select(.timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber)) |
-        {id: .id, consumption: .consumption, timestamp: .timestamp, coefficient: (.coefficient // null), proportion: (.proportion // null)}
+        {
+            id: .id,
+            consumption: .consumption,
+            timestamp: .timestamp,
+            coefficient: (.coefficient // null),
+            proportion: (.proportion // null),
+            coefficient_diff: (.coefficient_diff // null),
+            power_change_microwatts: (.power_change_microwatts // null),
+            coefficient_diff_proportion: (.coefficient_diff_proportion // null),
+            power_change_proportion: (.power_change_proportion // null),
+            proportion_ratio: (
+                if (.coefficient_diff_proportion // null) != null and (.power_change_proportion // null) != null and .power_change_proportion != 0
+                then .coefficient_diff_proportion / .power_change_proportion
+                else null
+                end
+            )
+        }
     ' 2>/dev/null | while IFS= read -r line; do
         core_id=$(echo "$line" | jq -r '.id')
         mkdir -p "./data/cores/$core_id"

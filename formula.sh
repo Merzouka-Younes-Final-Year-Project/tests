@@ -175,6 +175,19 @@ _run_tag_plots() {
             --metrics coefficient \
             --output "$core_dir/coefficient.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$core_dir" \
+            --metrics coefficient_diff_proportion,power_change_proportion \
+            --output "$core_dir/change_proportions.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$core_dir" \
+            --metrics proportion_ratio \
+            --y-label "Ratio" \
+            --output "$core_dir/proportion_ratio.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
     done
 }
 
@@ -187,7 +200,7 @@ _curate_graphs() {
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
     local idle_core="${IDLE_CPU_ARRAY[0]}"
-    for metric in consumption proportion coefficient; do
+    for metric in consumption proportion coefficient change_proportions proportion_ratio; do
         local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
         [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
         local idle_plot="$src/cores/${idle_core}/${metric}.png"
