@@ -43,7 +43,8 @@ def read_timestamps_csv(csv_file: Path, start_col: str = "start") -> tuple[list[
     return start_values, elapsed
 
 
-def load_experiment(json_file: Path, start_ts: int, metrics: list[str]) -> list[dict]:
+def load_experiment(json_file: Path, start_ts: int, metrics: list[str],
+                    unfold: bool = False) -> list[dict]:
     """Load one experiment JSON; return list of {elapsed, metric: value} dicts."""
     try:
         with open(json_file) as f:
@@ -55,7 +56,7 @@ def load_experiment(json_file: Path, start_ts: int, metrics: list[str]) -> list[
         ts = item.get("timestamp")
         if ts is None:
             continue
-        row = {"elapsed": float(int(ts) - start_ts)}
+        row = {"elapsed": float(int(ts)) if unfold else float(int(ts) - start_ts)}
         for m in metrics:
             v = item.get(m)
             if v is not None:
@@ -67,7 +68,7 @@ def load_experiment(json_file: Path, start_ts: int, metrics: list[str]) -> list[
 
 
 def load_all_experiments(input_dir: Path, start_values: list[int], metrics: list[str],
-                         exp_range: set[int]) -> list[tuple[int, list[dict]]]:
+                         exp_range: set[int], unfold: bool = False) -> list[tuple[int, list[dict]]]:
     if not start_values:
         raise SystemExit("No start timestamps found in timestamps file")
     json_files = sorted(
@@ -81,7 +82,7 @@ def load_all_experiments(input_dir: Path, start_values: list[int], metrics: list
         if idx >= len(start_values):
             print(f"Warning: no start timestamp for {jf.name}, skipping")
             continue
-        rows = load_experiment(jf, start_values[idx], metrics)
+        rows = load_experiment(jf, start_values[idx], metrics, unfold=unfold)
         if rows:
             results.append((int(jf.stem), rows))
     return results
@@ -144,7 +145,7 @@ def _add_event_lines(ax, event_times: dict[str, list[int]], color_offset: int = 
 
 def plot_aggregated(agg_data: dict, metrics: list[str], event_times: dict,
                     out: Path, n_exp: int, legend: bool, min_legend: bool,
-                    agg_method: str, ylabel: str):
+                    agg_method: str, ylabel: str, unfold: bool = False):
     if not agg_data:
         raise SystemExit("No data to plot.")
     fig, ax = plt.subplots(figsize=(12, 5))
@@ -165,8 +166,9 @@ def plot_aggregated(agg_data: dict, metrics: list[str], event_times: dict,
                         label=None if min_legend else "5-95th pct")
         drawn.append((color, label))
 
-    _add_event_lines(ax, event_times, color_offset=len(metrics))
-    ax.set_xlabel("Elapsed Time (seconds)")
+    if not unfold:
+        _add_event_lines(ax, event_times, color_offset=len(metrics))
+    ax.set_xlabel("Timestamp (seconds)" if unfold else "Elapsed Time (seconds)")
     ax.set_ylabel(ylabel)
     ax.set_title(f"{agg_method.capitalize()} Over Time ({n_exp} experiments)")
     ax.grid(alpha=0.25)
@@ -187,7 +189,8 @@ def plot_aggregated(agg_data: dict, metrics: list[str], event_times: dict,
 
 
 def plot_no_aggregate(experiments_data: list[tuple[int, list[dict]]], metrics: list[str],
-                      event_times: dict, out: Path, legend: bool, min_legend: bool, ylabel: str):
+                      event_times: dict, out: Path, legend: bool, min_legend: bool,
+                      ylabel: str, unfold: bool = False):
     fig, ax = plt.subplots(figsize=(12, 5))
     for i, (exp_num, rows) in enumerate(experiments_data):
         color = COLORS[i % len(COLORS)]
@@ -201,8 +204,9 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[dict]]], metrics: l
                     linestyle=linestyles[j % len(linestyles)],
                     label=None if min_legend else f"Exp {exp_num} {m}")
 
-    _add_event_lines(ax, event_times, color_offset=len(experiments_data))
-    ax.set_xlabel("Elapsed Time (seconds)")
+    if not unfold:
+        _add_event_lines(ax, event_times, color_offset=len(experiments_data))
+    ax.set_xlabel("Timestamp (seconds)" if unfold else "Elapsed Time (seconds)")
     ax.set_ylabel(ylabel)
     ax.set_title(f"Individual Over Time ({len(experiments_data)} experiments)")
     ax.grid(alpha=0.25)
@@ -241,6 +245,8 @@ def main():
     p.add_argument("--experiments", type=str)
     p.add_argument("--remove-outliers", action="store_true")
     p.add_argument("--agg", choices=["mean", "average", "median", "min", "max"], default="mean")
+    p.add_argument("--unfold", action="store_true",
+                   help="Plot raw timestamps instead of elapsed time; skips time sliding and event lines")
     args = p.parse_args()
 
     input_dir = Path(args.input_dir)
@@ -255,14 +261,16 @@ def main():
         Path(args.data_dir) / "timestamps.csv", args.start_column
     )
     exp_range = parse_experiment_range(args.experiments or "")
-    experiments_data = load_all_experiments(input_dir, start_values, metrics, exp_range)
+    experiments_data = load_all_experiments(input_dir, start_values, metrics, exp_range,
+                                            unfold=args.unfold)
 
     if args.remove_outliers:
         experiments_data = remove_outlier_experiments(experiments_data, metrics[0])
 
     if args.no_aggregate:
         plot_no_aggregate(experiments_data, metrics, event_times,
-                          Path(args.output), not args.no_legend, args.min_legend, ylabel)
+                          Path(args.output), not args.no_legend, args.min_legend, ylabel,
+                          unfold=args.unfold)
     else:
         agg_data = aggregate_experiments(experiments_data, metrics, agg_method)
         for col, times in event_times.items():
@@ -270,7 +278,7 @@ def main():
                 print(f"{col} (avg): {np.mean(times):.2f}")
         plot_aggregated(agg_data, metrics, event_times, Path(args.output),
                         len(experiments_data), not args.no_legend, args.min_legend,
-                        agg_method, ylabel)
+                        agg_method, ylabel, unfold=args.unfold)
 
 
 if __name__ == "__main__":
