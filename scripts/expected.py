@@ -107,7 +107,7 @@ def process_experiment(
     output = []
     for r in host_records:
         t = r["timestamp"]
-        expected = delta if disabled <= t <= enabled else None
+        expected = delta + R if disabled <= t <= enabled else None
         output.append({
             "consumption": r["consumption"],
             "expected":    expected,
