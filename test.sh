@@ -343,6 +343,12 @@ _run_plots() {
             --output "$core_dir/proportion_ratio.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/cores/agg" \
+        --metrics avg_proportion_ratio \
+        --y-label "Ratio" \
+        --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
     echo "Plots done. Results in ./data/"
 }
 

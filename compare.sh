@@ -336,6 +336,12 @@ _run_plots() {
                 --output "$core_dir/proportion_ratio.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
+        venv/bin/python scripts/plot.py \
+            --data-dir "$dir" --input-dir "$dir/cores/agg" \
+            --metrics avg_proportion_ratio \
+            --y-label "Ratio" \
+            --output "$dir/cores/agg/avg_proportion_ratio.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
         echo "  → versions/$v/consumption_{socket,consumer,host,overhead}.png + cores/*/{consumption,proportion,coefficient}.png"
     done
     echo "Plots done."

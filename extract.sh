@@ -109,8 +109,16 @@ fi
 # Archive existing core dirs
 max_cores=0
 if [[ -d ./data/cores ]]; then
+    # Archive agg dir separately (not a numbered core dir)
+    if [[ -d ./data/cores/agg ]]; then
+        mkdir -p ./data/cores/agg/old
+        if [[ -n "$(find ./data/cores/agg -maxdepth 1 -name "*.json" -type f)" ]]; then
+            mv ./data/cores/agg/*.json ./data/cores/agg/old/ 2>/dev/null || true
+        fi
+    fi
     for core_dir in ./data/cores/*/; do
         [[ -d "$core_dir" ]] || continue
+        [[ "$(basename "$core_dir")" =~ ^[0-9]+$ ]] || continue
         mkdir -p "$core_dir/old"
         if [[ -n "$(find "$core_dir" -maxdepth 1 -name "*.json" -type f)" ]]; then
             mv "$core_dir"*.json "$core_dir/old/" 2>/dev/null || true
@@ -173,3 +181,6 @@ echo "Data extraction complete. Experiments saved from $next_exp to $(( next_exp
 
 echo "Generating expected prediction data..."
 venv/bin/python scripts/expected.py --data-dir ./data
+
+echo "Aggregating per-core proportion ratios..."
+venv/bin/python scripts/agg_cores.py --data-dir ./data

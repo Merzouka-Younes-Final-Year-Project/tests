@@ -189,6 +189,13 @@ _run_tag_plots() {
             --output "$core_dir/proportion_ratio.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" \
+        --input-dir "$data_dir/cores/agg" \
+        --metrics avg_proportion_ratio \
+        --y-label "Ratio" \
+        --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
 }
 
 _curate_graphs() {
@@ -199,6 +206,8 @@ _curate_graphs() {
     for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_expected.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
+    local agg_plot="$src/cores/agg/avg_proportion_ratio.png"
+    [[ -f "$agg_plot" ]] && cp "$agg_plot" "$dst/avg_proportion_ratio.png"
     local idle_core="${IDLE_CPU_ARRAY[0]}"
     for metric in consumption proportion coefficient change_proportions proportion_ratio; do
         local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
