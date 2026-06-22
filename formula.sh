@@ -32,8 +32,9 @@ TAGS=(
     # v_enhanced_ipc_aperf_aperf_div_mperf
     # v_activation
     # v_coef_proportion
-    v_delta_of_delta
-    v_corrected_delta_of_delta
+    # v_delta_of_delta
+    # v_corrected_delta_of_delta
+    v_host_constrained_observer
 )
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
