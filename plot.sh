@@ -12,6 +12,7 @@ while [[ $# -gt 0 ]]; do
         *)         POSITIONAL+=("$1");   shift   ;;
     esac
 done
+
 set -- "${POSITIONAL[@]+"${POSITIONAL[@]}"}"
 
 if [[ -n "$ARCHIVE_PATH" || -n "$ARCHIVE_VERSION" ]]; then
@@ -21,23 +22,23 @@ if [[ -n "$ARCHIVE_PATH" || -n "$ARCHIVE_VERSION" ]]; then
 
     _py() { venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$1" --metrics "$2" --output "$3" "${@:4}"; }
 
-    [[ -d "$DATA_DIR/socket"   ]] && _py "$DATA_DIR/socket"   consumption,activation,idle,background "$DATA_DIR/consumption_socket.png"
-    [[ -d "$DATA_DIR/host"     ]] && _py "$DATA_DIR/host"     consumption,activation,idle,background "$DATA_DIR/consumption_host.png"
-    [[ -d "$DATA_DIR/consumer" ]] && _py "$DATA_DIR/consumer" consumption                            "$DATA_DIR/consumption_consumer.png"
-    [[ -d "$DATA_DIR/overhead" ]] && _py "$DATA_DIR/overhead" consumption                            "$DATA_DIR/consumption_overhead.png"
-    [[ -d "$DATA_DIR/expected" ]] && _py "$DATA_DIR/expected" expected,consumption                   "$DATA_DIR/consumption_expected.png"
+    [[ -d "$DATA_DIR/socket"   ]] && _py "$DATA_DIR/socket"   consumption,activation,idle,background "$DATA_DIR/consumption_socket.png" "${@}"
+    [[ -d "$DATA_DIR/host"     ]] && _py "$DATA_DIR/host"     consumption,activation,idle,background "$DATA_DIR/consumption_host.png" "${@}"
+    [[ -d "$DATA_DIR/consumer" ]] && _py "$DATA_DIR/consumer" consumption                            "$DATA_DIR/consumption_consumer.png" "${@}"
+    [[ -d "$DATA_DIR/overhead" ]] && _py "$DATA_DIR/overhead" consumption                            "$DATA_DIR/consumption_overhead.png" "${@}"
+    [[ -d "$DATA_DIR/expected" ]] && _py "$DATA_DIR/expected" expected,consumption                   "$DATA_DIR/consumption_expected.png" "${@}"
 
     for core_dir in "$DATA_DIR/cores/"/*/; do
         [[ -d "$core_dir" ]] || continue
         core_name=$(basename "$core_dir")
         if [[ "$core_name" == "agg" ]]; then
-            [[ -d "$core_dir" ]] && _py "$core_dir" avg_proportion_ratio "$core_dir/avg_proportion_ratio.png" --y-label "Ratio"
+            [[ -d "$core_dir" ]] && _py "$core_dir" avg_proportion_ratio "$core_dir/avg_proportion_ratio.png" --y-label "Ratio" "${@}"
         else
-            _py "$core_dir" consumption                            "$core_dir/consumption.png"
-            _py "$core_dir" proportion                             "$core_dir/proportion.png"
-            _py "$core_dir" coefficient                            "$core_dir/coefficient.png"
-            _py "$core_dir" coefficient_diff,power_change_microwatts "$core_dir/coef_diff_vs_power_change.png"
-            _py "$core_dir" proportion_ratio                       "$core_dir/proportion_ratio.png" --y-label "Ratio"
+            _py "$core_dir" consumption                            "$core_dir/consumption.png" "${@}"
+            _py "$core_dir" proportion                             "$core_dir/proportion.png" "${@}"
+            _py "$core_dir" coefficient                            "$core_dir/coefficient.png" "${@}"
+            _py "$core_dir" coefficient_diff,power_change_microwatts "$core_dir/coef_diff_vs_power_change.png" "${@}"
+            _py "$core_dir" proportion_ratio                       "$core_dir/proportion_ratio.png" --y-label "Ratio" "${@}"
         fi
     done
 
