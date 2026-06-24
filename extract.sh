@@ -29,7 +29,7 @@ $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end
 
     # Extract consumer data for this experiment's time range
     echo "[
-    $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.consumers) | .consumers[] | select((.exe | test("stress-ng")) and .timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber))' | sed '$!s/}$/},/g' 2> /dev/null)
+    $(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.consumers) | .consumers[] | select((.exe | test("stress-ng")) and .timestamp >= ($start | tonumber) and .timestamp < ($end | tonumber)) | {exe: .exe, pid: .pid, consumption: .consumption, timestamp: .timestamp, core_times_process_ns: (.core_times.process_ns // null), core_times_total_ns: (.core_times.total_ns // null), core_times_proportion: (.core_times.proportion // null)}' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/consumer/$exp_num.json"
 
     # Extract overhead data: scaphandre consumption (non-zero) summed per timestamp, paired with host total
