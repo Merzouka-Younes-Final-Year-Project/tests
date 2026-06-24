@@ -295,6 +295,11 @@ _run_plots() {
         --output "$data_dir/consumption_socket.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
     venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/socket" \
+        --metrics core_domain_consumption,core_domain_background \
+        --output "$data_dir/consumption_core_domain.png" \
+        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
+    venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" --input-dir "$data_dir/consumer" \
         --metrics consumption \
         --output "$data_dir/consumption_consumer.png" \
@@ -349,6 +354,11 @@ _run_plots() {
         --y-label "Ratio" \
         --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/cores_sum" \
+        --metrics cores_sum,reference \
+        --output "$data_dir/consumption_cores_sum.png" \
+        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
     echo "Plots done. Results in ./data/"
 }
 

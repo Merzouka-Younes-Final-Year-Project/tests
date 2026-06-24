@@ -201,7 +201,7 @@ _restore_noise() {
 
 _init_dirs() {
     for v in 1 2; do
-        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host" "versions/$v/overhead" "versions/$v/cores" "versions/$v/expected"
+        mkdir -p "versions/$v/socket" "versions/$v/consumer" "versions/$v/host" "versions/$v/overhead" "versions/$v/cores" "versions/$v/expected" "versions/$v/cores_sum"
     done
     mkdir -p data/socket data/consumer data/host data/overhead
 }
@@ -295,6 +295,11 @@ _run_plots() {
                 --output "$dir/consumption_${metric}.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
+        venv/bin/python scripts/plot.py \
+            --data-dir "$dir" --input-dir "$dir/socket" \
+            --metrics core_domain_consumption,core_domain_background \
+            --output "$dir/consumption_core_domain.png" \
+            "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
         for metric in consumer overhead; do
             venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$dir/$metric" \
@@ -342,6 +347,11 @@ _run_plots() {
             --y-label "Ratio" \
             --output "$dir/cores/agg/avg_proportion_ratio.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
+        venv/bin/python scripts/plot.py \
+            --data-dir "$dir" --input-dir "$dir/cores_sum" \
+            --metrics cores_sum,reference \
+            --output "$dir/consumption_cores_sum.png" \
+            "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
         echo "  → versions/$v/consumption_{socket,consumer,host,overhead}.png + cores/*/{consumption,proportion,coefficient}.png"
     done
     echo "Plots done."
@@ -465,6 +475,8 @@ for v in 1 2; do
         mkdir -p "versions/$v/cores/$core_id"
         cp "$core_dir"*.json "versions/$v/cores/$core_id/" 2>/dev/null || true
     done
+    mkdir -p "versions/$v/cores_sum"
+    cp data/cores_sum/*.json "versions/$v/cores_sum/" 2>/dev/null || true
 
     _restore_noise
 done

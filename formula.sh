@@ -145,6 +145,12 @@ _run_tag_plots() {
             --output "$data_dir/consumption_${metric}.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" \
+        --input-dir "$data_dir/socket" \
+        --metrics core_domain_consumption,core_domain_background \
+        --output "$data_dir/consumption_core_domain.png" \
+        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
     for metric in consumer overhead; do
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
@@ -200,6 +206,12 @@ _run_tag_plots() {
         --y-label "Ratio" \
         --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python scripts/plot.py \
+        --data-dir "$data_dir" \
+        --input-dir "$data_dir/cores_sum" \
+        --metrics cores_sum,reference \
+        --output "$data_dir/consumption_cores_sum.png" \
+        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
 }
 
 _curate_graphs() {
@@ -207,7 +219,7 @@ _curate_graphs() {
     local src="formula/data/${SYSTEM}/${tag}"
     local dst="formula/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
-    for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_expected.png; do
+    for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_expected.png consumption_core_domain.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
     local agg_plot="$src/cores/agg/avg_proportion_ratio.png"

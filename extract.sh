@@ -24,7 +24,7 @@ function extract_experiment_data {
     
     # Extract socket data for this experiment's time range
     echo "[
-$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.sockets[0].timestamp >= ($start | tonumber) and .sockets[0].timestamp < ($end | tonumber)) | {id: .sockets.[0].id, consumption: .sockets.[0].consumption, timestamp: .sockets.[0].timestamp, idle: (.idle // 0), activation: (.sockets[0].activation // null), background: (.sockets[0].background // 0)}' | sed '$!s/}$/},/g' 2> /dev/null)
+$(cat ./data/energy.json | grep -aE '{.+' | jq --arg start "$start_ts" --arg end "$end_ts" 'select(.sockets[0].timestamp >= ($start | tonumber) and .sockets[0].timestamp < ($end | tonumber)) | (.sockets[0].domains // [] | map(select(.name == "core")) | first) as $cd | {id: .sockets.[0].id, consumption: .sockets.[0].consumption, timestamp: .sockets.[0].timestamp, idle: (.idle // 0), activation: (.sockets[0].activation // null), background: (.sockets[0].background // 0), core_domain: $cd, core_domain_consumption: ($cd.consumption // null), core_domain_background: ($cd.background // null)}' | sed '$!s/}$/},/g' 2> /dev/null)
 ]" > "./data/socket/$exp_num.json"
 
     # Extract consumer data for this experiment's time range
@@ -87,6 +87,7 @@ mkdir -p ./data/consumer/old
 mkdir -p ./data/socket/old
 mkdir -p ./data/host/old
 mkdir -p ./data/overhead/old
+mkdir -p ./data/cores_sum/old
 
 # Archive existing files
 echo "Archiving existing experiment files..."
@@ -104,6 +105,10 @@ fi
 
 if [[ -n "$(find ./data/overhead -maxdepth 1 -name "*.json" -type f)" ]]; then
     mv ./data/overhead/*.json ./data/overhead/old/ 2>/dev/null || true
+fi
+
+if [[ -n "$(find ./data/cores_sum -maxdepth 1 -name "*.json" -type f)" ]]; then
+    mv ./data/cores_sum/*.json ./data/cores_sum/old/ 2>/dev/null || true
 fi
 
 # Archive existing core dirs
@@ -184,3 +189,6 @@ venv/bin/python scripts/expected.py --data-dir ./data
 
 echo "Aggregating per-core proportion ratios..."
 venv/bin/python scripts/agg_cores.py --data-dir ./data
+
+echo "Validating core consumption sum..."
+venv/bin/python scripts/validate_cores.py --data-dir ./data
