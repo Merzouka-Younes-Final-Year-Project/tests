@@ -35,7 +35,8 @@ TAGS=(
     # v_delta_of_delta
     # v_corrected_delta_of_delta
     # v_host_constrained_observer
-    v_pid
+    # v_pid
+    v_socket_validated_delta_of_delta
 )
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
