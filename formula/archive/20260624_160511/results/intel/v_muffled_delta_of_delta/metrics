@@ -1,0 +1,6 @@
+Experiment 1: before=1194582.8977  after=1027549.5687  diff=-167033.3290  MAPE=13.98%  t-stat=+18.7657  p-value=2.4413e-16
+Experiment 2: before=1358005.2409  after=1164068.1957  diff=-193937.0453  MAPE=14.28%  t-stat=+11.6349  p-value=1.2419e-13
+
+--- Aggregate Results (2 experiments) ---
+Average diff: -180485.1871
+Average MAPE: 14.13%
