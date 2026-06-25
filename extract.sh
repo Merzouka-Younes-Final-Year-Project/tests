@@ -1,5 +1,18 @@
 #!/bin/bash
 
+run_expected=false
+run_agg=false
+run_validate=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --expected) run_expected=true; shift ;;
+        --agg)       run_agg=true;       shift ;;
+        --validate)  run_validate=true;  shift ;;
+        *) echo "Unknown option: $1"; exit 1 ;;
+    esac
+done
+
 function get_max_experiment_number {
     local folder=$1
     local max_num=0
@@ -184,11 +197,17 @@ done
 
 echo "Data extraction complete. Experiments saved from $next_exp to $(( next_exp + num_experiments - 1 ))"
 
-echo "Generating expected prediction data..."
-venv/bin/python scripts/expected.py --data-dir ./data
+if $run_expected; then
+    echo "Generating expected prediction data..."
+    venv/bin/python scripts/expected.py --data-dir ./data
+fi
 
-echo "Aggregating per-core proportion ratios..."
-venv/bin/python scripts/agg_cores.py --data-dir ./data
+if $run_agg; then
+    echo "Aggregating per-core proportion ratios..."
+    venv/bin/python scripts/agg_cores.py --data-dir ./data
+fi
 
-echo "Validating core consumption sum..."
-venv/bin/python scripts/validate_cores.py --data-dir ./data
+if $run_validate; then
+    echo "Validating core consumption sum..."
+    venv/bin/python scripts/validate_cores.py --data-dir ./data
+fi

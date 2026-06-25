@@ -279,7 +279,7 @@ kill "$scaphandre_pid" 2>/dev/null || true
 wait "$scaphandre_pid" 2>/dev/null || true
 
 echo "All experiments complete. Extracting data..."
-./extract.sh
+./extract.sh --expected --agg --validate
 
 _restore_noise
 

@@ -345,7 +345,7 @@ for v in 1 2; do
     wait "$SC_PID" 2>/dev/null || true
 
     echo "Extracting..."
-    ./extract.sh
+    ./extract.sh --expected --agg --validate
 
     echo "Saving version $v results..."
     cp data/timestamps.csv data/energy.json "versions/$v/" 2>/dev/null || true
