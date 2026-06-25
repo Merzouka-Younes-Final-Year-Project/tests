@@ -9,5 +9,3 @@ bin/
 .env
 formula/data/
 formula/archive/data
-**/data
-**/tmp.*

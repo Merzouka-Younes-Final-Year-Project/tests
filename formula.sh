@@ -39,8 +39,7 @@ TAGS=(
     # v_socket_validated_delta_of_delta
     # v_recalibrated_delta_of_delta
     # v_muffled_delta_of_delta
-    # v_propo_preserving_delta_of_delta
-    v_test
+    v_propo_preserving_delta_of_delta
 )
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
@@ -92,7 +91,7 @@ _is_reserved() {
 # ─── Compilation ──────────────────────────────────────────────────────────────
 
 _ensure_binaries() {
-    local scaphandre_dir="../../scaphandre"
+    local scaphandre_dir="../scaphandre"
     local missing=()
     for tag in "${TAGS[@]}"; do
         [[ -f "bin/$tag" ]] || missing+=("$tag")
@@ -142,28 +141,28 @@ _run_tag_plots() {
     [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping plots."; return; }
     echo "  Plotting $tag..."
     for metric in socket host; do
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$data_dir/$metric" \
             --metrics consumption,activation,idle,background \
             --output "$data_dir/consumption_${metric}.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python ../scripts/plot.py \
+    venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/socket" \
         --metrics core_domain_consumption,core_domain_background \
         --output "$data_dir/consumption_core_domain.png" \
         "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
     for metric in consumer overhead; do
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$data_dir/$metric" \
             --metrics consumption \
             --output "$data_dir/consumption_${metric}.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python ../scripts/plot.py \
+    venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/expected" \
         --metrics expected,consumption \
@@ -171,31 +170,31 @@ _run_tag_plots() {
         "${extra_args[@]+"${extra_args[@]}"}"
     for core_dir in "$data_dir/cores/"/*/; do
         [[ -d "$core_dir" && "$core_dir" != "agg" ]] || continue
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$core_dir" \
             --metrics consumption \
             --output "$core_dir/consumption.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$core_dir" \
             --metrics proportion \
             --output "$core_dir/proportion.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$core_dir" \
             --metrics coefficient \
             --output "$core_dir/coefficient.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$core_dir" \
             --metrics coefficient_diff,power_change_microwatts \
             --output "$core_dir/coef_diff_vs_power_change.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$core_dir" \
             --metrics proportion_ratio \
@@ -203,14 +202,14 @@ _run_tag_plots() {
             --output "$core_dir/proportion_ratio.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python ../scripts/plot.py \
+    venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/cores/agg" \
         --metrics avg_proportion_ratio \
         --y-label "Ratio" \
         --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
         "${extra_args[@]+"${extra_args[@]}"}"
-    venv/bin/python ../scripts/plot.py \
+    venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/cores_sum" \
         --metrics cores_sum,reference \
@@ -249,7 +248,7 @@ _report_metrics() {
     local metrics_file="formula/results/${SYSTEM}/${tag}/metrics"
     [[ -d "$data_dir/consumer" ]] || return 0
     mkdir -p "formula/results/${SYSTEM}/${tag}"
-    venv/bin/python ../scripts/report_error.py --data-dir "$data_dir" --input-dir "$data_dir/consumer" --metric all \
+    venv/bin/python scripts/report_error.py --data-dir "$data_dir" --input-dir "$data_dir/consumer" --metric all \
         > "$metrics_file" 2>&1 || true
     echo "  → Metrics saved to $metrics_file"
 }

@@ -185,10 +185,10 @@ done
 echo "Data extraction complete. Experiments saved from $next_exp to $(( next_exp + num_experiments - 1 ))"
 
 echo "Generating expected prediction data..."
-venv/bin/python ../scripts/expected.py --data-dir ./data
+venv/bin/python scripts/expected.py --data-dir ./data
 
 echo "Aggregating per-core proportion ratios..."
-venv/bin/python ../scripts/agg_cores.py --data-dir ./data
+venv/bin/python scripts/agg_cores.py --data-dir ./data
 
 echo "Validating core consumption sum..."
-venv/bin/python ../scripts/validate_cores.py --data-dir ./data
+venv/bin/python scripts/validate_cores.py --data-dir ./data

@@ -121,21 +121,6 @@ _load_env() {
         HW_FREQ_MIN_MHZ="${FREQUENCY_MIN:-400}"
         HW_FREQ_MAX_MHZ="${FREQUENCY_MAX:-4100}"
     fi
-
-    # ── Intel uncore frequency paths (optional) ───────────────────────────────
-    UNCORE_MAX_PATHS=()
-    UNCORE_MIN_PATHS=()
-    local uncore_base="/sys/devices/system/cpu/intel_uncore_frequency"
-    if [[ -d "$uncore_base" ]]; then
-        while IFS= read -r -d '' pkg_dir; do
-            local max_f="${pkg_dir}/max_freq_khz"
-            local min_f="${pkg_dir}/min_freq_khz"
-            [[ -w "$max_f" && -w "$min_f" ]] && {
-                UNCORE_MAX_PATHS+=("$max_f")
-                UNCORE_MIN_PATHS+=("$min_f")
-            }
-        done < <(find "$uncore_base" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
-    fi
 }
 
 # ─── Functions ────────────────────────────────────────────────────────────────
@@ -181,7 +166,6 @@ _reduce_noise() {
     done
     echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
     echo 0 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
-    sudo swapoff -a 2>/dev/null && echo "  Swap disabled." || echo "  WARNING: swapoff failed (may not have swap)."
     echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
     echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
     if command -v brightnessctl &>/dev/null; then
@@ -191,18 +175,6 @@ _reduce_noise() {
     for f in /proc/irq/*/smp_affinity; do
         echo "$IRQ_AFFINITY_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
-    # Fix Intel uncore frequency to max (eliminates DRAM/ring bus power variance)
-    if (( ${#UNCORE_MAX_PATHS[@]} > 0 )); then
-        echo "  Fixing Intel uncore frequency to maximum..."
-        for i in "${!UNCORE_MAX_PATHS[@]}"; do
-            local hw_max
-            hw_max=$(cat "${UNCORE_MIN_PATHS[$i]/min/initial_max}" 2>/dev/null \
-                     || cat "${UNCORE_MAX_PATHS[$i]}" 2>/dev/null)
-            echo "$hw_max" | sudo tee "${UNCORE_MAX_PATHS[$i]}" >/dev/null
-            echo "$hw_max" | sudo tee "${UNCORE_MIN_PATHS[$i]}" >/dev/null
-        done
-    fi
-
     echo "  Locking CPU ${WORKLOAD_CPU} to ${FREQUENCY} MHz"
     cpupower frequency-set -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
     echo "System tuned. Settling 10s..."
@@ -213,24 +185,11 @@ _restore_noise() {
     echo "=== Restoring system ==="
     echo 2 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
     echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
-    sudo swapon -a 2>/dev/null || true
     cpupower idle-set --enable-all 2>/dev/null || true
     echo "  Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
     cpupower frequency-set -g performance \
         -d "${HW_FREQ_MIN_MHZ}MHz" \
         -u "${HW_FREQ_MAX_MHZ}MHz" 2>/dev/null || true
-
-    # Restore uncore frequency range
-    if (( ${#UNCORE_MAX_PATHS[@]} > 0 )); then
-        for i in "${!UNCORE_MAX_PATHS[@]}"; do
-            local hw_min hw_max
-            hw_min=$(cat "${UNCORE_MIN_PATHS[$i]/min/initial_min}" 2>/dev/null || echo 0)
-            hw_max=$(cat "${UNCORE_MAX_PATHS[$i]/max/initial_max}" 2>/dev/null || echo 0)
-            [[ "$hw_max" =~ ^[0-9]+$ ]] && echo "$hw_max" | sudo tee "${UNCORE_MAX_PATHS[$i]}" >/dev/null
-            [[ "$hw_min" =~ ^[0-9]+$ ]] && echo "$hw_min" | sudo tee "${UNCORE_MIN_PATHS[$i]}" >/dev/null
-        done
-    fi
-
     for f in /proc/irq/*/smp_affinity; do
         echo "$ALL_CPU_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
@@ -260,7 +219,7 @@ _warmup() {
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
     taskset -c "${WORKLOAD_CPU}" \
-        ../stress-ng \
+        ./stress-ng \
         -c 1 -t "${WARMUP_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
@@ -283,7 +242,7 @@ _run_experiment() {
     local TS_STRESSOR
     TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
-        ../stress-ng \
+        ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
     sleep "${OBSERVATION}"
@@ -330,65 +289,65 @@ _run_plots() {
         [[ -d "$dir" ]] || { echo "  Skipping v$v (no data)"; continue; }
         echo "  Version $v..."
         for metric in socket host; do
-            venv/bin/python ../scripts/plot.py \
+            venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$dir/$metric" \
                 --metrics consumption,activation,idle,background \
                 --output "$dir/consumption_${metric}.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/socket" \
             --metrics core_domain_consumption,core_domain_background \
             --output "$dir/consumption_core_domain.png" \
             "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
         for metric in consumer overhead; do
-            venv/bin/python ../scripts/plot.py \
+            venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$dir/$metric" \
                 --metrics consumption \
                 --output "$dir/consumption_${metric}.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/expected" \
             --metrics expected,consumption \
             --output "$dir/consumption_expected.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
         for core_dir in "$dir/cores/"/*/; do
             [[ -d "$core_dir" && "$core_dir" != "agg" ]] || continue
-            venv/bin/python ../scripts/plot.py \
+            venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics consumption \
                 --output "$core_dir/consumption.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python ../scripts/plot.py \
+            venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics proportion \
                 --output "$core_dir/proportion.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python ../scripts/plot.py \
+            venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics coefficient \
                 --output "$core_dir/coefficient.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python ../scripts/plot.py \
+            venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics coefficient_diff,power_change_microwatts \
                 --output "$core_dir/coef_diff_vs_power_change.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python ../scripts/plot.py \
+            venv/bin/python scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics proportion_ratio \
                 --y-label "Ratio" \
                 --output "$core_dir/proportion_ratio.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/cores/agg" \
             --metrics avg_proportion_ratio \
             --y-label "Ratio" \
             --output "$dir/cores/agg/avg_proportion_ratio.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python ../scripts/plot.py \
+        venv/bin/python scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/cores_sum" \
             --metrics cores_sum,reference \
             --output "$dir/consumption_cores_sum.png" \

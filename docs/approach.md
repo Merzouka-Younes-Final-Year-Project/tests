@@ -85,8 +85,6 @@ Before every experiment run, the scripts apply a systematic set of noise-reducti
 
 - **Noisy system services are stopped** — this includes `irqbalance`, `thermald`, `NetworkManager`, `bluetooth`, `cron`, `avahi-daemon`, `snapd`, `systemd-timesyncd`, and others that cause background CPU wakeups or frequency changes.
 - **IRQ affinity is pinned** — all hardware interrupts are routed exclusively to `IRQ_CPU` (CPU 0), keeping the workload and idle cores free of interrupt-driven wakeups.
-- **Swap disabled** (`swapoff -a`) — prevents the swap daemon (kswapd) from introducing background CPU/memory noise; restored via `swapon -a` after the run.
-- **Intel uncore frequency pinned to maximum** — if the `intel_uncore_frequency` sysfs interface is present, the min and max uncore frequency are clamped to the hardware maximum, eliminating power variance from the DRAM controller, ring bus, and other uncore components. Automatically detected; noop on AMD.
 - **CPU governor set to `performance`** — disables dynamic frequency scaling on all cores.
 - **Turbo boost disabled** — prevents the CPU from exceeding the locked frequency.
 - **Workload core frequency locked** to `FREQUENCY` (2800 MHz) — ensures the stressor always runs at the same frequency, making energy readings directly comparable across experiments.
@@ -253,7 +251,7 @@ After both versions complete, plots are generated for `versions/1/` and `version
 ## 7. Data Flow Summary
 
 ```
-test.sh / formula.sh / compare.sh / dvfs/test.sh
+test.sh / formula.sh / compare.sh
         │
         ├── bin/scaphandre  ──►  data/energy.json  (raw JSON stream)
         │
@@ -263,8 +261,8 @@ test.sh / formula.sh / compare.sh / dvfs/test.sh
                               data/overhead/*.json
                               data/cores/<id>/*.json
                                     │
-                                     └── ../scripts/plot.py  ──►  consumption_*.png
-                                     └── ../scripts/report_error.py  ──►  metrics file
+                                    └── scripts/plot.py  ──►  consumption_*.png
+                                    └── scripts/report_error.py  ──►  metrics file
 ```
 
 ---
