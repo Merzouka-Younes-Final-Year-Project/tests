@@ -348,7 +348,7 @@ for tag in "${TAGS[@]}"; do
     sudo -v
     _reduce_noise
     _init_dirs
-    _warmup
+    # _warmup
 
     echo "Starting energy measurement tool..."
     ./bin/scaphandre -vvvv json --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
