@@ -242,12 +242,6 @@ _run_tag_plots() {
             --output "$data_dir/consumption_${metric}.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python scripts/plot.py \
-        --data-dir "$data_dir" \
-        --input-dir "$data_dir/expected" \
-        --metrics expected,consumption \
-        --output "$data_dir/consumption_expected.png" \
-        "${extra_args[@]+"${extra_args[@]}"}"
     for core_dir in "$data_dir/cores/"/*/; do
         [[ -d "$core_dir" && "$core_dir" != "agg" ]] || continue
         venv/bin/python scripts/plot.py \
@@ -256,39 +250,7 @@ _run_tag_plots() {
             --metrics consumption \
             --output "$core_dir/consumption.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python scripts/plot.py \
-            --data-dir "$data_dir" \
-            --input-dir "$core_dir" \
-            --metrics proportion \
-            --output "$core_dir/proportion.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python scripts/plot.py \
-            --data-dir "$data_dir" \
-            --input-dir "$core_dir" \
-            --metrics coefficient \
-            --output "$core_dir/coefficient.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python scripts/plot.py \
-            --data-dir "$data_dir" \
-            --input-dir "$core_dir" \
-            --metrics coefficient_diff,power_change_microwatts \
-            --output "$core_dir/coef_diff_vs_power_change.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python scripts/plot.py \
-            --data-dir "$data_dir" \
-            --input-dir "$core_dir" \
-            --metrics proportion_ratio \
-            --y-label "Ratio" \
-            --output "$core_dir/proportion_ratio.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python scripts/plot.py \
-        --data-dir "$data_dir" \
-        --input-dir "$data_dir/cores/agg" \
-        --metrics avg_proportion_ratio \
-        --y-label "Ratio" \
-        --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
-        "${extra_args[@]+"${extra_args[@]}"}"
     venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/cores_sum" \
@@ -302,23 +264,15 @@ _curate_graphs() {
     local src="dvfs/data/${SYSTEM}/${tag}"
     local dst="dvfs/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
-    for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_expected.png consumption_core_domain.png; do
+    for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_core_domain.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
-    local agg_plot="$src/cores/agg/avg_proportion_ratio.png"
-    [[ -f "$agg_plot" ]] && cp "$agg_plot" "$dst/avg_proportion_ratio.png"
     local idle_core="${IDLE_CPU_ARRAY[0]}"
-
     for metric in consumption; do
         local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
         [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
         local idle_plot="$src/cores/${idle_core}/${metric}.png"
         [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/${metric}_core_idle_${idle_core}.png"
-    done
-
-    for metric in coefficient coef_diff_vs_power_change; do
-        local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
-        [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
     done
 }
 
