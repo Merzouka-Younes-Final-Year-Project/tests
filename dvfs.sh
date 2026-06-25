@@ -131,14 +131,14 @@ _run_experiment() {
     echo "  [1] Pre-stress idle (${PRE_STRESS}s)..."
     sleep "${PRE_STRESS}"
 
-    # ── Read frequency bounds
+    # ── Read hardware frequency bounds (cpuinfo_* is read-only, unaffected by cpupower)
     local wl_min_freq wl_max_freq
-    wl_min_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/scaling_min_freq")
-    wl_max_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/scaling_max_freq")
+    wl_min_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_min_freq")
+    wl_max_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_max_freq")
 
     local tgt_min_freq tgt_max_freq
-    tgt_min_freq=$(cat "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/scaling_min_freq")
-    tgt_max_freq=$(cat "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/scaling_max_freq")
+    tgt_min_freq=$(cat "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/cpuinfo_min_freq")
+    tgt_max_freq=$(cat "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/cpuinfo_max_freq")
 
     # ── Launch stressor
     echo "  [2] Launching stressor on CPU ${WORKLOAD_CPU}..."
