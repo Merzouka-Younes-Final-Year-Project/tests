@@ -81,10 +81,10 @@ Reuses the exact same plots as formula.sh (all metrics — socket, host, consume
   ├── [stressor] Launch stress-ng pinned to WORKLOAD_CPU (runs until end)
   │              Record TS_STRESSOR
   │              Set WORKLOAD_CPU freq → scaling_min_freq
-  │              Set TARGET_CORE freq → scaling_max_freq
-  │              Disable C-states on TARGET_CORE
+  │              Set TARGET_CPU freq → scaling_max_freq
+  │              Disable C-states on TARGET_CPU
   │
-  ├── [step 1/4] Increase WORKLOAD_CPU freq, decrease TARGET_CORE freq
+  ├── [step 1/4] Increase WORKLOAD_CPU freq, decrease TARGET_CPU freq
   │              Record TS_STEP_1
   │              Wait SETTLE_DURATION (default 60s)
   │
@@ -115,7 +115,7 @@ Frequencies are calculated evenly across the min-max range given DVFS_STEPS.
 | `POST_STRESS` | 30 | Idle after stressor stops (separate from PRE_STRESS) |
 | `SETTLE_DURATION` | 60 | Settling time between frequency steps |
 | `DVFS_STEPS` | 4 | Number of frequency sweep steps |
-| `TARGET_CORE` | IDLE_CPU_ARRAY[0] | Core whose frequency sweeps down (C-states disabled) |
+| `TARGET_CPU` | IDLE_CPU_ARRAY[0] | Core whose frequency sweeps down (C-states disabled) |
 
 ### Frequency calculation
 
