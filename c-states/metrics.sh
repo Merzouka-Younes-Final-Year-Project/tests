@@ -21,7 +21,7 @@ for v in versions/*/; do
     if [[ "$METRIC" != "overhead" ]]; then
         if [[ -d "$v/consumer" ]]; then
             echo "-- Error metrics (consumer) --"
-            python3 scripts/report_error.py --data-dir "$v" --input-dir "$v/consumer" \
+            python3 ../scripts/report_error.py --data-dir "$v" --input-dir "$v/consumer" \
                 --metric "$([ "$METRIC" = "all" ] && echo "all" || echo "$METRIC")"
         fi
     fi
@@ -29,7 +29,7 @@ for v in versions/*/; do
     if [[ "$METRIC" == "overhead" || "$METRIC" == "all" ]]; then
         if [[ -d "$v/overhead" ]]; then
             echo "-- Overhead --"
-            python3 scripts/report_overhead.py --input-dir "$v/overhead"
+            python3 ../scripts/report_overhead.py --input-dir "$v/overhead"
         fi
     fi
 

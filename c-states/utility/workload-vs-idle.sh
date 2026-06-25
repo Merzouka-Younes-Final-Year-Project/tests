@@ -111,7 +111,7 @@ _restore_noise() {
 
 _stressor() {
     taskset -c "$1" \
-        "${BASE_DIR}/stress-ng" \
+        "${SCRIPT_DIR}/../../stress-ng" \
         -c 1 -t "${2}s" --taskset "$1" --cpu-method prime -q &> /dev/null &
     echo $!
 }
@@ -224,7 +224,7 @@ $(grep -aE '^\{' "$ENERGY_JSON" | jq --arg s "$p1_start" --arg e "$p2_stopped" \
 _plot() {
     local extra_args=("$@")
     mkdir -p "${BASE_DIR}/plots"
-    "${BASE_DIR}/venv/bin/python" "${BASE_DIR}/scripts/plot.py" \
+    "${BASE_DIR}/venv/bin/python" "${SCRIPT_DIR}/../../scripts/plot.py" \
         --data-dir "$DATA_DIR" \
         --input-dir "${DATA_DIR}/host" \
         --metrics consumption,activation,idle,background \

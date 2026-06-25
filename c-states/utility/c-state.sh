@@ -229,7 +229,7 @@ _plot() {
     local extra_args=("$@")
     mkdir -p plots
     echo "Generating plot..."
-    venv/bin/python scripts/plot.py \
+    venv/bin/python ../scripts/plot.py \
         --data-dir data \
         --input-dir "$HOST_DIR" \
         --metrics consumption,activation,idle,background \

@@ -219,7 +219,7 @@ _warmup() {
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
     taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng \
+        ../stress-ng \
         -c 1 -t "${WARMUP_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
@@ -242,7 +242,7 @@ _run_experiment() {
     local TS_STRESSOR
     TS_STRESSOR=$(date +%s)
     taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng \
+        ../stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
     sleep "${OBSERVATION}"
@@ -289,65 +289,65 @@ _run_plots() {
         [[ -d "$dir" ]] || { echo "  Skipping v$v (no data)"; continue; }
         echo "  Version $v..."
         for metric in socket host; do
-            venv/bin/python scripts/plot.py \
+            venv/bin/python ../scripts/plot.py \
                 --data-dir "$dir" --input-dir "$dir/$metric" \
                 --metrics consumption,activation,idle,background \
                 --output "$dir/consumption_${metric}.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
-        venv/bin/python scripts/plot.py \
+        venv/bin/python ../scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/socket" \
             --metrics core_domain_consumption,core_domain_background \
             --output "$dir/consumption_core_domain.png" \
             "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
         for metric in consumer overhead; do
-            venv/bin/python scripts/plot.py \
+            venv/bin/python ../scripts/plot.py \
                 --data-dir "$dir" --input-dir "$dir/$metric" \
                 --metrics consumption \
                 --output "$dir/consumption_${metric}.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
-        venv/bin/python scripts/plot.py \
+        venv/bin/python ../scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/expected" \
             --metrics expected,consumption \
             --output "$dir/consumption_expected.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
         for core_dir in "$dir/cores/"/*/; do
             [[ -d "$core_dir" && "$core_dir" != "agg" ]] || continue
-            venv/bin/python scripts/plot.py \
+            venv/bin/python ../scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics consumption \
                 --output "$core_dir/consumption.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python scripts/plot.py \
+            venv/bin/python ../scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics proportion \
                 --output "$core_dir/proportion.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python scripts/plot.py \
+            venv/bin/python ../scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics coefficient \
                 --output "$core_dir/coefficient.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python scripts/plot.py \
+            venv/bin/python ../scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics coefficient_diff,power_change_microwatts \
                 --output "$core_dir/coef_diff_vs_power_change.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
-            venv/bin/python scripts/plot.py \
+            venv/bin/python ../scripts/plot.py \
                 --data-dir "$dir" --input-dir "$core_dir" \
                 --metrics proportion_ratio \
                 --y-label "Ratio" \
                 --output "$core_dir/proportion_ratio.png" \
                 "${extra_args[@]+"${extra_args[@]}"}"
         done
-        venv/bin/python scripts/plot.py \
+        venv/bin/python ../scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/cores/agg" \
             --metrics avg_proportion_ratio \
             --y-label "Ratio" \
             --output "$dir/cores/agg/avg_proportion_ratio.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
-        venv/bin/python scripts/plot.py \
+        venv/bin/python ../scripts/plot.py \
             --data-dir "$dir" --input-dir "$dir/cores_sum" \
             --metrics cores_sum,reference \
             --output "$dir/consumption_cores_sum.png" \
