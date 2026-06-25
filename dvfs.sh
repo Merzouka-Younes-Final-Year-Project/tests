@@ -150,13 +150,10 @@ _run_experiment() {
         -c 1 -t "${stress_duration}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
 
-    # ── Set initial frequencies
-    echo userspace | sudo tee "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/scaling_governor" >/dev/null
-    echo "$wl_min_freq" | sudo tee "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/scaling_setspeed" >/dev/null
-
+    # ── Set initial frequencies (cpupower converts to MHz internally)
+    sudo cpupower -c "$WORKLOAD_CPU" frequency-set -g userspace -f "$(( wl_min_freq / 1000 ))" >/dev/null
     cpupower -c "$TARGET_CPU" idle-set -D 0 2>/dev/null || true
-    echo userspace | sudo tee "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/scaling_governor" >/dev/null
-    echo "$tgt_max_freq" | sudo tee "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/scaling_setspeed" >/dev/null
+    sudo cpupower -c "$TARGET_CPU" frequency-set -g userspace -f "$(( tgt_max_freq / 1000 ))" >/dev/null
 
     echo "  Initial: WL=${wl_min_freq} kHz, TGT=${tgt_max_freq} kHz"
 
@@ -178,8 +175,8 @@ _run_experiment() {
 
         echo "  [3.${step}] Step ${step}/${DVFS_STEPS}: WL=${wl_freq} kHz, TGT=${tgt_freq} kHz"
 
-        echo "$wl_freq" | sudo tee "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/scaling_setspeed" >/dev/null
-        echo "$tgt_freq" | sudo tee "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/scaling_setspeed" >/dev/null
+        sudo cpupower -c "$WORKLOAD_CPU" frequency-set -f "$(( wl_freq / 1000 ))" >/dev/null
+        sudo cpupower -c "$TARGET_CPU" frequency-set -f "$(( tgt_freq / 1000 ))" >/dev/null
 
         local ts
         ts=$(date +%s)

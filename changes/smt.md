@@ -46,3 +46,8 @@ plot.
 All other plots (except for expected) should be kept just like in ../formula.sh for debug purposes 
 the above plot should be added along the others and should be part of the curated list of graphs. 
 Name it appropriately (maybe experiment_results).
+
+  ┃  Ok I want to work on another script for SMT. you can find the details in @changes/smt.md I want to
+  ┃  first confirm that you understand the experiment and that you understand what I want to plot for
+  ┃  the experiment results and what data processing I want to do.
+
