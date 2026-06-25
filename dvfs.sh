@@ -32,7 +32,7 @@ SETTLE_DURATION=60
 DVFS_STEPS=4
 
 TAGS=(
-    v_propo_preserving_delta_of_delta
+    v_test
 )
 
 RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
