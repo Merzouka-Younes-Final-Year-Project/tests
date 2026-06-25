@@ -143,6 +143,18 @@ _check_prerequisites() {
         echo "  Then: sudo grub2-mkconfig -o /boot/grub2/grub.cfg && reboot"
         exit 1
     fi
+
+    local governor available
+    governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver 2>/dev/null || true)
+    available=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors 2>/dev/null || true)
+    if ! echo "$available" | grep -qw userspace; then
+        echo "ERROR: userspace governor not supported (driver: ${governor:-unknown})."
+        echo "  Add 'intel_pstate=disable' to GRUB_CMDLINE_LINUX in /etc/default/grub:"
+        echo "    isolcpus=${WORKLOAD_CPU} nohz_full=${WORKLOAD_CPU} rcu_nocbs=${WORKLOAD_CPU} intel_pstate=disable"
+        echo "  Then: sudo grub-mkconfig -o /boot/grub2/grub.cfg && reboot"
+        exit 1
+    fi
+
     for v in v1 v2; do
         [[ -f "bin/$v" ]] || { echo "ERROR: bin/$v not found."; exit 1; }
     done
@@ -164,9 +176,10 @@ _reduce_noise() {
     for svc in "${NOISY_SERVICES[@]}"; do
         sudo systemctl stop "$svc" 2>/dev/null || true
     done
+    sudo swapoff -a
     echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
     echo 0 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
-    echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
+    echo userspace | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
     echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
     if command -v brightnessctl &>/dev/null; then
         brightnessctl set "10%" 2>/dev/null || true
@@ -176,7 +189,7 @@ _reduce_noise() {
         echo "$IRQ_AFFINITY_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
     done
     echo "  Locking CPU ${WORKLOAD_CPU} to ${FREQUENCY} MHz"
-    cpupower frequency-set -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
+    cpupower frequency-set -g userspace -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
     echo "System tuned. Settling 10s..."
     sleep 10
 }
@@ -196,6 +209,7 @@ _restore_noise() {
     for svc in "${NOISY_SERVICES[@]}"; do
         sudo systemctl start "$svc" 2>/dev/null || true
     done
+    sudo swapon -a
     echo "Restored. Consider rebooting for full cleanliness."
 }
 

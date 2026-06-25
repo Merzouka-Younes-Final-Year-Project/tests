@@ -73,7 +73,7 @@ _enable_cstates() {
 
 _set_freq() {
     echo "  Setting frequency to ${FREQUENCY} MHz"
-    cpupower frequency-set -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz" >/dev/null
+    cpupower frequency-set -g userspace -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz" >/dev/null
 }
 
 _reset_freq() {
