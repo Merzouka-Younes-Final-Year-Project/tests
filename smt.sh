@@ -41,14 +41,32 @@ RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
 
 _load_env() {
     local env_file="${BASH_SOURCE[0]%/*}/.env"
-    [[ -f "$env_file" ]] || { echo "ERROR: .env not found."; exit 1; }
+    [[ -f "$env_file" ]] || {
+        echo "ERROR: .env not found."
+        echo "  Copy .env.example to .env and configure for this system."
+        exit 1
+    }
     source "$env_file"
+
     for var in SYSTEM WORKLOAD_CPU IDLE_CPUS IRQ_CPU; do
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
+
     _parse_idle_cpus
+
+    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]]      || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
+    [[ "$WORKLOAD_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: WORKLOAD_CPU must be a single integer"; exit 1; }
+    [[ "$IRQ_CPU" != "$WORKLOAD_CPU" ]] || {
+        echo "ERROR: IRQ_CPU ($IRQ_CPU) and WORKLOAD_CPU ($WORKLOAD_CPU) cannot be the same core."
+        exit 1
+    }
+
+    [[ "$FREQUENCY" =~ ^[0-9]+$ ]] || { echo "ERROR: FREQUENCY must be a positive integer (MHz)"; exit 1; }
+
     _compute_masks
     _read_hw_freq "$WORKLOAD_CPU"
+
+    [[ -n "${TARGET_CPU:-}" ]] || { echo "ERROR: TARGET_CPU is not set in .env"; exit 1; }
 
     # Auto-detect adjacent SMT sibling
     local siblings
@@ -128,6 +146,8 @@ _ensure_binaries() {
 
 _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
+
+    echo "Cleaning up timestamp files and energy data..."
     > ./data/energy.json
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
@@ -227,8 +247,11 @@ _run_experiment() {
     TS_END=$(date +%s)
 
     # ── Write timestamps CSV row ──────────────────────────────────────────────
-    echo "${TS_START_1},${TS_STRESSOR_1},${TS_STOP_1},${TS_START_2},${TS_STRESSOR_2},${TS_STOP_2},${TS_START_3},${TS_STRESSOR_3},${TS_STOP_3},${TS_END}" \
-        >> ./data/timestamps.csv
+    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+        "$TS_START_1" "$TS_STRESSOR_1" "$TS_STOP_1" \
+        "$TS_START_2" "$TS_STRESSOR_2" "$TS_STOP_2" \
+        "$TS_START_3" "$TS_STRESSOR_3" "$TS_STOP_3" \
+        "$TS_END" >> ./data/timestamps.csv
 
     echo "  SMT Experiment ${experiment_index} done."
 }
