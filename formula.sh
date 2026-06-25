@@ -15,10 +15,7 @@ set -euo pipefail
 #   IRQ_CPU        — IRQ sink CPU (consumed by test.sh)
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Timing defaults (mirror test.sh; overridden by .env)
-PRE_STRESS=60
-OBSERVATION=60
-WARMUP_DURATION=300
+source "$(dirname "$0")/common.sh"
 
 TAGS=(
     # v_ipc
@@ -50,25 +47,12 @@ RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
 _load_env() {
     local env_file="${BASH_SOURCE[0]%/*}/.env"
     [[ -f "$env_file" ]] || { echo "ERROR: .env not found."; exit 1; }
-    # shellcheck source=/dev/null
     source "$env_file"
     for var in SYSTEM WORKLOAD_CPU IDLE_CPUS IRQ_CPU; do
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
     STRESS_DURATION=$(( OBSERVATION * 3 ))
-
-    # Parse IDLE_CPUS into array (same logic as test.sh)
-    IDLE_CPU_ARRAY=()
-    IFS=',' read -ra _raw_idle <<< "$IDLE_CPUS"
-    for _token in "${_raw_idle[@]}"; do
-        if [[ "$_token" =~ ^([0-9]+)-([0-9]+)$ ]]; then
-            for (( _c=${BASH_REMATCH[1]}; _c<=${BASH_REMATCH[2]}; _c++ )); do
-                IDLE_CPU_ARRAY+=("$_c")
-            done
-        elif [[ "$_token" =~ ^[0-9]+$ ]]; then
-            IDLE_CPU_ARRAY+=("$_token")
-        fi
-    done
+    _parse_idle_cpus
 }
 
 _estimate_minutes() {
@@ -255,30 +239,6 @@ _report_metrics() {
 
 # ─── Archive ──────────────────────────────────────────────────────────────────
 
-_archive_all_existing() {
-    # Check if formula/data or formula/results directories exist
-    if [[ ! -d "formula/data" && ! -d "formula/results" ]]; then
-        return 0
-    fi
-    
-    local ts; ts=$(date +%Y%m%d_%H%M%S)
-    local archive_base="formula/archive/${ts}"
-    
-    # Archive entire data directory if it exists
-    if [[ -d "formula/data" ]]; then
-        mkdir -p "$archive_base"
-        mv "formula/data" "${archive_base}/data"
-        echo "  Archived all data → formula/archive/${ts}/data/"
-    fi
-    
-    # Archive entire results directory if it exists
-    if [[ -d "formula/results" ]]; then
-        mkdir -p "$archive_base"
-        mv "formula/results" "${archive_base}/results"
-        echo "  Archived all results → formula/archive/${ts}/results/"
-    fi
-}
-
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
 _load_env
@@ -305,7 +265,7 @@ _ensure_binaries
 
 # Archive existing data and results before starting
 echo "Archiving existing data and results..."
-_archive_all_existing
+_archive_all_existing "formula"
 
 ESTIMATED=$(_estimate_minutes "$N")
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

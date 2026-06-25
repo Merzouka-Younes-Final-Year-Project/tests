@@ -19,7 +19,7 @@ set -euo pipefail
 # reset   = enable  c-states + reset freq + restore IRQ affinity + restart irqbalance
 # ─────────────────────────────────────────────────────────────────────────────
 
-FREQUENCY=2000
+source "$(dirname "$0")/common.sh"
 
 _load_env() {
     local env_file="${BASH_SOURCE[0]%/*}/.env"
@@ -30,31 +30,11 @@ _load_env() {
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var not set in .env"; exit 1; }
     done
 
-    IDLE_CPU_ARRAY=()
-    IFS=',' read -ra _raw <<< "$IDLE_CPUS"
-    for _tok in "${_raw[@]}"; do
-        if [[ "$_tok" =~ ^([0-9]+)-([0-9]+)$ ]]; then
-            for (( c=${BASH_REMATCH[1]}; c<=${BASH_REMATCH[2]}; c++ )); do IDLE_CPU_ARRAY+=("$c"); done
-        elif [[ "$_tok" =~ ^[0-9]+$ ]]; then
-            IDLE_CPU_ARRAY+=("$_tok")
-        else
-            echo "ERROR: Bad token '$_tok' in IDLE_CPUS"; exit 1
-        fi
-    done
-
-    IRQ_AFFINITY_MASK=$(printf '%x' $(( 1 << IRQ_CPU )))
-    local num_cpus; num_cpus=$(nproc --all)
-    ALL_CPU_MASK=$(printf '%x' $(( (1 << num_cpus) - 1 )))
+    _parse_idle_cpus
+    _compute_masks
 
     local first_cpu="${IDLE_CPU_ARRAY[0]}"
-    local cpufreq_dir="/sys/devices/system/cpu/cpu${first_cpu}/cpufreq"
-    if [[ -r "${cpufreq_dir}/cpuinfo_min_freq" && -r "${cpufreq_dir}/cpuinfo_max_freq" ]]; then
-        HW_FREQ_MIN_MHZ=$(( $(cat "${cpufreq_dir}/cpuinfo_min_freq") / 1000 ))
-        HW_FREQ_MAX_MHZ=$(( $(cat "${cpufreq_dir}/cpuinfo_max_freq") / 1000 ))
-    else
-        HW_FREQ_MIN_MHZ="${FREQUENCY_MIN:-400}"
-        HW_FREQ_MAX_MHZ="${FREQUENCY_MAX:-4100}"
-    fi
+    _read_hw_freq "$first_cpu"
 }
 
 _disable_cstates() {
