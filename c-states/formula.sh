@@ -39,7 +39,8 @@ TAGS=(
     # v_socket_validated_delta_of_delta
     # v_recalibrated_delta_of_delta
     # v_muffled_delta_of_delta
-    v_propo_preserving_delta_of_delta
+    # v_propo_preserving_delta_of_delta
+    v_test
 )
 
 # ── Reserved bin/ names that formula.sh must never overwrite ─────────────────
