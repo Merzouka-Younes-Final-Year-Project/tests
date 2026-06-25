@@ -28,7 +28,7 @@ source "$(dirname "$0")/common.sh"
 # ── DVFS-specific defaults (override common.sh) ──────────────────────────────
 PRE_STRESS=30
 POST_STRESS=30
-SETTLE_DURATION=60
+SETTLE_DURATION=30
 DVFS_STEPS=4
 
 TAGS=(
