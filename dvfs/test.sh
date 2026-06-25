@@ -93,19 +93,41 @@ _load_env() {
 
     # ── Discover available frequencies for WORKLOAD_CPU ───────────────────────
     local freq_file="/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/scaling_available_frequencies"
-    [[ -r "$freq_file" ]] || {
-        echo "ERROR: Cannot read available frequencies for cpu${WORKLOAD_CPU}."
-        echo "  Expected: ${freq_file}"
-        echo "  Ensure the cpufreq subsystem is active and cpu${WORKLOAD_CPU} exists."
-        exit 1
-    }
-    # Sort ascending (kernel may list in any order)
-    mapfile -t AVAIL_FREQS_KHZ < <(tr ' ' '\n' < "$freq_file" | grep -E '^[0-9]+$' | sort -n)
+    AVAIL_FREQS_KHZ=()
+    if [[ -r "$freq_file" ]]; then
+        mapfile -t AVAIL_FREQS_KHZ < <(tr ' ' '\n' < "$freq_file" | grep -E '^[0-9]+$' | sort -n)
+    fi
     local n_avail=${#AVAIL_FREQS_KHZ[@]}
-    (( n_avail >= 2 )) || {
-        echo "ERROR: cpu${WORKLOAD_CPU} exposes fewer than 2 available frequencies. Cannot run DVFS test."
+    if (( n_avail < 2 )); then
+        local driver
+        driver=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/scaling_driver" 2>/dev/null || echo "unknown")
+        echo "ERROR: cpu${WORKLOAD_CPU} exposes fewer than 2 available frequencies (current driver: ${driver})."
+        echo ""
+        echo "  The DVFS test requires the acpi-cpufreq driver with per-core frequency control."
+        echo "  The 'userspace' governor then sets individual core frequencies via"
+        echo "  scaling_setspeed using the frequencies listed in scaling_available_frequencies."
+        echo ""
+        if [[ "$driver" == "intel_pstate" ]]; then
+            echo "  Your system uses intel_pstate, which hides scaling_available_frequencies."
+            echo "  To switch to acpi-cpufreq, add the following to your kernel cmdline:"
+            echo ""
+            echo "    intel_pstate=disable"
+            echo ""
+            echo "  In /etc/default/grub, add it to GRUB_CMDLINE_LINUX, for example:"
+            echo '    GRUB_CMDLINE_LINUX="intel_pstate=disable isolcpus='${WORKLOAD_CPU}' nohz_full='${WORKLOAD_CPU}' rcu_nocbs='${WORKLOAD_CPU}'"'
+            echo ""
+            echo "  Then regenerate your bootloader config and reboot:"
+            echo "    sudo grub2-mkconfig -o /boot/grub2/grub.cfg   (RHEL/Fedora)"
+            echo "    sudo update-grub                                 (Debian/Ubuntu)"
+            echo ""
+            echo "  After reboot, scaling_driver should report 'acpi-cpufreq' and this check"
+            echo "  will pass."
+        else
+            echo "  Unrecognised or unsupported scaling driver '${driver}'."
+            echo "  Only acpi-cpufreq with userspace governor is currently supported."
+        fi
         exit 1
-    }
+    fi
 
     # ── Check STEPS <= available freqs ───────────────────────────────────────
     if (( DVFS_STEPS > n_avail )); then
