@@ -1,5 +1,4 @@
 #!/bin/bash
-set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
 # test.sh — DVFS frequency migration test
@@ -28,7 +27,7 @@ set -euo pipefail
 DVFS_STEPS=4
 DVFS_STEP_DURATION=30
 DVFS_PRE_STRESS=30
-DVFS_TAG=
+DVFS_TAG=v_test
 
 # ── Reserved bin/ names that must never be overwritten ─────────────────────────
 RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
@@ -201,49 +200,65 @@ _is_reserved() {
 }
 
 _ensure_binaries() {
-    [[ -n "${DVFS_TAG:-}" ]] || return 0  # no tag → use existing bin/scaphandre
+    mkdir -p ./bin
 
     local scaphandre_dir="${BASH_SOURCE[0]%/*}/../../scaphandre"
 
-    if [[ -f "./bin/$DVFS_TAG" ]]; then
-        echo "  Using existing bin/$DVFS_TAG for tag '$DVFS_TAG'"
+    # Tag-specific compilation
+    if [[ -n "${DVFS_TAG:-}" ]]; then
+        if [[ -f "./bin/$DVFS_TAG" ]]; then
+            echo "  Using existing bin/$DVFS_TAG for tag '$DVFS_TAG'"
+            cp "./bin/$DVFS_TAG" ./bin/scaphandre
+            chmod +x ./bin/scaphandre
+            return 0
+        fi
+
+        echo "=== Compiling tag '$DVFS_TAG' ==="
+        [[ -d "$scaphandre_dir" ]] || { echo "ERROR: scaphandre repo not found at $scaphandre_dir"; exit 1; }
+        _is_reserved "$DVFS_TAG" && { echo "ERROR: tag '$DVFS_TAG' clashes with a reserved bin/ name."; exit 1; }
+
+        local orig_branch orig_commit
+        orig_commit=$(git -C "$scaphandre_dir" rev-parse HEAD 2>/dev/null) || { echo "ERROR: not a git repo: $scaphandre_dir"; exit 1; }
+        orig_branch=$(git -C "$scaphandre_dir" symbolic-ref --short HEAD 2>/dev/null || echo "")
+
+        _restore_scaphandre_repo() {
+            if [[ -n "$orig_branch" ]]; then
+                git -C "$scaphandre_dir" checkout "$orig_branch" 2>/dev/null || true
+            else
+                git -C "$scaphandre_dir" checkout "$orig_commit" 2>/dev/null || true
+            fi
+        }
+        trap _restore_scaphandre_repo EXIT
+
+        git -C "$scaphandre_dir" checkout "$DVFS_TAG"
+        if ! cargo build --release --manifest-path "$scaphandre_dir/Cargo.toml"; then
+            echo "ERROR: cargo build failed for tag $DVFS_TAG"
+            exit 1
+        fi
+        cp "$scaphandre_dir/target/release/scaphandre" "./bin/$DVFS_TAG"
+        chmod +x "./bin/$DVFS_TAG"
+
+        trap - EXIT
+        _restore_scaphandre_repo
+
         cp "./bin/$DVFS_TAG" ./bin/scaphandre
         chmod +x ./bin/scaphandre
+        echo "  → bin/$DVFS_TAG → bin/scaphandre"
         return 0
     fi
 
-    echo "=== Compiling tag '$DVFS_TAG' ==="
+    # No tag: ensure bin/scaphandre exists
+    [[ -f "./bin/scaphandre" ]] && return 0
+
+    echo "=== No binary found — compiling from HEAD ==="
     [[ -d "$scaphandre_dir" ]] || { echo "ERROR: scaphandre repo not found at $scaphandre_dir"; exit 1; }
-
-    _is_reserved "$DVFS_TAG" && { echo "ERROR: tag '$DVFS_TAG' clashes with a reserved bin/ name."; exit 1; }
-
-    local orig_branch orig_commit
-    orig_commit=$(git -C "$scaphandre_dir" rev-parse HEAD 2>/dev/null) || { echo "ERROR: not a git repo: $scaphandre_dir"; exit 1; }
-    orig_branch=$(git -C "$scaphandre_dir" symbolic-ref --short HEAD 2>/dev/null || echo "")
-
-    _restore_scaphandre_repo() {
-        if [[ -n "$orig_branch" ]]; then
-            git -C "$scaphandre_dir" checkout "$orig_branch" 2>/dev/null || true
-        else
-            git -C "$scaphandre_dir" checkout "$orig_commit" 2>/dev/null || true
-        fi
-    }
-    trap _restore_scaphandre_repo EXIT
-
-    git -C "$scaphandre_dir" checkout "$DVFS_TAG"
     if ! cargo build --release --manifest-path "$scaphandre_dir/Cargo.toml"; then
-        echo "ERROR: cargo build failed for tag $DVFS_TAG"
+        echo "ERROR: cargo build failed"
         exit 1
     fi
-    cp "$scaphandre_dir/target/release/scaphandre" "./bin/$DVFS_TAG"
-    chmod +x "./bin/$DVFS_TAG"
-
-    trap - EXIT
-    _restore_scaphandre_repo
-
-    cp "./bin/$DVFS_TAG" ./bin/scaphandre
+    cp "$scaphandre_dir/target/release/scaphandre" ./bin/scaphandre
     chmod +x ./bin/scaphandre
-    echo "  → bin/$DVFS_TAG → bin/scaphandre"
+    echo "  → bin/scaphandre (HEAD)"
 }
 
 # ─── Noise reduction / restore ───────────────────────────────────────────────
@@ -555,9 +570,6 @@ fi
 
 [[ -n "$TAG" ]] && DVFS_TAG="$TAG"
 
-_ensure_binaries
-_check_prerequisites
-
 N=${1:-1}
 if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
     echo "Usage: $0 [--tag <tag>] [N]"
@@ -565,9 +577,12 @@ if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
     exit 1
 fi
 
-local stress_duration=$(( DVFS_STEPS * DVFS_STEP_DURATION ))
-local per_exp=$(( DVFS_PRE_STRESS + stress_duration + DVFS_PRE_STRESS ))
-local estimated=$(( (N * per_exp) / 60 ))
+_ensure_binaries
+_check_prerequisites
+
+stress_duration=$(( DVFS_STEPS * DVFS_STEP_DURATION ))
+per_exp=$(( DVFS_PRE_STRESS + stress_duration + DVFS_PRE_STRESS ))
+estimated=$(( (N * per_exp) / 60 ))
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  DVFS Test — ${N} experiment(s)"
