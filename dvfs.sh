@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+# set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
 # dvfs.sh — DVFS frequency sweep experiments
@@ -26,9 +26,9 @@ set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
 # ── DVFS-specific defaults (override common.sh) ──────────────────────────────
-PRE_STRESS=30
-POST_STRESS=30
-SETTLE_DURATION=30
+DVFS_PRE_STRESS=30
+DVFS_POST_STRESS=${DVFS_PRE_STRESS}
+DVFS_STEP_DURATION=30
 DVFS_STEPS=4
 
 TAGS=(
@@ -54,7 +54,7 @@ _load_env() {
 
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
-    local per_experiment=$(( PRE_STRESS + (DVFS_STEPS - 1) * SETTLE_DURATION + POST_STRESS ))
+    local per_experiment=$(( DVFS_PRE_STRESS + (DVFS_STEPS - 1) * DVFS_STEP_DURATION + DVFS_POST_STRESS ))
     local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -128,8 +128,8 @@ _run_experiment() {
     # ── Window 0: pre-stressor idle baseline
     local TS_START
     TS_START=$(date +%s)
-    echo "  [1] Pre-stress idle (${PRE_STRESS}s)..."
-    sleep "${PRE_STRESS}"
+    echo "  [1] Pre-stress idle (${DVFS_PRE_STRESS}s)..."
+    sleep "${DVFS_PRE_STRESS}"
 
     # ── Read hardware frequency bounds (cpuinfo_* is read-only, unaffected by cpupower)
     local wl_min_freq wl_max_freq
@@ -144,7 +144,7 @@ _run_experiment() {
     echo "  [2] Launching stressor on CPU ${WORKLOAD_CPU}..."
     local TS_STRESSOR
     TS_STRESSOR=$(date +%s)
-    local stress_duration=$(( PRE_STRESS + DVFS_STEPS * SETTLE_DURATION + POST_STRESS + 10 ))
+    local stress_duration=$(( DVFS_PRE_STRESS + DVFS_STEPS * DVFS_STEP_DURATION + DVFS_POST_STRESS + 10 ))
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "${stress_duration}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
@@ -182,7 +182,7 @@ _run_experiment() {
         ts=$(date +%s)
         timestamps+=("$ts")
 
-        (( step < DVFS_STEPS )) && sleep "${SETTLE_DURATION}"
+        (( step < DVFS_STEPS )) && sleep "${DVFS_STEP_DURATION}"
     done
 
     # ── Stop stressor
@@ -194,8 +194,8 @@ _run_experiment() {
     timestamps+=("$TS_STOP")
 
     # ── Post-stress idle
-    echo "  [5] Post-stress idle (${POST_STRESS}s)..."
-    sleep "${POST_STRESS}"
+    echo "  [5] Post-stress idle (${DVFS_POST_STRESS}s)..."
+    sleep "${DVFS_POST_STRESS}"
     local TS_END
     TS_END=$(date +%s)
     timestamps+=("$TS_END")
@@ -317,7 +317,7 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  DVFS Evaluation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
 echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}  |  Target Core: ${TARGET_CPU}"
-echo "  Timings: PRE_STRESS=${PRE_STRESS}s  SETTLE=${SETTLE_DURATION}s  POST_STRESS=${POST_STRESS}s  WARMUP=${WARMUP_DURATION}s  STEPS=${DVFS_STEPS}"
+echo "  Timings: PRE_STRESS=${DVFS_PRE_STRESS}s  SETTLE=${DVFS_STEP_DURATION}s  POST_STRESS=${DVFS_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s  STEPS=${DVFS_STEPS}"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
