@@ -78,18 +78,19 @@ _ensure_binaries() {
     echo "Missing binaries: ${missing[*]}"
     [[ -d "$scaphandre_dir" ]] || { echo "ERROR: $scaphandre_dir not found."; exit 1; }
 
-    local orig_branch orig_commit
-    orig_commit=$(git -C "$scaphandre_dir" rev-parse HEAD)
-    orig_branch=$(git -C "$scaphandre_dir" symbolic-ref --short HEAD 2>/dev/null || echo "")
+    mkdir -p bin
 
-    _restore_scaphandre_repo() {
-        if [[ -n "$orig_branch" ]]; then
-            git -C "$scaphandre_dir" checkout "$orig_branch" 2>/dev/null || true
+    _dvfs_orig_commit=$(git -C "$scaphandre_dir" rev-parse HEAD)
+    _dvfs_orig_branch=$(git -C "$scaphandre_dir" symbolic-ref --short HEAD 2>/dev/null || echo "")
+
+    _dvfs_restore_repo() {
+        if [[ -n "$_dvfs_orig_branch" ]]; then
+            git -C "$scaphandre_dir" checkout "$_dvfs_orig_branch" 2>/dev/null || true
         else
-            git -C "$scaphandre_dir" checkout "$orig_commit" 2>/dev/null || true
+            git -C "$scaphandre_dir" checkout "$_dvfs_orig_commit" 2>/dev/null || true
         fi
     }
-    trap _restore_scaphandre_repo EXIT
+    trap _dvfs_restore_repo EXIT
 
     for tag in "${missing[@]}"; do
         _is_reserved "$tag" && { echo "ERROR: tag '$tag' clashes with a reserved bin/ name."; exit 1; }
@@ -105,7 +106,7 @@ _ensure_binaries() {
     done
 
     trap - EXIT
-    _restore_scaphandre_repo
+    _dvfs_restore_repo
 }
 
 _init_dirs() {
