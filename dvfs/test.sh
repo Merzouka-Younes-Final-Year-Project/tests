@@ -380,6 +380,124 @@ _run_experiment() {
     echo "  Experiment ${experiment_index} done."
 }
 
+# ─── Extraction ────────────────────────────────────────────────────────────────
+
+_get_max_experiment_number() {
+    local folder=$1 max_num=0
+    if [[ -d "$folder" ]]; then
+        while IFS= read -r file; do
+            num=$(basename "$file" .json)
+            [[ "$num" =~ ^[0-9]+$ ]] && (( num > max_num )) && max_num=$num
+        done < <(find "$folder" -maxdepth 1 -name "*.json" -type f 2>/dev/null)
+    fi
+    echo $max_num
+}
+
+_extract_experiment_data() {
+    local start_ts=$1 end_ts=$2 exp_num=$3
+
+    # Socket
+    echo "[$(grep -aE '{.+' ./data/energy.json | jq --arg s "$start_ts" --arg e "$end_ts" \
+        'select(.sockets[0].timestamp >= ($s | tonumber) and .sockets[0].timestamp < ($e | tonumber)) |
+         (.sockets[0].domains // [] | map(select(.name == "core")) | first) as $cd |
+         {id: .sockets[0].id, consumption: .sockets[0].consumption, timestamp: .sockets[0].timestamp,
+          idle: (.idle // 0), activation: (.sockets[0].activation // null),
+          background: (.sockets[0].background // 0), core_domain: $cd,
+          core_domain_consumption: ($cd.consumption // null),
+          core_domain_background: ($cd.background // null)}' | sed '$!s/}$/},/g' 2>/dev/null)]" \
+        > "./data/socket/$exp_num.json"
+
+    # Consumer (stress-ng)
+    echo "[$(grep -aE '{.+' ./data/energy.json | jq --arg s "$start_ts" --arg e "$end_ts" \
+        'select(.consumers) | .consumers[] |
+         select((.exe | test("stress-ng")) and .timestamp >= ($s | tonumber) and .timestamp < ($e | tonumber)) |
+         {exe: .exe, pid: .pid, consumption: .consumption, timestamp: .timestamp}' \
+        | sed '$!s/}$/},/g' 2>/dev/null)]" \
+        > "./data/consumer/$exp_num.json"
+
+    # Host
+    echo "[$(grep -aE '{.+' ./data/energy.json | jq --arg s "$start_ts" --arg e "$end_ts" \
+        'select(.host.timestamp >= ($s | tonumber) and .host.timestamp < ($e | tonumber)) |
+         {consumption: .host.consumption, timestamp: .host.timestamp, idle: (.idle // 0),
+          activation: (.host.activation // 0), background: (.host.background // 0)}' \
+        | sed '$!s/}$/},/g' 2>/dev/null)]" \
+        > "./data/host/$exp_num.json"
+
+    # Overhead (scaphandre self-consumption)
+    echo "[$(grep -aE '{.+' ./data/energy.json | jq --arg s "$start_ts" --arg e "$end_ts" \
+        'select(.consumers) | select(.host.timestamp >= ($s | tonumber) and .host.timestamp < ($e | tonumber)) |
+         . as $rec | ([.consumers[] | select((.exe | test("scaphandre")) and .consumption > 0)] |
+         if length == 0 then empty else . end) |
+         {consumption: (map(.consumption) | add), total: $rec.host.consumption,
+          timestamp: first.timestamp, pid: first.pid}' \
+        | sed '$!s/}$/},/g' 2>/dev/null)]" \
+        > "./data/overhead/$exp_num.json"
+}
+
+_extract() {
+    echo "=== Extracting data ==="
+    mkdir -p ./data/socket ./data/consumer ./data/host ./data/overhead
+
+    local start_timestamps=()
+    while IFS=',' read -r _exp start _rest; do
+        [[ -n "$start" ]] && start_timestamps+=("$start")
+    done < <(awk -F, 'NR>1 {print $1, $2}' OFS=',' ./data/timestamps.csv)
+
+    local num=${#start_timestamps[@]}
+    local next=1
+    for existing_dir in ./data/socket ./data/consumer ./data/host ./data/overhead; do
+        local m; m=$(_get_max_experiment_number "$existing_dir")
+        (( m >= next )) && next=$(( m + 1 ))
+    done
+
+    for (( i=0; i<num; i++ )); do
+        local exp_num=$(( next + i ))
+        local current_start="${start_timestamps[$i]}"
+        local current_end
+        if (( i + 1 < num )); then
+            current_end="${start_timestamps[$(( i + 1 ))]}"
+        else
+            current_end=9999999999
+        fi
+        _extract_experiment_data "$current_start" "$current_end" "$exp_num"
+    done
+    echo "  Extracted ${num} experiment(s) starting at ${next}"
+}
+
+# ─── Plotting ──────────────────────────────────────────────────────────────────
+
+_run_plots() {
+    local extra_args=("$@")
+    echo "=== Generating plots ==="
+    local data_dir="./data"
+    venv/bin/python ../scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/socket" \
+        --metrics consumption,activation,idle,background \
+        --output "$data_dir/consumption_socket.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python ../scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/socket" \
+        --metrics core_domain_consumption,core_domain_background \
+        --output "$data_dir/consumption_core_domain.png" \
+        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
+    venv/bin/python ../scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/consumer" \
+        --metrics consumption \
+        --output "$data_dir/consumption_consumer.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python ../scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/host" \
+        --metrics consumption,activation,idle,background \
+        --output "$data_dir/consumption_host.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    venv/bin/python ../scripts/plot.py \
+        --data-dir "$data_dir" --input-dir "$data_dir/overhead" \
+        --metrics consumption \
+        --output "$data_dir/consumption_overhead.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
+    echo "Plots saved to ./data/"
+}
+
 # ─── Entry point ─────────────────────────────────────────────────────────────
 
 # ─── Argument parsing ─────────────────────────────────────────────────────────
@@ -391,9 +509,11 @@ while [[ $# -gt 0 ]]; do
         --tag) TAG="$2"; shift 2 ;;
         -h|--help)
             echo "Usage: $0 [--tag <tag>] [N]"
+            echo "       $0 plot [extra-args]"
             echo ""
-            echo "  N          Number of experiments (default: 1)"
-            echo "  --tag <t>  Compile scaphandre from git tag before running"
+            echo "  N           Number of experiments (default: 1)"
+            echo "  --tag <t>   Compile scaphandre from git tag before running"
+            echo "  plot        Re-generate plots from existing data"
             exit 0
             ;;
         *) POSITIONAL+=("$1"); shift ;;
@@ -403,6 +523,15 @@ set -- "${POSITIONAL[@]+"${POSITIONAL[@]}"}"
 
 _load_env
 
+# ── plot-only mode ─────────────────────────────────────────────────────────────
+if [[ "${1:-}" == "plot" ]]; then
+    shift
+    _extract
+    _run_plots "$@"
+    [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" data/
+    exit 0
+fi
+
 [[ -n "$TAG" ]] && DVFS_TAG="$TAG"
 
 _check_prerequisites
@@ -411,6 +540,7 @@ _ensure_binaries
 N=${1:-1}
 if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
     echo "Usage: $0 [--tag <tag>] [N]"
+    echo "       $0 plot [extra-args]"
     exit 1
 fi
 
@@ -453,9 +583,12 @@ echo "Stopping energy measurement..."
 kill "$scaphandre_pid" 2>/dev/null || true
 wait "$scaphandre_pid" 2>/dev/null || true
 
+_extract
 _restore_noise
+_run_plots
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" data/
 
 echo ""
 echo "Done. Results in ./data/"
+echo "Re-plot anytime:  ./test.sh plot [extra-args]"
