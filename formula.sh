@@ -94,7 +94,7 @@ _ensure_binaries() {
         if [[ -n "$_fm_orig_branch" ]]; then
             git -C "$scaphandre_dir" checkout "$_fm_orig_branch" 2>/dev/null || true
         else
-            git -C "$scaphandre_dir" checkout "$_fm_orig_commit" 2>/dev/null || true
+            git -C "$scaphandre_dir" checkout main 2>/dev/null || git -C "$scaphandre_dir" checkout master 2>/dev/null || true
         fi
     }
     trap _fm_restore_repo EXIT
