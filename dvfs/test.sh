@@ -380,9 +380,6 @@ _run_experiment() {
         ../stress-ng -c 1 -t "${stress_duration}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
 
-    # Walk through frequency steps
-    printf 'experiment,step,ts,workload_cpu,idle_cpu,workload_freq_khz,idle_freq_khz\n' \
-        >> ./data/dvfs_steps.csv 2>/dev/null || true
     for (( s=0; s<DVFS_STEPS; s++ )); do
         local w_freq="${STEP_FREQS_KHZ[$s]}"
         local i_freq="${STEP_FREQS_KHZ[$(( DVFS_STEPS - 1 - s ))]}"
@@ -391,10 +388,6 @@ _run_experiment() {
         local TS_STEP
         TS_STEP=$(date +%s)
         echo "    Step $(( s + 1 ))/${DVFS_STEPS}: cpu${WORKLOAD_CPU}=$(( w_freq / 1000 ))MHz  cpu${IDLE_CPU}=$(( i_freq / 1000 ))MHz"
-        printf '%s,%s,%s,%s,%s,%s,%s\n' \
-            "$experiment_index" "$(( s + 1 ))" "$TS_STEP" \
-            "$WORKLOAD_CPU" "$IDLE_CPU" "$w_freq" "$i_freq" \
-            >> ./data/dvfs_steps.csv
         sleep "${DVFS_STEP_DURATION}"
     done
 
@@ -409,8 +402,8 @@ _run_experiment() {
     local TS_POST
     TS_POST=$(date +%s)
 
-    printf '%s,%s,%s,%s,%s\n' \
-        "$experiment_index" "$TS_START" "$TS_STRESSOR" "$TS_STOPPED" "$TS_POST" \
+    printf '%s,%s,%s,%s\n' \
+        "$TS_START" "$TS_STRESSOR" "$TS_STOPPED" "$TS_POST" \
         >> ./data/timestamps.csv
 
     echo "  Experiment ${experiment_index} done."
@@ -601,8 +594,7 @@ sleep 3
 _reduce_noise
 
 mkdir -p ./data
-printf 'experiment,start,stressor,stopped,post\n' > ./data/timestamps.csv
-printf 'experiment,step,ts,workload_cpu,idle_cpu,workload_freq_khz,idle_freq_khz\n' > ./data/dvfs_steps.csv
+printf 'start,stressor,stopped,post\n' > ./data/timestamps.csv
 > ./data/energy.json
 
 echo "Starting energy measurement..."
