@@ -187,7 +187,6 @@ _check_prerequisites() {
         echo "  Continuing anyway — results may include OS scheduler noise on cpu${WORKLOAD_CPU}."
     fi
 
-    [[ -f "./bin/scaphandre" ]] || { echo "ERROR: bin/scaphandre not found."; exit 1; }
     [[ -f "../stress-ng" ]]     || { echo "ERROR: stress-ng not found at ../stress-ng."; exit 1; }
 }
 
