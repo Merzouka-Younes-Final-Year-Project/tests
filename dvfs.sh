@@ -150,10 +150,10 @@ _run_experiment() {
         -c 1 -t "${stress_duration}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
 
-    # ── Set initial frequencies (cpupower converts to MHz internally)
-    sudo cpupower -c "$WORKLOAD_CPU" frequency-set -g userspace -f "$(( wl_min_freq / 1000 ))" >/dev/null
+    # ── Set initial frequencies (lock via -u -d)
+    cpupower -c "$WORKLOAD_CPU" frequency-set -g userspace -u "$(( wl_min_freq / 1000 ))MHz" -d "$(( wl_min_freq / 1000 ))MHz" >/dev/null
     cpupower -c "$TARGET_CPU" idle-set -D 0 2>/dev/null || true
-    sudo cpupower -c "$TARGET_CPU" frequency-set -g userspace -f "$(( tgt_max_freq / 1000 ))" >/dev/null
+    cpupower -c "$TARGET_CPU" frequency-set -g userspace -u "$(( tgt_max_freq / 1000 ))MHz" -d "$(( tgt_max_freq / 1000 ))MHz" >/dev/null
 
     echo "  Initial: WL=${wl_min_freq} kHz, TGT=${tgt_max_freq} kHz"
 
@@ -175,8 +175,8 @@ _run_experiment() {
 
         echo "  [3.${step}] Step ${step}/${DVFS_STEPS}: WL=${wl_freq} kHz, TGT=${tgt_freq} kHz"
 
-        sudo cpupower -c "$WORKLOAD_CPU" frequency-set -f "$(( wl_freq / 1000 ))" >/dev/null
-        sudo cpupower -c "$TARGET_CPU" frequency-set -f "$(( tgt_freq / 1000 ))" >/dev/null
+        cpupower -c "$WORKLOAD_CPU" frequency-set -g userspace -u "$(( wl_freq / 1000 ))MHz" -d "$(( wl_freq / 1000 ))MHz" >/dev/null
+        cpupower -c "$TARGET_CPU" frequency-set -g userspace -u "$(( tgt_freq / 1000 ))MHz" -d "$(( tgt_freq / 1000 ))MHz" >/dev/null
 
         local ts
         ts=$(date +%s)
