@@ -1,53 +1,106 @@
-I want to add another smt script to validate the behavior of scaphandre and if it capture smt 
-correctly. The behavior we aim to capture is whether it detects if two cores are virtual cores (HyperThreads) 
-running on the same physical thread. The expected behavior is that such cores would have higher 
-power than a single virtual core running on a single physical core, but lower than two virtual cores 
-running on two physical cores.
+# SMT validation script
 
-Pre and post stressor should be 30s. Settling should be 30s as well
+## Approach
 
-The smt script should follow the following steps:
-1. Start with a pre-stressor window where no stressor is running. record (start 1)
-2. Disable C-states and start the stressor on the workload core. record (stressor 1). Wait for settling period.
-3. Enable C-states and stop stressor. record (start 2)
-4. Wait for pre-stressor period.
-5. Disable C-states Start stressor on workload core and the core in ADJACENT_CPU. If you can omit 
-the env and get the adjacent CPU to the workload core using the linux file system that would be 
-great, if not just rely on it. record (stressor 2)
-6. Wait for settling period.
-7. Disable C-states and stop stressor. record (start 3)
-8. Wait for pre-stressor period.
-9. Disable C-states on the WORKLOAD_CPU and another idle cpu that is not adjacent to the workload 
-cpu (you can use TARGET_CPU after checking adjacency) and also start the stressor on both. record 
-10. Wait for settling
-11. Stop stressors and enable c-states on both cpus. record
-12. Wait for post-stressor period
+New script (`smt.sh`) that sources `common.sh` for all reusable plumbing, same pattern
+as `dvfs.sh` and `formula.sh`. ADJACENT_CPU is auto-detected from the Linux sysfs
+`thread_siblings_list` of WORKLOAD_CPU.
 
-Check if ADJACENT_CPU is not defined and flag it before starting if you cannot retrieve it directly. 
-Make sure that the ADJACENT_CPU is not the CPU selected for step 9, the CPU that is supposed to be 
-on a different physical core from that of WORKLOAD_CPU
+A new Python script (`scripts/smt_compare.py`) generates the SMT comparison overlay
+plot by reading per-core JSON and the multi-start timestamps CSV.
 
-I also need another script that would, time slide the various parts (start1, start 2, start 3) so 
-that all starts are on 0. The goal is to make comparison easier by having similar timestamps of 
-different parts aligned (so fr example stressor 1 is around the same as stressor 2).
+## smt.sh — structure
 
-I also am interested in the sum of the WORKLOAD_CPU and the ADJACENT_CPU, which is what I want to plot 
-as well as WORKLOAD_CPU and TARGET_CPU.
+| Component | Description |
+|---|---|
+| `SMT_PRE_STRESS`  (default 30) | Rest/idle between phases |
+| `SMT_POST_STRESS` (default 30) | Idle after all phases |
+| `SMT_SETTLE`      (default 30) | In-stress settling per phase |
+| `_load_env()` | Source .env, validate, auto-detect ADJACENT_CPU, validate TARGET_CPU != ADJACENT_CPU |
+| `_ensure_binaries()` | Same as dvfs.sh (prefix `_smt_`), compiles TAGS via cargo |
+| `_run_experiment()` | 3-phase experiment (see below) |
+| `_run_tag_plots()` | Standard plots + `smt_compare.py` overlay |
+| `_curate_graphs()` | Standard curation + `experiment_results.png` |
 
-The last two requirements would mean that the script needs to be a bit smart. It needs to first 
-aggregate power for WORKLOAD_CPU and ADJACENT_CPU let the sum be swa, and aggregate the power for 
-WORKLOAD_CPU and TARGET_CPU let the sum be swt. It then needs to use the timestamps for the various 
-starts to select only datapoints from WORKLOAD_CPU (the first part) that are >= start 1 and < start 2.
-And select the data points from swa that are >= start 2 and < start 3 and select the data points 
-from swt that are >= start 3. It then needs to apply the time sliding logic I talked about earlier 
-for both the data points and the timestamps and then it should plot everthing into one resulting 
-plot.
+Timestamps CSV header:
+`start_1,stressor_1,stop_1,start_2,stressor_2,stop_2,start_3,stressor_3,stop_3,end`
 
-All other plots (except for expected) should be kept just like in ../formula.sh for debug purposes 
-the above plot should be added along the others and should be part of the curated list of graphs. 
-Name it appropriately (maybe experiment_results).
+### Experiment timeline
 
-  ┃  Ok I want to work on another script for SMT. you can find the details in @changes/smt.md I want to
-  ┃  first confirm that you understand the experiment and that you understand what I want to plot for
-  ┃  the experiment results and what data processing I want to do.
+```
+start_1 ─── PRE_STRESS idle ─── stressor_1 ─── SETTLE ─── stop_1
+  │                                                │
+  │                              (kill stress-ng, enable C-states)
+  │                                                │
+  └──────────── PRE_STRESS rest ─── start_2 ───────┘
+                                        │
+                                   stressor_2 ─── SETTLE ─── stop_2
+                                        │                    │
+                                        │   (kill both, C-states on)
+                                        │                    │
+                                        └─ PRE_STRESS rest ──┘
+                                                              │
+                                                         start_3
+                                                            │
+                                                       stressor_3 ─── SETTLE ─── stop_3
+                                                            │                    │
+                                                            │   (kill both, C-states on)
+                                                            │                    │
+                                                            └─ POST_STRESS idle ─┘
+                                                                                  │
+                                                                                 end
+```
 
+| Phase | Cores | Measurement | Label |
+|---|---|---|---|
+| 1 (solo) | WORKLOAD_CPU | Core consumption | Solo |
+| 2 (SMT pair) | WORKLOAD_CPU + ADJACENT_CPU | Sum of both | SMT pair |
+| 3 (separate) | WORKLOAD_CPU + TARGET_CPU | Sum of both | Separate cores |
+
+**C-states**: disabled on actively stressed cores during each phase; enabled between phases and during rest.
+**Frequency**: locked to `FREQUENCY` by `_reduce_noise` (common.sh) — no changes during the experiment.
+**Stressor**: `stress-ng -c 1` pinned via `taskset`, one per stressed core.
+
+## smt_compare.py — overlay plot
+
+Placed in `scripts/`. Imports helper functions from `plot.py`.
+
+### Data loading
+
+For each experiment in `timestamps.csv`:
+- **Solo**: `cores/${WORKLOAD_CPU}/${exp}.json`, filter `[start_1, stop_1)`, shift so `start_1 → t=0`
+- **SMT pair**: `cores/${WORKLOAD_CPU}/${exp}.json` + `cores/${ADJACENT_CPU}/${exp}.json`, sum consumption per matching timestamp, filter `[start_2, stop_2)`, shift so `start_2 → t=0`
+- **Separate**: `cores/${WORKLOAD_CPU}/${exp}.json` + `cores/${TARGET_CPU}/${exp}.json`, sum per matching timestamp, filter `[start_3, stop_3)`, shift so `start_3 → t=0`
+
+Three separate datasets are produced per experiment. Each is aggregated independently.
+
+### Plotting
+
+**Default (aggregate)**: three traces, one per phase, with mean ± IQR bands.  
+**`--no-aggregate`**: each experiment's three phases as separate line groups.
+
+Output: `$data_dir/experiment_results.png`
+
+### Input arguments
+
+| Argument | Description |
+|---|---|
+| `--data-dir` | Data directory (default: `data`) |
+| `--workload-cpu` | WORKLOAD_CPU core index |
+| `--adjacent-cpu` | ADJACENT_CPU core index |
+| `--target-cpu` | TARGET_CPU core index (different physical core) |
+| `--output` | Output PNG path |
+| `--no-aggregate` | Plot individual experiment lines instead of aggregated |
+| `--no-legend` | Suppress legend |
+| `--remove-outliers` | Remove outlier experiments based on solo phase mean |
+
+## Environment variables (SMT_ prefix)
+
+| Variable | Default | Description |
+|---|---|---|
+| `SMT_PRE_STRESS` | 30 | Rest/idle between phases (seconds) |
+| `SMT_POST_STRESS` | 30 | Idle after all phases (seconds) |
+| `SMT_SETTLE` | 30 | In-stress settling per phase (seconds) |
+
+`ADJACENT_CPU` is auto-detected; `TARGET_CPU` must not equal it.
+Frequency is locked to `FREQUENCY` by `_reduce_noise`.

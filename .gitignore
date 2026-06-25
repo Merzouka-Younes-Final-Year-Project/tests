@@ -9,3 +9,4 @@ bin/
 .env
 formula/data/
 formula/archive/data
+**/__pycache__/
