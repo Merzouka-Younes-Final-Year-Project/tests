@@ -556,8 +556,8 @@ fi
 
 [[ -n "$TAG" ]] && DVFS_TAG="$TAG"
 
-_check_prerequisites
 _ensure_binaries
+_check_prerequisites
 
 N=${1:-1}
 if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
