@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DVFS experiment plots: energy-diff bar chart and validation overlay."""
+"""DVFS experiment plot: energy-diff bar chart."""
 from __future__ import annotations
 
 import argparse
@@ -108,133 +108,14 @@ def _energy_diff(data_dir: Path, output: Path, legend: bool):
     plt.close(fig)
 
 
-def _validation(data_dir: Path, output: Path, no_aggregate: bool, legend: bool):
-    """Overlay of consumer power for two phases, time-slid to 0."""
-    start_values, timestamps = _load_timestamps(data_dir)
-    if not start_values:
-        raise SystemExit("No timestamps found")
-
-    consumer_dir = data_dir / "consumer"
-    phase_a_data: list[list[dict]] = []  # each element is list of {elapsed, consumption} for one exp
-    phase_b_data: list[list[dict]] = []
-
-    for idx in range(len(start_values)):
-        exp_num = idx + 1
-        consumer_file = consumer_dir / f"{exp_num}.json"
-        if not consumer_file.exists():
-            continue
-
-        s1 = timestamps["stressor_1"][idx]
-        p1 = timestamps["stopped_1"][idx]
-        s2 = timestamps["stressor_2"][idx]
-        p2 = timestamps["stopped_2"][idx]
-
-        with open(consumer_file) as f:
-            records = json.load(f)
-
-        # Aggregate consumer records by timestamp (sum consumptions)
-        by_ts: dict[float, float] = {}
-        for r in records:
-            ts = r.get("timestamp")
-            c = r.get("consumption")
-            if ts is None or c is None:
-                continue
-            by_ts[ts] = by_ts.get(ts, 0) + c
-
-        def extract_phase(phase_start: float, phase_stop: float) -> list[dict]:
-            rows = []
-            for ts, cons in sorted(by_ts.items()):
-                if phase_start <= ts < phase_stop:
-                    rows.append({"elapsed": ts - phase_start, "consumption": cons})
-            return rows
-
-        part_a = extract_phase(s1, p1)
-        part_b = extract_phase(s2, p2)
-
-        if part_a:
-            phase_a_data.append(part_a)
-        if part_b:
-            phase_b_data.append(part_b)
-
-    if not phase_a_data and not phase_b_data:
-        raise SystemExit("No consumer data to plot")
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-    labels = ["Phase A: High freq", "Phase B: Low freq"]
-
-    if no_aggregate:
-        linestyles = ["-", "--"]
-        for phase_data, color_idx, phase_label in [
-            (phase_a_data, 0, labels[0]),
-            (phase_b_data, 1, labels[1]),
-        ]:
-            for j, rows in enumerate(phase_data):
-                if not rows:
-                    continue
-                ts = [r["elapsed"] for r in rows]
-                vs = [r["consumption"] for r in rows]
-                label = phase_label if not legend and j == 0 else None
-                ax.plot(ts, vs, color=COLORS[color_idx], linewidth=0.8,
-                        linestyle=linestyles[0],
-                        label=label)
-    else:
-        # Aggregate: bin by elapsed, average across experiments
-        def aggregate(phase_data):
-            buckets: dict[int, list[float]] = {}
-            for rows in phase_data:
-                for r in rows:
-                    t = round(r["elapsed"])
-                    buckets.setdefault(t, []).append(r["consumption"])
-            times = sorted(buckets)
-            agg = [np.mean(buckets[t]) for t in times]
-            return times, agg
-
-        for phase_data, color_idx, phase_label in [
-            (phase_a_data, 0, labels[0]),
-            (phase_b_data, 1, labels[1]),
-        ]:
-            if not phase_data:
-                continue
-            times, agg = aggregate(phase_data)
-            ax.plot(times, agg, color=COLORS[color_idx], linewidth=1.5,
-                    label=phase_label)
-            # IQR
-            p25 = [np.percentile(buckets.get(t, [0]), 25) for t, _ in zip(times, agg)]
-            p75 = [np.percentile(buckets.get(t, [0]), 75) for t, _ in zip(times, agg)]
-            ax.fill_between(times, p25, p75, color=COLORS[color_idx], alpha=0.3)
-
-    ax.axvline(0, color="gray", linestyle="--", linewidth=0.8, alpha=0.6)
-    ax.set_xlabel("Elapsed Time (seconds, phase start → 0)")
-    ax.set_ylabel("Consumption (µW)")
-    ax.set_title("DVFS Validation: Consumer Power Overlay")
-
-    if legend:
-        ax.legend(fontsize="small")
-
-    ax.grid(alpha=0.25)
-    fig.tight_layout()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(output, dpi=150)
-    print(f"Saved validation plot to {output}")
-    plt.close(fig)
-
-
 def main():
     p = argparse.ArgumentParser(description="DVFS experiment plots")
     sub = p.add_subparsers(dest="mode", required=True)
 
-    # energy-diff
     ed = sub.add_parser("energy-diff")
     ed.add_argument("--data-dir", required=True)
     ed.add_argument("--output", required=True)
     ed.add_argument("--no-legend", action="store_true")
-
-    # validation
-    vl = sub.add_parser("validation")
-    vl.add_argument("--data-dir", required=True)
-    vl.add_argument("--output", required=True)
-    vl.add_argument("--no-aggregate", action="store_true")
-    vl.add_argument("--no-legend", action="store_true")
 
     args = p.parse_args()
 
@@ -243,8 +124,6 @@ def main():
 
     if args.mode == "energy-diff":
         _energy_diff(data_dir, output, not args.no_legend)
-    elif args.mode == "validation":
-        _validation(data_dir, output, args.no_aggregate, not args.no_legend)
 
 
 if __name__ == "__main__":

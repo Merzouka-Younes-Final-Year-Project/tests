@@ -2,17 +2,18 @@
 # set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
-# dvfs.sh — DVFS experiments (energy-diff & validation)
+# dvfs.sh — DVFS experiments (energy-diff & multi-run validation)
 #
-# Two modes:
-#   energy-diff  — proves high freq×short duration uses more energy than
-#                  low freq×long duration (bar chart)
-#   validation   — shows error in CPU-time-based attribution by using a
-#                  coarse scaphandre sampling interval (consumer overlay)
+# Modes:
+#   energy-diff  — bar chart proving high freq×short duration uses more energy
+#   <N> (default) — multi-run experiment: SETTLE×4 baseline → DVFS_RUNS runs
+#                   each run: high-freq stressor SETTLEs → idle SETTLEs →
+#                   low-freq (50%) stressor SETTLE×2s, with PID-tracked
+#                   consumer extraction and standard plot.py overlay
 #
 # Usage:
 #   ./dvfs.sh --energy-diff [N]    Run N energy-diff experiments (default 1)
-#   ./dvfs.sh <N>                  Run N validation experiments (each runs 2×)
+#   ./dvfs.sh <N>                  Run N multi-run experiments (default 1)
 #   ./dvfs.sh plot [ARGS]          Re-generate + curate plots only
 #
 # Required .env variables:
@@ -22,16 +23,20 @@
 #   IRQ_CPU        — IRQ sink CPU
 #
 # Timing variables (set in .env, defaults below):
-#   DVFS_PRE_STRESS     — idle before first stressor (default: 30)
-#   DVFS_POST_STRESS    — idle after all stressors (default: 30)
-#   DVFS_STEP_DURATION  — per-phase stress duration (default: 30)
+#   SETTLE           — base duration for experiment phases (default: 30)
+#   DVFS_RUNS        — number of high→idle→low runs per experiment (default: 2)
+#   DVFS_PRE_STRESS  — idle before first stressor in energy-diff mode (default: 30)
+#   DVFS_POST_STRESS — idle after all stressors in energy-diff mode (default: 30)
+#   DVFS_STEP_DURATION — per-phase stress duration in energy-diff mode (default: 30)
 #   WARMUP_DURATION     — warm-up before experiments (default: 300)
-#   DVFS_ENERGY_DIFF_TAG — tag to use for energy-diff mode (default: v_test)
+#   DVFS_ENERGY_DIFF_TAG — tag for energy-diff mode (default: v_test)
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
 
 # ── DVFS-specific defaults (override common.sh) ──────────────────────────────
+SETTLE=30
+DVFS_RUNS=2
 DVFS_PRE_STRESS=30
 DVFS_POST_STRESS=${DVFS_PRE_STRESS}
 DVFS_STEP_DURATION=30
@@ -67,9 +72,8 @@ _estimate_minutes_energy_diff() {
 
 _estimate_minutes_validation() {
     local n=$1 num_tags=${#TAGS[@]}
-    # Each experiment runs the sequence 2×
-    local per_run=$(( DVFS_STEP_DURATION * 4 + DVFS_STEP_DURATION + DVFS_STEP_DURATION + DVFS_STEP_DURATION * 2 + DVFS_PRE_STRESS ))
-    local per_experiment=$(( per_run * 2 ))
+    # SETTLE×4 baseline + DVFS_RUNS × (SETTLE high + SETTLE idle + SETTLE×2 low)
+    local per_experiment=$(( SETTLE * 4 + DVFS_RUNS * (SETTLE + SETTLE + SETTLE * 2) ))
     local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -127,6 +131,8 @@ _ensure_binaries() {
 _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
     > ./data/energy.json
+    > ./data/high_frequency_pids.txt
+    > ./data/low_frequency_pids.txt
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
@@ -207,7 +213,7 @@ _run_experiment_energy_diff() {
 _run_experiment_validation() {
     local experiment_index=$1
 
-    echo "=== DVFS Validation Experiment ${experiment_index} ==="
+    echo "=== DVFS Multi-Run Experiment ${experiment_index} ==="
 
     for cpu in "${IDLE_CPU_ARRAY[@]}" "$WORKLOAD_CPU"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
@@ -217,72 +223,74 @@ _run_experiment_validation() {
     max_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_max_freq")
     max_freq_mhz=$(( max_freq / 1000 ))
     local half_freq_mhz=$(( max_freq_mhz / 2 ))
-    local second_cpu="${IDLE_CPU_ARRAY[0]:-$WORKLOAD_CPU}"
 
-    local all_runs_timestamps=()
+    local TS_START
+    TS_START=$(date +%s)
+    echo "  [0] Baseline idle (SETTLE×4 = $(( SETTLE * 4 ))s)..."
+    sleep "$(( SETTLE * 4 ))"
 
-    for run_idx in 1 2; do
-        echo "  --- Run ${run_idx}/2 ---"
+    local row=""
+    local run_i
 
-        local TS_START
-        TS_START=$(date +%s)
-        echo "  [${run_idx}.1] Baseline (${DVFS_STEP_DURATION}s × 4 = $(( DVFS_STEP_DURATION * 4 ))s)..."
-        sleep "$(( DVFS_STEP_DURATION * 4 ))"
+    for run_i in $(seq 1 "$DVFS_RUNS"); do
+        echo "  --- Run ${run_i}/${DVFS_RUNS} ---"
 
-        # ── Phase 1: high frequency on WORKLOAD_CPU
-        echo "  [${run_idx}.2] Phase 1: freq = ${max_freq_mhz} MHz, stressor on CPU ${WORKLOAD_CPU} (${DVFS_STEP_DURATION}s)"
+        # ── Phase 1: high frequency stressor on WORKLOAD_CPU
+        echo "  [${run_i}.1] High freq ${max_freq_mhz} MHz, CPU ${WORKLOAD_CPU} (${SETTLE}s)"
         cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
         cpupower frequency-set -g userspace -u "${max_freq_mhz}MHz" -d "${max_freq_mhz}MHz" >/dev/null
         taskset -c "${WORKLOAD_CPU}" \
             ./stress-ng \
-            -c 1 -t "$(( DVFS_STEP_DURATION + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-        local stress_pid_1=$!
+            -c 1 -t "$(( SETTLE + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+        local stress_pid_high=$!
+        echo "$stress_pid_high" >> ./data/high_frequency_pids.txt
         local TS_STRESSOR_1
         TS_STRESSOR_1=$(date +%s)
-        sleep "${DVFS_STEP_DURATION}"
+        sleep "${SETTLE}"
 
-        kill "$stress_pid_1" 2>/dev/null || true
-        wait "$stress_pid_1" 2>/dev/null || true
+        kill "$stress_pid_high" 2>/dev/null || true
+        wait "$stress_pid_high" 2>/dev/null || true
         cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_1
         TS_STOPPED_1=$(date +%s)
 
-        # ── Inter-phase rest
-        echo "  [${run_idx}.3] Inter-phase rest (${DVFS_STEP_DURATION}s)..."
-        sleep "${DVFS_STEP_DURATION}"
+        row="${row}${TS_STRESSOR_1},${TS_STOPPED_1},"
 
-        # ── Phase 2: half frequency on second CPU
-        echo "  [${run_idx}.4] Phase 2: freq = ${half_freq_mhz} MHz, stressor on CPU ${second_cpu} ($(( DVFS_STEP_DURATION * 2 ))s)"
-        cpupower -c "$second_cpu" idle-set -D 0 2>/dev/null || true
+        # ── Inter-phase idle
+        echo "  [${run_i}.2] Idle (${SETTLE}s)..."
+        sleep "${SETTLE}"
+
+        # ── Phase 2: half frequency stressor on WORKLOAD_CPU
+        echo "  [${run_i}.3] Low freq ${half_freq_mhz} MHz, CPU ${WORKLOAD_CPU} ($(( SETTLE * 2 ))s)"
+        cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
         cpupower frequency-set -g userspace -u "${half_freq_mhz}MHz" -d "${half_freq_mhz}MHz" >/dev/null
-        taskset -c "$second_cpu" \
+        taskset -c "${WORKLOAD_CPU}" \
             ./stress-ng \
-            -c 1 -t "$(( DVFS_STEP_DURATION * 2 + 5 ))s" --taskset "${second_cpu}" --cpu-method prime -q &
-        local stress_pid_2=$!
+            -c 1 -t "$(( SETTLE * 2 + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+        local stress_pid_low=$!
+        echo "$stress_pid_low" >> ./data/low_frequency_pids.txt
         local TS_STRESSOR_2
         TS_STRESSOR_2=$(date +%s)
-        sleep "$(( DVFS_STEP_DURATION * 2 ))"
+        sleep "$(( SETTLE * 2 ))"
 
-        kill "$stress_pid_2" 2>/dev/null || true
-        wait "$stress_pid_2" 2>/dev/null || true
-        cpupower -c "$second_cpu" idle-set --enable-all 2>/dev/null || true
+        kill "$stress_pid_low" 2>/dev/null || true
+        wait "$stress_pid_low" 2>/dev/null || true
+        cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_2
         TS_STOPPED_2=$(date +%s)
 
-        # ── Post-phase settle for sample alignment
-        echo "  [${run_idx}.5] Post-phase settle (${DVFS_PRE_STRESS}s)..."
-        sleep "${DVFS_PRE_STRESS}"
-        local TS_END
-        TS_END=$(date +%s)
+        local TS_END_RUN
+        TS_END_RUN=$(date +%s)
 
-        all_runs_timestamps+=("${TS_START},${TS_STRESSOR_1},${TS_STOPPED_1},${TS_STRESSOR_2},${TS_STOPPED_2},${TS_END}")
+        row="${row}${TS_STRESSOR_2},${TS_STOPPED_2},${TS_END_RUN},"
     done
 
-    for row in "${all_runs_timestamps[@]}"; do
-        echo "$row" >> ./data/timestamps.csv
-    done
+    # Remove trailing comma
+    row="${row%,}"
 
-    echo "  DVFS Validation Experiment ${experiment_index} done."
+    echo "${TS_START},${row}" >> ./data/timestamps.csv
+
+    echo "  DVFS Multi-Run Experiment ${experiment_index} done."
 }
 
 # ── Plotting ───────────────────────────────────────────────────────────────────
@@ -333,14 +341,22 @@ _run_tag_plots() {
         --output "$data_dir/consumption_cores_sum.png" \
         "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
 
+    # PID-matched consumer plot (for multi-run mode)
+    if [[ "$mode" != "energy-diff" ]]; then
+        local consumers_dir="$data_dir/consumers"
+        if [[ -d "$consumers_dir" ]] && ls "$consumers_dir"/*.json &>/dev/null 2>/dev/null; then
+            venv/bin/python scripts/plot.py \
+                --data-dir "$data_dir" \
+                --input-dir "$consumers_dir" \
+                --metrics high_frequency_consumption,low_frequency_consumption \
+                --output "$data_dir/consumption_high_low.png" \
+                "${extra_args[@]+"${extra_args[@]}"}"
+        fi
+    fi
+
     # Mode-specific plot
     if [[ "$mode" == "energy-diff" ]]; then
         venv/bin/python scripts/dvfs_plot.py energy-diff \
-            --data-dir "$data_dir" \
-            --output "$data_dir/experiment_results.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
-    elif [[ "$mode" == "validation" ]]; then
-        venv/bin/python scripts/dvfs_plot.py validation \
             --data-dir "$data_dir" \
             --output "$data_dir/experiment_results.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
@@ -355,7 +371,8 @@ _curate_graphs() {
     local dst="dvfs/results/${SYSTEM}/${tag}/${mode}"
     mkdir -p "$dst"
     for f in consumption_host.png consumption_socket.png consumption_consumer.png \
-             consumption_overhead.png consumption_core_domain.png experiment_results.png; do
+             consumption_overhead.png consumption_core_domain.png experiment_results.png \
+             consumption_high_low.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
     for metric in consumption; do
@@ -383,11 +400,12 @@ _load_env
 
 if [[ "${1:-}" == "plot" ]]; then
     shift
-    # Determine which modes to re-plot: check which data dirs exist
     for tag in "${TAGS[@]}"; do
-        for mode in energy-diff validation; do
-            check_dir="dvfs/data/${SYSTEM}/${tag}/${mode}"
-            [[ -d "$check_dir" ]] || continue
+        base="dvfs/data/${SYSTEM}/${tag}"
+        [[ -d "$base" ]] || continue
+        for mode_dir in "$base"/*/; do
+            [[ -d "$mode_dir" ]] || continue
+            mode=$(basename "$mode_dir")
             _run_tag_plots "$tag" "$mode" "$@"
             _curate_graphs "$tag" "$mode"
             _report_metrics "$tag" "$mode"
@@ -431,10 +449,10 @@ if [[ "$_mode" == "energy-diff" ]]; then
 else
     ESTIMATED=$(_estimate_minutes_validation "$N")
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    echo "  DVFS Validation — ${N} experiment(s) × 2 runs, ${#TAGS[@]} tags"
+    echo "  DVFS Validation — ${N} experiment(s) × ${DVFS_RUNS} runs, ${#TAGS[@]} tags"
     printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-    echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}  |  Second CPU: ${IDLE_CPU_ARRAY[0]:-$WORKLOAD_CPU}"
-    echo "  Timings: PRE=${DVFS_PRE_STRESS}s  STEP_DUR=${DVFS_STEP_DURATION}s  POST=${DVFS_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
+    echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}  |  Runs per exp: ${DVFS_RUNS}"
+    echo "  Timings: SETTLE=${SETTLE}s  WARMUP=${WARMUP_DURATION}s"
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 fi
 sleep 3
@@ -471,7 +489,7 @@ for tag in "${TAGS_TO_RUN[@]}"; do
 
     echo "Starting energy measurement tool..."
     if [[ "$_mode" == "validation" ]]; then
-        samp_interval=$(( DVFS_STEP_DURATION * 4 ))
+        samp_interval=$(( SETTLE * 4 ))
         ./bin/scaphandre -vvvv json -s "${samp_interval}" \
             --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
     else
@@ -482,8 +500,16 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
     sleep 2
 
-    # CSV header
-    echo "start,stressor_1,stopped_1,stressor_2,stopped_2,end" > ./data/timestamps.csv
+    # CSV header (dynamic for multi-run, fixed for energy-diff)
+    if [[ "$_mode" == "energy-diff" ]]; then
+        echo "start,stressor_1,stopped_1,stressor_2,stopped_2,end" > ./data/timestamps.csv
+    else
+        header="start"
+        for run_i in $(seq 1 "$DVFS_RUNS"); do
+            header="${header},stressor_1_run_${run_i},stopped_1_run_${run_i},stressor_2_run_${run_i},stopped_2_run_${run_i},end_run_${run_i}"
+        done
+        echo "$header" > ./data/timestamps.csv
+    fi
 
     if [[ "$_mode" == "energy-diff" ]]; then
         for i in $(seq 1 "$N"); do
@@ -501,6 +527,9 @@ for tag in "${TAGS_TO_RUN[@]}"; do
 
     echo "Extracting..."
     ./extract.sh
+
+    echo "Extracting DVFS consumers..."
+    venv/bin/python scripts/extract_dvfs_consumers.py --data-dir ./data
 
     local_data="dvfs/data/${SYSTEM}/${tag}/${_mode}"
     mkdir -p "$local_data"
