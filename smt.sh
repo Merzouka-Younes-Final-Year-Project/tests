@@ -13,11 +13,12 @@ set -euo pipefail
 #   WORKLOAD_CPU   — core index of stressor
 #   IDLE_CPUS      — idle CPU list
 #   IRQ_CPU        — IRQ sink CPU
+#   TARGET_CPU     — separate physical core (different from ADJACENT_CPU)
 #
 # Timing variables (set in .env, defaults below):
-#   SMT_PRE_STRESS    — rest/idle between phases (default: 30)
-#   SMT_POST_STRESS   — idle after all phases (default: 30)
-#   SMT_SETTLE        — in-stress settling per phase (default: 30)
+#   SMT_PRE_STRESS    — idle before/after stress (default: 30)
+#   SMT_POST_STRESS   — idle after stress (default: 30)
+#   SETTLE            — concurrent stress duration (default: 60)
 #   WARMUP_DURATION   — warm-up before experiments (default: 300)
 #
 # ADJACENT_CPU is auto-detected from thread_siblings_list of WORKLOAD_CPU.
@@ -29,7 +30,7 @@ source "$(dirname "$0")/common.sh"
 # ── SMT-specific defaults ────────────────────────────────────────────────────
 SMT_PRE_STRESS=30
 SMT_POST_STRESS=30
-SMT_SETTLE=30
+SETTLE=60
 
 TAGS=(
     v_test
@@ -90,7 +91,7 @@ _load_env() {
 
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
-    local per_experiment=$(( SMT_PRE_STRESS + SMT_SETTLE + SMT_PRE_STRESS + SMT_SETTLE + SMT_PRE_STRESS + SMT_SETTLE + SMT_POST_STRESS ))
+    local per_experiment=$(( SMT_PRE_STRESS + SETTLE + SMT_POST_STRESS ))
     local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -150,6 +151,9 @@ _init_dirs() {
 
     echo "Cleaning up timestamp files and energy data..."
     > ./data/energy.json
+    > ./data/workload_pids.txt
+    > ./data/adjacent_pids.txt
+    > ./data/separate_pids.txt
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
@@ -158,103 +162,62 @@ _run_experiment() {
 
     echo "=== SMT Experiment ${experiment_index} ==="
 
-    # ── Phase 1: solo on WORKLOAD_CPU ──────────────────────────────────────────
+    for cpu in "${IDLE_CPU_ARRAY[@]}" "$WORKLOAD_CPU"; do
+        cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
+    done
+
+    # ── Pre-stress idle ─────────────────────────────────────────────────────────
     echo "  [1] Pre-stress idle (${SMT_PRE_STRESS}s)..."
-    local TS_START_1
-    TS_START_1=$(date +%s)
     local TS_START
-    TS_START=${TS_START_1}
+    TS_START=$(date +%s)
     sleep "${SMT_PRE_STRESS}"
 
-    echo "  [2] Solo stressor on CPU ${WORKLOAD_CPU} (${SMT_SETTLE}s)..."
-    cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
-    local TS_STRESSOR_1
-    TS_STRESSOR_1=$(date +%s)
+    # ── Concurrent stressors on all three cores ────────────────────────────────
+    echo "  [2] Stressors on CPU ${WORKLOAD_CPU} + ${ADJACENT_CPU} + ${TARGET_CPU} (${SETTLE}s)..."
+    for cpu in "$WORKLOAD_CPU" "$ADJACENT_CPU" "$TARGET_CPU"; do
+        cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
+    done
+
+    local TS_STRESSOR_START
+    TS_STRESSOR_START=$(date +%s)
+
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SMT_SETTLE + 2 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid_1=$!
-    sleep "${SMT_SETTLE}"
+        -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+    local stress_pid_wl=$!
+    echo "$stress_pid_wl" >> ./data/workload_pids.txt
 
-    echo "  [3] Stopping solo stressor..."
-    kill "$stress_pid_1" 2>/dev/null || true
-    wait "$stress_pid_1" 2>/dev/null || true
-    cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
-    local TS_STOP_1
-    TS_STOP_1=$(date +%s)
-
-    # ── Inter-phase rest ──────────────────────────────────────────────────────
-    echo "  [4] Inter-phase rest (${SMT_PRE_STRESS}s)..."
-    sleep "${SMT_PRE_STRESS}"
-    local TS_START_2
-    TS_START_2=$(date +%s)
-
-    # ── Phase 2: SMT pair (WORKLOAD_CPU + ADJACENT_CPU) ──────────────────────
-    echo "  [5] SMT pair stressors on CPU ${WORKLOAD_CPU} + ${ADJACENT_CPU} (${SMT_SETTLE}s)..."
-    cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
-    cpupower -c "$ADJACENT_CPU" idle-set -D 0 2>/dev/null || true
-    local TS_STRESSOR_2
-    TS_STRESSOR_2=$(date +%s)
-    taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng \
-        -c 1 -t "$(( SMT_SETTLE + 2 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid_2a=$!
     taskset -c "${ADJACENT_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SMT_SETTLE + 2 ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
-    local stress_pid_2b=$!
-    sleep "${SMT_SETTLE}"
+        -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
+    local stress_pid_adj=$!
+    echo "$stress_pid_adj" >> ./data/adjacent_pids.txt
 
-    echo "  [6] Stopping SMT pair stressors..."
-    kill "$stress_pid_2a" "$stress_pid_2b" 2>/dev/null || true
-    wait "$stress_pid_2a" "$stress_pid_2b" 2>/dev/null || true
-    cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
-    cpupower -c "$ADJACENT_CPU" idle-set --enable-all 2>/dev/null || true
-    local TS_STOP_2
-    TS_STOP_2=$(date +%s)
-
-    # ── Inter-phase rest ──────────────────────────────────────────────────────
-    echo "  [7] Inter-phase rest (${SMT_PRE_STRESS}s)..."
-    sleep "${SMT_PRE_STRESS}"
-    local TS_START_3
-    TS_START_3=$(date +%s)
-
-    # ── Phase 3: separate cores (WORKLOAD_CPU + TARGET_CPU) ──────────────────
-    echo "  [8] Separate cores stressors on CPU ${WORKLOAD_CPU} + ${TARGET_CPU} (${SMT_SETTLE}s)..."
-    cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
-    cpupower -c "$TARGET_CPU" idle-set -D 0 2>/dev/null || true
-    local TS_STRESSOR_3
-    TS_STRESSOR_3=$(date +%s)
-    taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng \
-        -c 1 -t "$(( SMT_SETTLE + 2 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid_3a=$!
     taskset -c "${TARGET_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SMT_SETTLE + 2 ))s" --taskset "${TARGET_CPU}" --cpu-method prime -q &
-    local stress_pid_3b=$!
-    sleep "${SMT_SETTLE}"
+        -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${TARGET_CPU}" --cpu-method prime -q &
+    local stress_pid_sep=$!
+    echo "$stress_pid_sep" >> ./data/separate_pids.txt
 
-    echo "  [9] Stopping separate cores stressors..."
-    kill "$stress_pid_3a" "$stress_pid_3b" 2>/dev/null || true
-    wait "$stress_pid_3a" "$stress_pid_3b" 2>/dev/null || true
-    cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
-    cpupower -c "$TARGET_CPU" idle-set --enable-all 2>/dev/null || true
-    local TS_STOP_3
-    TS_STOP_3=$(date +%s)
+    sleep "${SETTLE}"
+
+    echo "  [3] Stopping stressors..."
+    kill "$stress_pid_wl" "$stress_pid_adj" "$stress_pid_sep" 2>/dev/null || true
+    wait "$stress_pid_wl" "$stress_pid_adj" "$stress_pid_sep" 2>/dev/null || true
+    for cpu in "$WORKLOAD_CPU" "$ADJACENT_CPU" "$TARGET_CPU"; do
+        cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
+    done
+    local TS_STRESSOR_STOP
+    TS_STRESSOR_STOP=$(date +%s)
 
     # ── Post-stress idle ───────────────────────────────────────────────────────
-    echo "  [10] Post-stress idle (${SMT_POST_STRESS}s)..."
+    echo "  [4] Post-stress idle (${SMT_POST_STRESS}s)..."
     sleep "${SMT_POST_STRESS}"
     local TS_END
     TS_END=$(date +%s)
 
     # ── Write timestamps CSV row ──────────────────────────────────────────────
-    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
-        "$TS_START" "$TS_START_1" "$TS_STRESSOR_1" "$TS_STOP_1" \
-        "$TS_START_2" "$TS_STRESSOR_2" "$TS_STOP_2" \
-        "$TS_START_3" "$TS_STRESSOR_3" "$TS_STOP_3" \
-        "$TS_END" >> ./data/timestamps.csv
+    echo "${TS_START},${TS_STRESSOR_START},${TS_STRESSOR_STOP},${TS_END}" >> ./data/timestamps.csv
 
     echo "  SMT Experiment ${experiment_index} done."
 }
@@ -304,14 +267,16 @@ _run_tag_plots() {
         --output "$data_dir/consumption_cores_sum.png" \
         "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
 
-    venv/bin/python scripts/smt_compare.py \
-        --data-dir "$data_dir" \
-        --workload-cpu "$WORKLOAD_CPU" \
-        --adjacent-cpu "$ADJACENT_CPU" \
-        --target-cpu "$TARGET_CPU" \
-        --output "$data_dir/experiment_results.png" \
-        --experiment-output-dir "$data_dir/experiments" \
-        "${extra_args[@]+"${extra_args[@]}"}"
+    # PID-matched SWA/SWS consumer plot
+    local consumers_dir="$data_dir/consumers"
+    if [[ -d "$consumers_dir" ]] && ls "$consumers_dir"/*.json &>/dev/null 2>/dev/null; then
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$consumers_dir" \
+            --metrics swa,sws \
+            --output "$data_dir/experiment_results.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    fi
 }
 
 _curate_graphs() {
@@ -375,7 +340,7 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  SMT Validation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
 echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}  |  Adjacent: ${ADJACENT_CPU}  |  Target: ${TARGET_CPU}"
-echo "  Timings: PRE_STRESS=${SMT_PRE_STRESS}s  SETTLE=${SMT_SETTLE}s  POST_STRESS=${SMT_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
+echo "  Timings: PRE_STRESS=${SMT_PRE_STRESS}s  SETTLE=${SETTLE}s  POST_STRESS=${SMT_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
@@ -407,7 +372,7 @@ for tag in "${TAGS[@]}"; do
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
     sleep 2
 
-    echo "start,start_1,stressor_1,stop_1,start_2,stressor_2,stop_2,start_3,stressor_3,stop_3,end" > ./data/timestamps.csv
+    echo "start,stressor_start,stressor_stop,end" > ./data/timestamps.csv
 
     for i in $(seq 1 "$N"); do
         _run_experiment "$i"
@@ -419,6 +384,9 @@ for tag in "${TAGS[@]}"; do
 
     echo "Extracting..."
     ./extract.sh
+
+    echo "Extracting SMT consumers..."
+    venv/bin/python scripts/extract_smt_consumers.py --data-dir ./data
 
     local_data="smt/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"

@@ -2,105 +2,96 @@
 
 ## Approach
 
-New script (`smt.sh`) that sources `common.sh` for all reusable plumbing, same pattern
-as `dvfs.sh` and `formula.sh`. ADJACENT_CPU is auto-detected from the Linux sysfs
-`thread_siblings_list` of WORKLOAD_CPU.
+Single concurrent phase: all three stressors (WORKLOAD_CPU, ADJACENT_CPU, TARGET_CPU) run
+simultaneously at the same frequency for `SETTLE` seconds. PID-tracked consumer extraction
+produces per-timestamp flat records with `workload_consumption`, `adjacent_consumption`,
+`separate_consumption`, and computed `swa` (workload + adjacent) and `sws` (workload + separate).
 
-A new Python script (`scripts/smt_compare.py`) generates the SMT comparison overlay
-plot by reading per-core JSON and the multi-start timestamps CSV.
+The `experiment_results.png` plot shows `swa` vs `sws` over time — since all three processes ran
+for the same duration, an SMT-aware power attribution should show `swa < sws`.
 
 ## smt.sh — structure
 
 | Component | Description |
 |---|---|
-| `SMT_PRE_STRESS`  (default 30) | Rest/idle between phases |
-| `SMT_POST_STRESS` (default 30) | Idle after all phases |
-| `SMT_SETTLE`      (default 30) | In-stress settling per phase |
+| `SETTLE` (default 60) | Concurrent stress duration (seconds) |
+| `SMT_PRE_STRESS` (default 30) | Idle before stress |
+| `SMT_POST_STRESS` (default 30) | Idle after stress |
 | `_load_env()` | Source .env, validate, auto-detect ADJACENT_CPU, validate TARGET_CPU != ADJACENT_CPU |
-| `_ensure_binaries()` | Same as dvfs.sh (prefix `_smt_`), compiles TAGS via cargo |
-| `_run_experiment()` | 3-phase experiment (see below) |
-| `_run_tag_plots()` | Standard plots + `smt_compare.py` overlay |
+| `_ensure_binaries()` | Compiles TAGS via cargo |
+| `_run_experiment()` | Single concurrent phase (see below) |
+| `_run_tag_plots()` | Standard plots + `plot.py` on consumers/ with `--metrics swa,sws` |
 | `_curate_graphs()` | Standard curation + `experiment_results.png` |
 
-Timestamps CSV header:
-`start_1,stressor_1,stop_1,start_2,stressor_2,stop_2,start_3,stressor_3,stop_3,end`
+Timestamps CSV header: `start,stressor_start,stressor_stop,end`
 
 ### Experiment timeline
 
 ```
-start_1 ─── PRE_STRESS idle ─── stressor_1 ─── SETTLE ─── stop_1
-  │                                                │
-  │                              (kill stress-ng, enable C-states)
-  │                                                │
-  └──────────── PRE_STRESS rest ─── start_2 ───────┘
-                                        │
-                                   stressor_2 ─── SETTLE ─── stop_2
-                                        │                    │
-                                        │   (kill both, C-states on)
-                                        │                    │
-                                        └─ PRE_STRESS rest ──┘
-                                                              │
-                                                         start_3
-                                                            │
-                                                       stressor_3 ─── SETTLE ─── stop_3
-                                                            │                    │
-                                                            │   (kill both, C-states on)
-                                                            │                    │
-                                                            └─ POST_STRESS idle ─┘
-                                                                                  │
-                                                                                 end
+start ─── PRE_STRESS idle ─── stressor_start ─── SETTLE ─── stressor_stop ─── POST_STRESS idle ─── end
+                                  │
+         ┌────────────────────────┼────────────────────────┐
+    stress-ng                 stress-ng                 stress-ng
+    WORKLOAD_CPU              ADJACENT_CPU              TARGET_CPU
+      PID →                  PID →                     PID →
+   workload_pids.txt       adjacent_pids.txt        separate_pids.txt
 ```
 
-| Phase | Cores | Measurement | Label |
-|---|---|---|---|
-| 1 (solo) | WORKLOAD_CPU | Core consumption | Solo |
-| 2 (SMT pair) | WORKLOAD_CPU + ADJACENT_CPU | Sum of both | SMT pair |
-| 3 (separate) | WORKLOAD_CPU + TARGET_CPU | Sum of both | Separate cores |
+**C-states**: disabled on all three stressed cores during stress; enabled before and after.
+**Frequency**: locked to `FREQUENCY` by `_reduce_noise` — single fixed frequency throughout.
+**Stressor**: `stress-ng -c 1` pinned via `taskset`, one per core, all started together.
 
-**C-states**: disabled on actively stressed cores during each phase; enabled between phases and during rest.
-**Frequency**: locked to `FREQUENCY` by `_reduce_noise` (common.sh) — no changes during the experiment.
-**Stressor**: `stress-ng -c 1` pinned via `taskset`, one per stressed core.
+### PID tracking
 
-## smt_compare.py — overlay plot
+Three per-tag files, cleared at the start of each tag, appended per experiment:
 
-Placed in `scripts/`. Imports helper functions from `plot.py`.
-
-### Data loading
-
-For each experiment in `timestamps.csv`:
-- **Solo**: `cores/${WORKLOAD_CPU}/${exp}.json`, filter `[start_1, stop_1)`, shift so `start_1 → t=0`
-- **SMT pair**: `cores/${WORKLOAD_CPU}/${exp}.json` + `cores/${ADJACENT_CPU}/${exp}.json`, sum consumption per matching timestamp, filter `[start_2, stop_2)`, shift so `start_2 → t=0`
-- **Separate**: `cores/${WORKLOAD_CPU}/${exp}.json` + `cores/${TARGET_CPU}/${exp}.json`, sum per matching timestamp, filter `[start_3, stop_3)`, shift so `start_3 → t=0`
-
-Three separate datasets are produced per experiment. Each is aggregated independently.
-
-### Plotting
-
-**Default (aggregate)**: three traces, one per phase, with mean ± IQR bands.  
-**`--no-aggregate`**: each experiment's three phases as separate line groups.
-
-Output: `$data_dir/experiment_results.png`
-
-### Input arguments
-
-| Argument | Description |
+| File | Contains PIDs of |
 |---|---|
-| `--data-dir` | Data directory (default: `data`) |
-| `--workload-cpu` | WORKLOAD_CPU core index |
-| `--adjacent-cpu` | ADJACENT_CPU core index |
-| `--target-cpu` | TARGET_CPU core index (different physical core) |
-| `--output` | Output PNG path |
-| `--no-aggregate` | Plot individual experiment lines instead of aggregated |
-| `--no-legend` | Suppress legend |
-| `--remove-outliers` | Remove outlier experiments based on solo phase mean |
+| `workload_pids.txt` | stress-ng on WORKLOAD_CPU |
+| `adjacent_pids.txt` | stress-ng on ADJACENT_CPU |
+| `separate_pids.txt` | stress-ng on TARGET_CPU |
 
-## Environment variables (SMT_ prefix)
+## Consumer extraction (`scripts/extract_smt_consumers.py`)
+
+Reuses `extract.sh`'s `consumer/{N}.json` output (which contains ALL stress-ng consumer records).
+For each experiment file:
+
+1. Group records by timestamp
+2. For each timestamp group, match PIDs against the three PID lists
+3. Emit one flat record:
+
+```json
+{
+  "timestamp": <timestamp>,
+  "workload_consumption": <µW> | null,
+  "adjacent_consumption": <µW> | null,
+  "separate_consumption": <µW> | null,
+  "workload_core_times_proportions": <[...]> | null,
+  "adjacent_core_times_proportions": <[...]> | null,
+  "separate_core_times_proportions": <[...]> | null,
+  "swa": workload + adjacent | null,
+  "sws": workload + separate | null
+}
+```
+
+4. Write to `consumers/{N}.json`
+
+SWA and SWS are `null` when either constituent value is missing.
+
+## Plotting
+
+- **Standard plots** (socket, host, consumer, overhead, cores) — generated as before
+- **SWA/SWS plot** — `scripts/plot.py --metrics swa,sws` on the `consumers/` directory → `experiment_results.png`
+
+The old `scripts/smt_compare.py` is no longer called (fully replaced by the consumer extraction + `plot.py`). The `experiment_results.png` name is preserved for curation compatibility.
+
+## Environment variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `SMT_PRE_STRESS` | 30 | Rest/idle between phases (seconds) |
-| `SMT_POST_STRESS` | 30 | Idle after all phases (seconds) |
-| `SMT_SETTLE` | 30 | In-stress settling per phase (seconds) |
+| `SETTLE` | 60 | Concurrent stress duration (seconds) |
+| `SMT_PRE_STRESS` | 30 | Idle before stress (seconds) |
+| `SMT_POST_STRESS` | 30 | Idle after stress (seconds) |
 
 `ADJACENT_CPU` is auto-detected; `TARGET_CPU` must not equal it.
 Frequency is locked to `FREQUENCY` by `_reduce_noise`.
