@@ -33,9 +33,10 @@ SMT_SETTLE=30
 
 TAGS=(
     v_test
+    v1
 )
 
-RESERVED_BIN_NAMES=(scaphandre scaphandre.bak v1 v2)
+RESERVED_BIN_NAMES=(scaphandre v2)
 
 # ─── Load .env ────────────────────────────────────────────────────────────────
 
