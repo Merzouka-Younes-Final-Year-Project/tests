@@ -146,6 +146,10 @@ _ensure_binaries() {
     _smt_restore_repo
 }
 
+_compute_timeout() {
+    echo $(( 2 + N * ( SMT_PRE_STRESS + SETTLE + SMT_POST_STRESS ) + 30 ))
+}
+
 _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
 
@@ -366,8 +370,10 @@ for tag in "${TAGS[@]}"; do
     _init_dirs
     _warmup
 
-    echo "Starting energy measurement tool..."
-    ./bin/scaphandre -vvvv json --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
+    timeout=$(_compute_timeout)
+    echo "Starting energy measurement tool (timeout=${timeout}s)..."
+    ./bin/scaphandre -vvvv json -t "${timeout}" \
+        --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
     scaphandre_pid=$!
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
     sleep 2
@@ -378,8 +384,9 @@ for tag in "${TAGS[@]}"; do
         _run_experiment "$i"
     done
 
-    echo "Stopping energy measurement tool..."
-    kill "$scaphandre_pid" 2>/dev/null || true
+    echo "Waiting for scaphandre to finish..."
+    wait "$scaphandre_pid" 2>/dev/null || true
+    kill -0 "$scaphandre_pid" 2>/dev/null && kill -9 "$scaphandre_pid" 2>/dev/null || true
     wait "$scaphandre_pid" 2>/dev/null || true
 
     echo "Extracting..."

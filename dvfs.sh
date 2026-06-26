@@ -78,6 +78,14 @@ _estimate_minutes_validation() {
     echo $(( num_tags * per_tag / 60 ))
 }
 
+_compute_timeout() {
+    if [[ "$_mode" == "energy-diff" ]]; then
+        echo $(( 2 + N * ( DVFS_PRE_STRESS + DVFS_STEP_DURATION * 4 + DVFS_POST_STRESS ) + 30 ))
+    else
+        echo $(( 2 + N * SETTLE * 4 * ( 1 + DVFS_RUNS ) + 30 ))
+    fi
+}
+
 _is_reserved() {
     local name=$1
     for r in "${RESERVED_BIN_NAMES[@]}"; do
@@ -487,13 +495,14 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     _init_dirs
     # _warmup
 
-    echo "Starting energy measurement tool..."
+    timeout=$(_compute_timeout)
+    echo "Starting energy measurement tool (timeout=${timeout}s)..."
     if [[ "$_mode" == "validation" ]]; then
         samp_interval=$(( SETTLE * 4 ))
-        ./bin/scaphandre -vvvv json -s "${samp_interval}" \
+        ./bin/scaphandre -vvvv json -s "${samp_interval}" -t "${timeout}" \
             --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
     else
-        ./bin/scaphandre -vvvv json \
+        ./bin/scaphandre -vvvv json -t "${timeout}" \
             --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
     fi
     scaphandre_pid=$!
@@ -521,8 +530,9 @@ for tag in "${TAGS_TO_RUN[@]}"; do
         done
     fi
 
-    echo "Stopping energy measurement tool..."
-    kill "$scaphandre_pid" 2>/dev/null || true
+    echo "Waiting for scaphandre to finish..."
+    wait "$scaphandre_pid" 2>/dev/null || true
+    kill -0 "$scaphandre_pid" 2>/dev/null && kill -9 "$scaphandre_pid" 2>/dev/null || true
     wait "$scaphandre_pid" 2>/dev/null || true
 
     echo "Extracting..."
