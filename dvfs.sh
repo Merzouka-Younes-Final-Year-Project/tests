@@ -316,7 +316,7 @@ _run_experiment_validation() {
             ./stress-ng \
             -c 1 -t "$(( SETTLE + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
         local stress_pid_high=$!
-        echo "$stress_pid_high" >> ./data/high_frequency_pids.txt
+        _record_stressor_pid "$stress_pid_high" "high_frequency_pids"
         local TS_STRESSOR_1
         TS_STRESSOR_1=$(date +%s)
         sleep "${SETTLE}"
@@ -341,7 +341,7 @@ _run_experiment_validation() {
             ./stress-ng \
             -c 1 -t "$(( SETTLE * 2 + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
         local stress_pid_low=$!
-        echo "$stress_pid_low" >> ./data/low_frequency_pids.txt
+        _record_stressor_pid "$stress_pid_low" "low_frequency_pids"
         local TS_STRESSOR_2
         TS_STRESSOR_2=$(date +%s)
         sleep "$(( SETTLE * 2 ))"

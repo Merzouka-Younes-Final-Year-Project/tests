@@ -270,19 +270,19 @@ _run_experiment() {
         ./stress-ng \
         -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid_wl=$!
-    echo "$stress_pid_wl" >> ./data/workload_pids.txt
+    _record_stressor_pid "$stress_pid_wl" "workload_pids"
 
     taskset -c "${ADJACENT_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
     local stress_pid_adj=$!
-    echo "$stress_pid_adj" >> ./data/adjacent_pids.txt
+    _record_stressor_pid "$stress_pid_adj" "adjacent_pids"
 
     taskset -c "${TARGET_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${TARGET_CPU}" --cpu-method prime -q &
     local stress_pid_sep=$!
-    echo "$stress_pid_sep" >> ./data/separate_pids.txt
+    _record_stressor_pid "$stress_pid_sep" "separate_pids"
 
     sleep "${SETTLE}"
 
