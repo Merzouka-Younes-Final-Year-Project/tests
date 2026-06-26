@@ -161,6 +161,8 @@ _run_experiment() {
     echo "  [1] Pre-stress idle (${SMT_PRE_STRESS}s)..."
     local TS_START_1
     TS_START_1=$(date +%s)
+    local TS_START
+    TS_START=${TS_START_1}
     sleep "${SMT_PRE_STRESS}"
 
     echo "  [2] Solo stressor on CPU ${WORKLOAD_CPU} (${SMT_SETTLE}s)..."
@@ -247,8 +249,8 @@ _run_experiment() {
     TS_END=$(date +%s)
 
     # ── Write timestamps CSV row ──────────────────────────────────────────────
-    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
-        "$TS_START_1" "$TS_STRESSOR_1" "$TS_STOP_1" \
+    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+        "$TS_START" "$TS_START_1" "$TS_STRESSOR_1" "$TS_STOP_1" \
         "$TS_START_2" "$TS_STRESSOR_2" "$TS_STOP_2" \
         "$TS_START_3" "$TS_STRESSOR_3" "$TS_STOP_3" \
         "$TS_END" >> ./data/timestamps.csv
@@ -395,7 +397,7 @@ for tag in "${TAGS[@]}"; do
     sudo -v
     _reduce_noise
     _init_dirs
-    _warmup
+    # _warmup
 
     echo "Starting energy measurement tool..."
     ./bin/scaphandre -vvvv json --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
@@ -403,7 +405,7 @@ for tag in "${TAGS[@]}"; do
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
     sleep 2
 
-    echo "start_1,stressor_1,stop_1,start_2,stressor_2,stop_2,start_3,stressor_3,stop_3,end" > ./data/timestamps.csv
+    echo "start,start_1,stressor_1,stop_1,start_2,stressor_2,stop_2,start_3,stressor_3,stop_3,end" > ./data/timestamps.csv
 
     for i in $(seq 1 "$N"); do
         _run_experiment "$i"
