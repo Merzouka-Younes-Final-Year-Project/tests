@@ -58,3 +58,5 @@ Have them time slid so that they are start at 0: meaning stressor_1 and stressor
 The I want you to plot the results for both on the same graph and have it named experiment_results. 
 I also want for I specify --no-aggregation if possible to have all the graphs for the experiments for a given 
 part be of the same color. is that possible?
+
+I forgot one important detail
