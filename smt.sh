@@ -150,6 +150,87 @@ _compute_timeout() {
     echo $(( 2 + N * ( SMT_PRE_STRESS + SETTLE + SMT_POST_STRESS ) + 30 ))
 }
 
+_extract_smt_consumers() {
+    local data_dir="./data"
+
+    echo "Extracting SMT consumers..."
+    mkdir -p "$data_dir/consumers/old"
+    if ls "$data_dir/consumers"/*.json &>/dev/null 2>/dev/null; then
+        mv "$data_dir/consumers"/*.json "$data_dir/consumers/old/" 2>/dev/null || true
+    fi
+
+    # Read start timestamps (skip header, same logic as extract.sh)
+    local start_ts=()
+    while IFS= read -r ts; do
+        [[ -n "$ts" ]] && start_ts+=("$ts")
+    done < <(awk -F, 'NR>1 {print $1}' "$data_dir/timestamps.csv")
+    local n=${#start_ts[@]}
+    [[ $n -eq 0 ]] && return
+
+    # Get experiment numbers from extract.sh output (sorted)
+    local sorted_exps=()
+    for f in "$data_dir/socket"/*.json; do
+        [[ -f "$f" ]] || continue
+        local num=$(basename "$f" .json)
+        [[ "$num" =~ ^[0-9]+$ ]] && sorted_exps+=("$num")
+    done
+    IFS=$'\n' sorted_exps=($(sort -n <<<"${sorted_exps[*]}"))
+    unset IFS
+    [[ ${#sorted_exps[@]} -eq 0 ]] && sorted_exps=($(seq 1 "$n"))
+
+    # Load PID arrays
+    local wl_pids adj_pids sep_pids
+    wl_pids=$(paste -sd, "$data_dir/workload_pids.txt" 2>/dev/null) || true
+    adj_pids=$(paste -sd, "$data_dir/adjacent_pids.txt" 2>/dev/null) || true
+    sep_pids=$(paste -sd, "$data_dir/separate_pids.txt" 2>/dev/null) || true
+
+    for i in $(seq 0 $((n - 1))); do
+        local exp_num="${sorted_exps[$i]}"
+        local start="${start_ts[$i]}"
+
+        local end
+        if [[ $((i + 1)) -lt $n ]]; then
+            end="${start_ts[$((i + 1))]}"
+        else
+            end=9999999999
+        fi
+
+        jq --slurp \
+            --argjson s "$start" \
+            --argjson e "$end" \
+            --argjson wl "[$wl_pids]" \
+            --argjson adj "[$adj_pids]" \
+            --argjson sep "[$sep_pids]" \
+            '
+            map(select(.host.timestamp >= $s and .host.timestamp < $e)
+            | .consumers as $all
+            | {
+                ts: .host.timestamp,
+                w:  ([$all[] | select(.pid as $p | $wl  | index($p)) | .consumption] | .[0]),
+                a:  ([$all[] | select(.pid as $p | $adj | index($p)) | .consumption] | .[0]),
+                s:  ([$all[] | select(.pid as $p | $sep | index($p)) | .consumption] | .[0]),
+                wt: ([$all[] | select(.pid as $p | $wl  | index($p)) | .core_times.proportion] | .[0]),
+                at: ([$all[] | select(.pid as $p | $adj | index($p)) | .core_times.proportion] | .[0]),
+                st: ([$all[] | select(.pid as $p | $sep | index($p)) | .core_times.proportion] | .[0])
+              }
+            | {
+                timestamp: .ts,
+                workload_consumption: .w,
+                adjacent_consumption: .a,
+                separate_consumption: .s,
+                workload_core_times_proportions: .wt,
+                adjacent_core_times_proportions: .at,
+                separate_core_times_proportions: .st,
+                swa: (if .w != null and .a != null then .w + .a else null end),
+                sws: (if .w != null and .s != null then .w + .s else null end)
+              }
+            )
+            ' "$data_dir/energy.json" > "$data_dir/consumers/${exp_num}.json"
+
+        echo "  → consumers/${exp_num}.json ($(jq length "$data_dir/consumers/${exp_num}.json" 2>/dev/null || echo "0") records)"
+    done
+}
+
 _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
 
@@ -392,8 +473,7 @@ for tag in "${TAGS[@]}"; do
     echo "Extracting..."
     ./extract.sh
 
-    echo "Extracting SMT consumers..."
-    venv/bin/python scripts/extract_smt_consumers.py --data-dir ./data
+    _extract_smt_consumers
 
     local_data="smt/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"

@@ -86,6 +86,71 @@ _compute_timeout() {
     fi
 }
 
+_extract_dvfs_consumers() {
+    local data_dir="./data"
+
+    echo "Extracting DVFS consumers..."
+    mkdir -p "$data_dir/consumers/old"
+    if ls "$data_dir/consumers"/*.json &>/dev/null 2>/dev/null; then
+        mv "$data_dir/consumers"/*.json "$data_dir/consumers/old/" 2>/dev/null || true
+    fi
+
+    # Read start timestamps (skip header, same logic as extract.sh)
+    local start_ts=()
+    while IFS= read -r ts; do
+        [[ -n "$ts" ]] && start_ts+=("$ts")
+    done < <(awk -F, 'NR>1 {print $1}' "$data_dir/timestamps.csv")
+    local n=${#start_ts[@]}
+    [[ $n -eq 0 ]] && return
+
+    # Get experiment numbers from extract.sh output (sorted)
+    local sorted_exps=()
+    for f in "$data_dir/socket"/*.json; do
+        [[ -f "$f" ]] || continue
+        local num=$(basename "$f" .json)
+        [[ "$num" =~ ^[0-9]+$ ]] && sorted_exps+=("$num")
+    done
+    IFS=$'\n' sorted_exps=($(sort -n <<<"${sorted_exps[*]}"))
+    unset IFS
+    [[ ${#sorted_exps[@]} -eq 0 ]] && sorted_exps=($(seq 1 "$n"))
+
+    # Load PID arrays
+    local high_pids low_pids
+    high_pids=$(paste -sd, "$data_dir/high_frequency_pids.txt" 2>/dev/null) || true
+    low_pids=$(paste -sd, "$data_dir/low_frequency_pids.txt" 2>/dev/null) || true
+
+    for i in $(seq 0 $((n - 1))); do
+        local exp_num="${sorted_exps[$i]}"
+        local start="${start_ts[$i]}"
+
+        # End boundary: start of next experiment or far future for last
+        local end
+        if [[ $((i + 1)) -lt $n ]]; then
+            end="${start_ts[$((i + 1))]}"
+        else
+            end=9999999999
+        fi
+
+        jq --slurp \
+            --argjson s "$start" \
+            --argjson e "$end" \
+            --argjson high "[$high_pids]" \
+            --argjson low "[$low_pids]" \
+            '
+            map(select(.host.timestamp >= $s and .host.timestamp < $e)
+            | {
+                timestamp: .host.timestamp,
+                high_frequency_consumption: ([.consumers[] | select(.pid as $p | $high | index($p)) | .consumption] | .[0] // null),
+                low_frequency_consumption:  ([.consumers[] | select(.pid as $p | $low  | index($p)) | .consumption] | .[0] // null),
+                high_core_times_proportions: ([.consumers[] | select(.pid as $p | $high | index($p)) | .core_times.proportion] | .[0] // null),
+                low_core_times_proportions:  ([.consumers[] | select(.pid as $p | $low  | index($p)) | .core_times.proportion] | .[0] // null)
+            })
+            ' "$data_dir/energy.json" > "$data_dir/consumers/${exp_num}.json"
+
+        echo "  → consumers/${exp_num}.json ($(jq length "$data_dir/consumers/${exp_num}.json" 2>/dev/null || echo "0") records)"
+    done
+}
+
 _is_reserved() {
     local name=$1
     for r in "${RESERVED_BIN_NAMES[@]}"; do
@@ -538,8 +603,7 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     echo "Extracting..."
     ./extract.sh
 
-    echo "Extracting DVFS consumers..."
-    venv/bin/python scripts/extract_dvfs_consumers.py --data-dir ./data
+    _extract_dvfs_consumers
 
     local_data="dvfs/data/${SYSTEM}/${tag}/${_mode}"
     mkdir -p "$local_data"
