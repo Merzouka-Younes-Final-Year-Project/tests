@@ -1,5 +1,20 @@
 # DVFS test script
 
+## Rationale
+
+**Problem:** The hardware does not allow independent per-core frequencies in a shared
+clock domain (package). Setting different frequencies on individual cores results
+in the package picking the highest requested frequency — making a dual-core sweep
+(FW↑, TGT↓) meaningless.
+
+**New approach:** Set the **entire package** to a single frequency at each step
+and sweep from high to low. To keep socket/core-domain power roughly constant
+(the control variable), add **cumulative stressors** on additional cores as
+frequency drops. This way, the total work (and thus total power) stays similar
+across steps, and any per-core power reduction visible in scaphandre's data
+can be attributed to the frequency change — validating that the tool correctly
+detects DVFS transitions.
+
 ## Approach
 
 Separate script (`dvfs.sh`) that sources a shared `common.sh` for all reusable plumbing.
@@ -66,64 +81,91 @@ dvfs/
     └── results/
 ```
 
+### Workload set (WI)
+
+The set of cores used across the experiment's steps, in order:
+
+```
+WI = [WORKLOAD_CPU, IDLE_CPU_ARRAY[0], IDLE_CPU_ARRAY[1], ...]
+```
+
+| Step | Frequency | Core added |
+|------|-----------|------------|
+| 1 | max | WORKLOAD_CPU |
+| 2 | max − 1× step | IDLE_CPU_ARRAY[0] |
+| 3 | max − 2× step | IDLE_CPU_ARRAY[1] |
+| … | ↓ | ↓ |
+| N | max − (N−1)× step | IDLE_CPU_ARRAY[N−2] |
+
+The number of steps is capped: `DVFS_NUM_STEPS = min(DVFS_STEPS, |WI|)`.
+This makes the script **automatically adapt** to the number of available cores.
+
 ### Plotting
 
-Reuses the exact same plots as formula.sh (all metrics — socket, host, consumer, overhead, cores, cores_sum, expected, core_domain, avg_proportion_ratio). No new plot code needed; `extract.sh` and `scripts/plot.py` handle the data.
+Reuses the exact same plots as formula.sh (all metrics — socket, host, consumer,
+overhead, cores, cores_sum, expected, core_domain, avg_proportion_ratio). No new
+plot code needed; `extract.sh` and `scripts/plot.py` handle the data.
 
 ### DVFS experiment — per-experiment timeline
 
 ```
-  C-states enabled on all CPUs
+  C-states enabled on all WI cores
   │
   ├── [start] Record TS_START
-  ├── [PRE_STRESS default 30s]
+  ├── [DVFS_PRE_STRESS default 30s]
   │
-  ├── [stressor] Launch stress-ng pinned to WORKLOAD_CPU (runs until end)
-  │              Record TS_STRESSOR
-  │              Set WORKLOAD_CPU freq → scaling_min_freq
-  │              Set TARGET_CPU freq → scaling_max_freq
-  │              Disable C-states on TARGET_CPU
-  │
-  ├── [step 1/4] Increase WORKLOAD_CPU freq, decrease TARGET_CPU freq
+  ├── [step 1/N] Set package freq → max
+  │              Disable C-states on WI[0] (WORKLOAD_CPU)
+  │              Launch stress-ng on WI[0]
   │              Record TS_STEP_1
-  │              Wait SETTLE_DURATION (default 60s)
+  │              Wait DVFS_STEP_DURATION
   │
-  ├── [step 2/4] Same pattern
+  ├── [step 2/N] Lower package freq by step_khz
+  │              Disable C-states on WI[1] (first idle)
+  │              Launch 2nd stress-ng on WI[1]
   │              Record TS_STEP_2
-  │              Wait SETTLE_DURATION
+  │              Wait DVFS_STEP_DURATION
   │
-  ├── [step 3/4] Same pattern
+  ├── [step 3/N] Lower package freq further
+  │              Disable C-states on WI[2]
+  │              Launch 3rd stress-ng on WI[2]
   │              Record TS_STEP_3
-  │              Wait SETTLE_DURATION
+  │              Wait DVFS_STEP_DURATION
   │
-  ├── [step 4/4] Same pattern
-  │              Record TS_STEP_4
-  │              Wait SETTLE_DURATION
+  ├── … (repeat until DVFS_NUM_STEPS reached)
   │
-  ├── [stressor killed] Record TS_STOP
-  ├── [POST_STRESS default 30s]
+  ├── [kill all stressors] Record TS_STOP
+  ├── [DVFS_POST_STRESS default 30s]
   └── [end] Record TS_END
+       Re-enable C-states on all WI cores
 ```
 
-Frequencies are calculated evenly across the min-max range given DVFS_STEPS.
+The stressor at step `i` has a timeout of `(N − i) × DVFS_STEP_DURATION + 10s`
+so it survives until the kill point.
 
-### New env variables
+### Env variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `PRE_STRESS` | 30 | Idle before stressor starts (was 60 in formula) |
-| `POST_STRESS` | 30 | Idle after stressor stops (separate from PRE_STRESS) |
-| `SETTLE_DURATION` | 60 | Settling time between frequency steps |
-| `DVFS_STEPS` | 4 | Number of frequency sweep steps |
-| `TARGET_CPU` | IDLE_CPU_ARRAY[0] | Core whose frequency sweeps down (C-states disabled) |
+| `DVFS_PRE_STRESS` | 30 | Idle before first step starts |
+| `DVFS_POST_STRESS` | 30 | Idle after all stressors stopped |
+| `DVFS_STEP_DURATION` | 30 | Observation time per frequency/core configuration |
+| `DVFS_STEPS` | 4 | Maximum number of frequency steps (capped to `\|WI\|` automatically) |
+| `WARMUP_DURATION` | 300 | Warm-up duration before experiments |
 
 ### Frequency calculation
 
-Simple linear interpolation between min and max freq:
+Read from `cpuinfo_min_freq` and `cpuinfo_max_freq` of `WORKLOAD_CPU`
+(all cores in the same package share the same limits):
 
 ```
-freq_step = (freq_max - freq_min) / DVFS_STEPS
+step_khz = (max_freq − min_freq) / DVFS_NUM_STEPS
 
-Workload core:  freq_min + step * freq_step
-Target core:    freq_max - step * freq_step
+Step i (0-indexed, i ∈ [0, N−1]):
+    freq_khz = max_freq − i × step_khz
+    freq_mhz = freq_khz / 1000
+    Set via: cpupower frequency-set -g userspace -u "${freq_mhz}MHz" -d "${freq_mhz}MHz"
 ```
+
+Package-wide setting (no `-c` flag) ensures all cores in the package
+operate at the same frequency.

@@ -2,7 +2,12 @@
 # set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
-# dvfs.sh — DVFS frequency sweep experiments
+# dvfs.sh — DVFS frequency sweep experiments (package-wide frequency)
+#
+# Sweeps the entire package frequency down and adds cumulative stressors on
+# more cores (WI = {WORKLOAD_CPU} ∪ IDLE_CPUS) at each step to keep total
+# socket/core-domain power constant. This validates that per-core power
+# reporting correctly reflects frequency changes.
 #
 # Usage:
 #   ./dvfs.sh <N>          Run N experiments per tag (full pipeline)
@@ -15,12 +20,12 @@
 #   IRQ_CPU        — IRQ sink CPU
 #
 # Timing variables (set in .env, defaults below):
-#   PRE_STRESS        — idle before stressor starts (default: 30)
-#   POST_STRESS       — idle after stressor stops (default: 30)
-#   SETTLE_DURATION   — settling between freq steps (default: 60)
-#   WARMUP_DURATION   — warm-up before experiments (default: 300)
-#   DVFS_STEPS        — number of frequency steps (default: 4)
-#   TARGET_CPU       — core whose frequency sweeps down (default: first idle core)
+#   DVFS_PRE_STRESS     — idle before stressor starts (default: 30)
+#   DVFS_POST_STRESS    — idle after stressor stops (default: 30)
+#   DVFS_STEP_DURATION  — settling between freq steps (default: 30)
+#   WARMUP_DURATION     — warm-up before experiments (default: 300)
+#   DVFS_STEPS          — number of frequency steps (default: 4)
+#                         (capped to |WI| automatically)
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
@@ -47,14 +52,19 @@ _load_env() {
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
     _parse_idle_cpus
-    TARGET_CPU="${TARGET_CPU:-${IDLE_CPU_ARRAY[0]}}"
     _compute_masks
     _read_hw_freq "$WORKLOAD_CPU"
+
+    # Build workload set (order determines step sequence)
+    WI=("$WORKLOAD_CPU" "${IDLE_CPU_ARRAY[@]}")
+    DVFS_NUM_STEPS=$DVFS_STEPS
+    (( DVFS_NUM_STEPS > ${#WI[@]} )) && DVFS_NUM_STEPS=${#WI[@]}
+    (( DVFS_NUM_STEPS > 0 )) || { echo "ERROR: No cores available for WI (DVFS_STEPS=0)"; exit 1; }
 }
 
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
-    local per_experiment=$(( DVFS_PRE_STRESS + (DVFS_STEPS - 1) * DVFS_STEP_DURATION + DVFS_POST_STRESS ))
+    local per_experiment=$(( DVFS_PRE_STRESS + DVFS_NUM_STEPS * DVFS_STEP_DURATION + DVFS_POST_STRESS ))
     local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -120,88 +130,78 @@ _run_experiment() {
 
     echo "=== DVFS Experiment ${experiment_index} ==="
 
-    # Enable C-states on all idle cores
-    for cpu in "${IDLE_CPU_ARRAY[@]}"; do
+    # ── Enable C-states on all WI cores for a clean slate
+    for cpu in "${WI[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
-    # ── Window 0: pre-stressor idle baseline
+    # ── Pre-stress idle
     local TS_START
     TS_START=$(date +%s)
     echo "  [1] Pre-stress idle (${DVFS_PRE_STRESS}s)..."
     sleep "${DVFS_PRE_STRESS}"
 
-    # ── Read hardware frequency bounds (cpuinfo_* is read-only, unaffected by cpupower)
-    local wl_min_freq wl_max_freq
-    wl_min_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_min_freq")
-    wl_max_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_max_freq")
+    # ── Read hardware frequency bounds
+    local min_freq max_freq
+    min_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_min_freq")
+    max_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_max_freq")
 
-    local tgt_min_freq tgt_max_freq
-    tgt_min_freq=$(cat "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/cpuinfo_min_freq")
-    tgt_max_freq=$(cat "/sys/devices/system/cpu/cpu${TARGET_CPU}/cpufreq/cpuinfo_max_freq")
-
-    # ── Launch stressor
-    echo "  [2] Launching stressor on CPU ${WORKLOAD_CPU}..."
-    local TS_STRESSOR
-    TS_STRESSOR=$(date +%s)
-    local stress_duration=$(( DVFS_PRE_STRESS + DVFS_STEPS * DVFS_STEP_DURATION + DVFS_POST_STRESS + 10 ))
-    taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng \
-        -c 1 -t "${stress_duration}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid=$!
-
-    # ── Set initial frequencies (lock via -u -d)
-    cpupower -c "$WORKLOAD_CPU" frequency-set -g userspace -u "$(( wl_min_freq / 1000 ))MHz" -d "$(( wl_min_freq / 1000 ))MHz" >/dev/null
-    cpupower -c "$TARGET_CPU" idle-set -D 0 2>/dev/null || true
-    cpupower -c "$TARGET_CPU" frequency-set -g userspace -u "$(( tgt_max_freq / 1000 ))MHz" -d "$(( tgt_max_freq / 1000 ))MHz" >/dev/null
-
-    echo "  Initial: WL=${wl_min_freq} kHz, TGT=${tgt_max_freq} kHz"
-
-    # ── Calculate step sizes (in kHz)
-    local wl_step tgt_step
-    wl_step=$(( (wl_max_freq - wl_min_freq) / DVFS_STEPS ))
-    tgt_step=$(( (tgt_max_freq - tgt_min_freq) / DVFS_STEPS ))
+    # ── Calculate step size (kHz)
+    local step_khz=$(( (max_freq - min_freq) / DVFS_NUM_STEPS ))
 
     # ── Build timestamps list
-    local timestamps=("$TS_START" "$TS_STRESSOR")
+    local timestamps=("$TS_START")
 
-    # ── Sweep through steps
-    for (( step=1; step<=DVFS_STEPS; step++ )); do
-        local wl_freq=$(( wl_min_freq + step * wl_step ))
-        local tgt_freq=$(( tgt_max_freq - step * tgt_step ))
+    # ── Track stressor PIDs
+    local stress_pids=()
 
-        (( wl_freq > wl_max_freq )) && wl_freq=$wl_max_freq
-        (( tgt_freq < tgt_min_freq )) && tgt_freq=$tgt_min_freq
+    # ── Sweep through steps (set package freq, add cumulative stressors)
+    for (( step=1; step<=DVFS_NUM_STEPS; step++ )); do
+        local idx=$(( step - 1 ))
+        local cpu="${WI[$idx]}"
+        local freq_khz=$(( max_freq - idx * step_khz ))
+        (( freq_khz < min_freq )) && freq_khz=$min_freq
+        local freq_mhz=$(( freq_khz / 1000 ))
 
-        echo "  [3.${step}] Step ${step}/${DVFS_STEPS}: WL=${wl_freq} kHz, TGT=${tgt_freq} kHz"
+        echo "  [2.${step}] Step ${step}/${DVFS_NUM_STEPS}: freq=${freq_khz} kHz, cpu=${cpu}"
 
-        cpupower -c "$WORKLOAD_CPU" frequency-set -g userspace -u "$(( wl_freq / 1000 ))MHz" -d "$(( wl_freq / 1000 ))MHz" >/dev/null
-        cpupower -c "$TARGET_CPU" frequency-set -g userspace -u "$(( tgt_freq / 1000 ))MHz" -d "$(( tgt_freq / 1000 ))MHz" >/dev/null
+        # Set package-wide frequency (no -c flag → all CPUs in the package)
+        cpupower frequency-set -g userspace -u "${freq_mhz}MHz" -d "${freq_mhz}MHz" >/dev/null
+
+        # Disable C-states and launch stressor on this step's core
+        cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
+        taskset -c "$cpu" \
+            ./stress-ng \
+            -c 1 -t "$(( (DVFS_NUM_STEPS - idx) * DVFS_STEP_DURATION + 10 ))s" \
+            --taskset "${cpu}" --cpu-method prime -q &
+        stress_pids+=("$!")
 
         local ts
         ts=$(date +%s)
         timestamps+=("$ts")
 
-        (( step < DVFS_STEPS )) && sleep "${DVFS_STEP_DURATION}"
+        sleep "${DVFS_STEP_DURATION}"
     done
 
-    # ── Stop stressor
-    echo "  [4] Stopping stressor..."
-    kill "$stress_pid" 2>/dev/null || true
-    wait "$stress_pid" 2>/dev/null || true
+    # ── Stop all stressors
+    echo "  [3] Stopping all stressors..."
+    kill "${stress_pids[@]}" 2>/dev/null || true
+    wait "${stress_pids[@]}" 2>/dev/null || true
     local TS_STOP
     TS_STOP=$(date +%s)
     timestamps+=("$TS_STOP")
 
     # ── Post-stress idle
-    echo "  [5] Post-stress idle (${DVFS_POST_STRESS}s)..."
+    echo "  [4] Post-stress idle (${DVFS_POST_STRESS}s)..."
     sleep "${DVFS_POST_STRESS}"
     local TS_END
     TS_END=$(date +%s)
     timestamps+=("$TS_END")
 
-    # ── Re-enable C-states on target core
-    cpupower -c "$TARGET_CPU" idle-set --enable-all 2>/dev/null || true
+    # ── Re-enable C-states on all used cores
+    for cpu in "${WI[@]}"; do
+        cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
+    done
 
     # ── Write timestamps CSV row
     local IFS=','
@@ -264,12 +264,11 @@ _curate_graphs() {
     for f in consumption_host.png consumption_socket.png consumption_consumer.png consumption_overhead.png consumption_core_domain.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
-    local idle_core="${IDLE_CPU_ARRAY[0]}"
     for metric in consumption; do
-        local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
-        [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
-        local idle_plot="$src/cores/${idle_core}/${metric}.png"
-        [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/${metric}_core_idle_${idle_core}.png"
+        for cpu in "${WI[@]}"; do
+            local plot="$src/cores/${cpu}/${metric}.png"
+            [[ -f "$plot" ]] && cp "$plot" "${dst}/${metric}_core_${cpu}.png"
+        done
     done
 }
 
@@ -316,8 +315,8 @@ ESTIMATED=$(_estimate_minutes "$N")
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  DVFS Evaluation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}  |  Target Core: ${TARGET_CPU}"
-echo "  Timings: PRE_STRESS=${DVFS_PRE_STRESS}s  SETTLE=${DVFS_STEP_DURATION}s  POST_STRESS=${DVFS_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s  STEPS=${DVFS_STEPS}"
+echo "  System: ${SYSTEM}  |  WI cores: ${WI[*]}  |  Steps: ${DVFS_NUM_STEPS}"
+echo "  Timings: PRE_STRESS=${DVFS_PRE_STRESS}s  STEP_DURATION=${DVFS_STEP_DURATION}s  POST_STRESS=${DVFS_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
@@ -330,9 +329,9 @@ _restore_bin() {
 }
 trap _restore_bin EXIT
 
-# Build timestamps header dynamically from DVFS_STEPS
-_ts_header="start,stressor"
-for (( s=1; s<=DVFS_STEPS; s++ )); do
+# Build timestamps header dynamically from DVFS_NUM_STEPS
+_ts_header="start"
+for (( s=1; s<=DVFS_NUM_STEPS; s++ )); do
     _ts_header+=",step_${s}"
 done
 _ts_header+=",stopped,end"
