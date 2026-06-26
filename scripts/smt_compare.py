@@ -23,6 +23,7 @@ def load_phase_core(data_dir: Path, core_id: int, exp_idx: int,
     """Load one core's JSON for experiment *by index*, filter [start, end), shift so start→0.
 
     exp_idx is the 0-based index into the sorted JSON files list (same as timestamps row).
+    Returns records with elapsed, consumption, timestamp (absolute), and coefficient.
     """
     core_dir = data_dir / "cores" / str(core_id)
     json_files = sorted(
@@ -45,7 +46,9 @@ def load_phase_core(data_dir: Path, core_id: int, exp_idx: int,
         if ts < phase_start or ts >= phase_end:
             continue
         rows.append({"elapsed": float(ts) - phase_start,
-                     "consumption": float(item.get("consumption", 0))})
+                     "consumption": float(item.get("consumption", 0)),
+                     "coefficient": item.get("coefficient"),
+                     "timestamp": float(ts)})
     rows.sort(key=lambda x: x["elapsed"])
     return rows
 
@@ -88,12 +91,13 @@ def extract_phases(data_dir: Path, start_values: list[int],
         if exp_range and exp_num not in exp_range:
             continue
 
-        s1 = float(start_values[idx])
-        s2 = s1 + float(timestamps.get("start_2", [0])[idx])
-        s3 = s1 + float(timestamps.get("start_3", [0])[idx])
-        e1 = s1 + float(timestamps.get("stop_1", [0])[idx])
-        e2 = s1 + float(timestamps.get("stop_2", [0])[idx])
-        e3 = s1 + float(timestamps.get("stop_3", [0])[idx])
+        base = float(start_values[idx])
+        s1 = base + float(timestamps.get("stressor_1", [0])[idx])
+        s2 = base + float(timestamps.get("start_2", [0])[idx])
+        s3 = base + float(timestamps.get("start_3", [0])[idx])
+        e1 = base + float(timestamps.get("stop_1", [0])[idx])
+        e2 = base + float(timestamps.get("stop_2", [0])[idx])
+        e3 = base + float(timestamps.get("stop_3", [0])[idx])
 
         solo = load_phase_core(data_dir, wl_core, idx, s1, e1)
         if solo:
@@ -183,6 +187,91 @@ def plot_no_aggregate(phases: dict[str, list[tuple[int, list[dict]]]],
     plt.close(fig)
 
 
+def save_experiment_results(data_dir: Path, start_values: list[int],
+                             timestamps: dict[str, list[int]],
+                             exp_range: set[int],
+                             wl_core: int, adj_core: int, tgt_core: int,
+                             output_dir: Path):
+    """Save per-experiment JSON with single, adjacent, separate, sums, coefficients.
+
+    Produces one JSON file per experiment in output_dir.
+    Each record is keyed by absolute timestamp with nulls for inactive fields.
+    """
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    num_exps = len(start_values)
+    for idx in range(num_exps):
+        exp_num = idx + 1
+        if exp_range and exp_num not in exp_range:
+            continue
+
+        s1 = float(start_values[idx]) + float(timestamps.get("stressor_1", [0])[idx])
+        s2 = float(start_values[idx]) + float(timestamps.get("start_2", [0])[idx])
+        s3 = float(start_values[idx]) + float(timestamps.get("start_3", [0])[idx])
+        e1 = float(start_values[idx]) + float(timestamps.get("stop_1", [0])[idx])
+        e2 = float(start_values[idx]) + float(timestamps.get("stop_2", [0])[idx])
+        e3 = float(start_values[idx]) + float(timestamps.get("stop_3", [0])[idx])
+
+        solo_rows = load_phase_core(data_dir, wl_core, idx, s1, e1)
+        adj_rows  = load_phase_core(data_dir, adj_core, idx, s2, e2)
+        sep_rows  = load_phase_core(data_dir, tgt_core, idx, s3, e3)
+
+        pair_sum = sum_phase_cores(data_dir, [wl_core, adj_core], idx, s2, e2)
+        sep_sum  = sum_phase_cores(data_dir, [wl_core, tgt_core], idx, s3, e3)
+
+        pair_sum_by_elapsed = {r["elapsed"]: r["consumption"] for r in pair_sum}
+        sep_sum_by_elapsed  = {r["elapsed"]: r["consumption"] for r in sep_sum}
+
+        records = []
+
+        for r in solo_rows:
+            records.append({
+                "timestamp": r["timestamp"],
+                "single": r["consumption"],
+                "coefficient_single": r["coefficient"],
+                "adjacent": None,
+                "coefficient_adjacent": None,
+                "sum_adjacent": None,
+                "separate": None,
+                "coefficient_separate": None,
+                "sum_separate": None,
+            })
+
+        for r in adj_rows:
+            records.append({
+                "timestamp": r["timestamp"],
+                "single": None,
+                "coefficient_single": None,
+                "adjacent": r["consumption"],
+                "coefficient_adjacent": r["coefficient"],
+                "sum_adjacent": pair_sum_by_elapsed.get(r["elapsed"]),
+                "separate": None,
+                "coefficient_separate": None,
+                "sum_separate": None,
+            })
+
+        for r in sep_rows:
+            records.append({
+                "timestamp": r["timestamp"],
+                "single": None,
+                "coefficient_single": None,
+                "adjacent": None,
+                "coefficient_adjacent": None,
+                "sum_adjacent": None,
+                "separate": r["consumption"],
+                "coefficient_separate": r["coefficient"],
+                "sum_separate": sep_sum_by_elapsed.get(r["elapsed"]),
+            })
+
+        records.sort(key=lambda x: x["timestamp"])
+
+        out_path = output_dir / f"expe_{exp_num}.json"
+        with open(out_path, "w") as f:
+            json.dump(records, f, indent=2)
+        print(f"  Saved experiment {exp_num} results → {out_path}")
+
+
 def main():
     p = argparse.ArgumentParser(description="SMT comparison overlay plot")
     p.add_argument("--data-dir", default="data")
@@ -195,6 +284,8 @@ def main():
     p.add_argument("--experiments", type=str)
     p.add_argument("--remove-outliers", action="store_true")
     p.add_argument("--agg", choices=["mean", "average", "median", "min", "max"], default="mean")
+    p.add_argument("--experiment-output-dir", type=str,
+                   help="Directory to save per-experiment JSON results")
     args = p.parse_args()
 
     data_dir = Path(args.data_dir)
@@ -216,6 +307,13 @@ def main():
     if args.remove_outliers:
         for phase in ("solo", "smt_pair", "separate"):
             phases[phase] = remove_outlier_experiments(phases[phase], "consumption")
+
+    if args.experiment_output_dir:
+        save_experiment_results(
+            data_dir, start_values, timestamps, exp_range,
+            args.workload_cpu, args.adjacent_cpu, args.target_cpu,
+            args.experiment_output_dir
+        )
 
     if args.no_aggregate:
         plot_no_aggregate(phases, Path(args.output), not args.no_legend)

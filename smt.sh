@@ -309,6 +309,7 @@ _run_tag_plots() {
         --adjacent-cpu "$ADJACENT_CPU" \
         --target-cpu "$TARGET_CPU" \
         --output "$data_dir/experiment_results.png" \
+        --experiment-output-dir "$data_dir/experiments" \
         "${extra_args[@]+"${extra_args[@]}"}"
 }
 
