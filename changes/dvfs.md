@@ -15,6 +15,14 @@ across steps, and any per-core power reduction visible in scaphandre's data
 can be attributed to the frequency change — validating that the tool correctly
 detects DVFS transitions.
 
+**Tighter frequency range:** Power scales super-linearly with frequency — a
+full-range sweep (max → hardware min) causes massive power drops at the high
+end that defeat the constant-power goal. To keep socket power stable, the
+frequency range is tightened to an adjustable percentage of max:
+`DVFS_MIN_PERCENT` (default 80%). The sweep goes from 100% down to this
+percentage, keeping the power variation small enough that per-core effects
+from frequency changes remain observable.
+
 ## Approach
 
 Separate script (`dvfs.sh`) that sources a shared `common.sh` for all reusable plumbing.
@@ -151,14 +159,18 @@ so it survives until the kill point.
 | `DVFS_POST_STRESS` | 30 | Idle after all stressors stopped |
 | `DVFS_STEP_DURATION` | 30 | Observation time per frequency/core configuration |
 | `DVFS_STEPS` | 4 | Maximum number of frequency steps (capped to `\|WI\|` automatically) |
+| `DVFS_MIN_PERCENT` | 80 | Minimum frequency as % of `cpuinfo_max_freq`. Sweep goes from 100% down to this. Tightens range to keep socket power stable. |
 | `WARMUP_DURATION` | 300 | Warm-up duration before experiments |
 
 ### Frequency calculation
 
-Read from `cpuinfo_min_freq` and `cpuinfo_max_freq` of `WORKLOAD_CPU`
-(all cores in the same package share the same limits):
+Read `cpuinfo_max_freq` from `WORKLOAD_CPU` (all cores in the same package
+share the same limit). The floor is computed from `DVFS_MIN_PERCENT`:
 
 ```
+max_freq = cpuinfo_max_freq  (from /sys/…/cpuinfo_max_freq)
+min_freq = max_freq × DVFS_MIN_PERCENT / 100
+
 step_khz = (max_freq − min_freq) / DVFS_NUM_STEPS
 
 Step i (0-indexed, i ∈ [0, N−1]):
@@ -169,3 +181,12 @@ Step i (0-indexed, i ∈ [0, N−1]):
 
 Package-wide setting (no `-c` flag) ensures all cores in the package
 operate at the same frequency.
+
+Example with `DVFS_STEPS=4` and `DVFS_MIN_PERCENT=80`:
+
+| Step | Frequency | % of max |
+|------|-----------|----------|
+| 1 | max_freq | 100% |
+| 2 | max_freq − 1×step | 93.3% |
+| 3 | max_freq − 2×step | 86.7% |
+| 4 | max_freq − 3×step | 80% |

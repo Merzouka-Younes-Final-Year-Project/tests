@@ -26,6 +26,8 @@
 #   WARMUP_DURATION     — warm-up before experiments (default: 300)
 #   DVFS_STEPS          — number of frequency steps (default: 4)
 #                         (capped to |WI| automatically)
+#   DVFS_MIN_PERCENT    — minimum frequency as % of max (default: 80)
+#                         sweep goes from 100% down to this %
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
@@ -35,6 +37,7 @@ DVFS_PRE_STRESS=30
 DVFS_POST_STRESS=${DVFS_PRE_STRESS}
 DVFS_STEP_DURATION=30
 DVFS_STEPS=4
+DVFS_MIN_PERCENT=80
 
 TAGS=(
     v_test
@@ -60,6 +63,10 @@ _load_env() {
     DVFS_NUM_STEPS=$DVFS_STEPS
     (( DVFS_NUM_STEPS > ${#WI[@]} )) && DVFS_NUM_STEPS=${#WI[@]}
     (( DVFS_NUM_STEPS > 0 )) || { echo "ERROR: No cores available for WI (DVFS_STEPS=0)"; exit 1; }
+
+    # Validate min percent range
+    DVFS_MIN_PERCENT=${DVFS_MIN_PERCENT:-80}
+    (( DVFS_MIN_PERCENT > 0 && DVFS_MIN_PERCENT <= 100 )) || { echo "ERROR: DVFS_MIN_PERCENT=$DVFS_MIN_PERCENT must be 1-100"; exit 1; }
 }
 
 _estimate_minutes() {
@@ -141,10 +148,10 @@ _run_experiment() {
     echo "  [1] Pre-stress idle (${DVFS_PRE_STRESS}s)..."
     sleep "${DVFS_PRE_STRESS}"
 
-    # ── Read hardware frequency bounds
-    local min_freq max_freq
-    min_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_min_freq")
+    # ── Read hardware max frequency, derive min from percentage
+    local max_freq min_freq
     max_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_max_freq")
+    min_freq=$(( max_freq * DVFS_MIN_PERCENT / 100 ))
 
     # ── Calculate step size (kHz)
     local step_khz=$(( (max_freq - min_freq) / DVFS_NUM_STEPS ))
@@ -316,7 +323,7 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  DVFS Evaluation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
 echo "  System: ${SYSTEM}  |  WI cores: ${WI[*]}  |  Steps: ${DVFS_NUM_STEPS}"
-echo "  Timings: PRE_STRESS=${DVFS_PRE_STRESS}s  STEP_DURATION=${DVFS_STEP_DURATION}s  POST_STRESS=${DVFS_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
+echo "  Timings: PRE_STRESS=${DVFS_PRE_STRESS}s  STEP_DURATION=${DVFS_STEP_DURATION}s  POST_STRESS=${DVFS_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s  MIN_FREQ=${DVFS_MIN_PERCENT}%"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
