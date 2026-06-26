@@ -1,62 +1,101 @@
-Ok, so the current setup for having workloads scale with frequency dips didn't quite work, even 
-when constraining the range of the frequency. This is because the hardware has a limited number of 
-steps to set anyways.
+# DVFS Multi-Run Experiment Design
 
-I want to change the experiment a bit.
-First I want to have a first part to show that a CPU energy consumption at a higher frequency for 
-shorter period is higher than energy consumption at a lower frequency for a longer duration.
+## Rationale
+Current DVFS scripts (`energy-diff` mode) compare two frequencies in isolation. We need a multi-run experiment that captures the cumulative effect of high-frequency and low-frequency stressors across multiple runs, with proper PID tracking to separate consumer energy data from raw `energy.json`.
 
-This is why I intend to have an experiment that runs the first version in the TAGS array and reports 
-power. This experiment would start (start) settle for a bit (PRE default 30s), (stressor_1) set the frequency of the system to a high frequency 
-for example frequency max & disable c-states and start the stressor. (stopped_1) Stop stressor Enable c-states & wait for a duration (SETTLE default 30s).
-(stressor_2) Set frequency to half of the previous frequency, for example max/2 run the disable c-states and 
-start the stressor for double the previous (SETTLE * 2). (stopped_2)Then enable c-states and settle (POST = PRE) (end).
+## Timeline
 
-I want to save the entire results of the experiment for debugging.
+```
+|← SETTLE×4 →|← run 1 →|← run 2 →| ... |← run N →|
+              ↑ high  idle  low    ↑
+         stressor_1        stressor_2
+         (max freq)        (50% freq)
+         SETTLE sec        SETTLE×2 sec
+```
 
-Along with the experiment results for the energy diff. I want to add another plot. The plot would 
-calculate the energy not the power. It would extract data for the core domain: in sockets/ for a 
-given experiment each record has a field "core_domain" which contains core domain consumption. It 
-should extract those records to a new folder core_domain. Now what the script does is it 
-calculates energy and sums up the entire energy for a given part (high frequency or lower frequency).
-How it calculate energy is by using the diff between two timestamps (t2 - t1) and multiplying it 
-by the second "consumption" value thus: (consumption 2) * (t2 - t1). After summing all the values 
-of the records for the specific part (for example for high frequency part >= start and  <stopped_1) 
-The output would be a single scalar. After getting two scalars for both parts they should be plotted 
-using a simple bar plot with clear labeling.
+Each run = 3 phases: high-freq stressor → idle → low-freq stressor.
 
-Prefix all env variables with DVFS or use existing env variables
+## Configuration (`.env`)
 
-It is either you have this experiment as a separate script named 'dvfs-energy-diff' or use the 
-same script with --energy-diff to run only this first experiment. Save its result in 
-dvfs/{data,results}/{$SYSTEM}/{$TAG}/energy-diff
+| Variable       | Default | Description                                             |
+|----------------|---------|---------------------------------------------------------|
+| `SETTLE`       | 30      | Base duration (seconds) for all phases                  |
+| `DVFS_RUNS`    | 2       | Number of high→idle→low runs per experiment             |
+| `TAGS`         | v_test  | Scaphandre binary tags to compile and test              |
 
-The version to use should be hardcoded and not determined by the order in the TAGS array since not 
-all versions have the needed fields (use v_test as default).
+Energy-diff variables (`DVFS_PRE_STRESS`, `DVFS_STEP_DURATION`, `DVFS_POST_STRESS`, `DVFS_ENERGY_DIFF_TAG`) are unchanged — the `--energy-diff` mode is preserved verbatim.
 
-Then would come the part that tests actual dvfs support (call it validation, so replace energy-diff 
-with validation in the path).
+## Experiment flow (per tag)
 
-The experiment would set the timing for measurement to a high value to show the error. This means 
-changing scaphandre's launch command to have -s option after json argument (./scaphandre json -s ...) 
-The time should be set to SETTLE * 4. The experiment aims to show the error in CPU time based 
-attribution. It would start will all c-states enabled. (start) It would wait for SETTLE * 4 just to get 
-a measurement (stressor_1). It would then disable c-states and set a high frequency and start the stresor on WORKLOAD_CPU 
-and settle for SETTLE period. It would then enable c-states and stop the stressor (stopped_1) and 
-would wait for SETTLE (stressor_2). It would then start stressor on a different core disable c-states 
-and set lower frequency (half of previous) and run the stressor for SETTLE * 2 (stopped_2) and then 
-settle for SETTLE duration (end).
+```
+for each tag:
+    > high_frequency_pids.txt         # cleared once per tag
+    > low_frequency_pids.txt
+    for N experiments:
+        TS_START = now
+        sleep SETTLE×4                # baseline idle
+        for DVFS_RUNS runs:
+            start stressor (max freq), c-states OFF
+            $PID >> high_frequency_pids.txt
+            record TS_STRESSOR_1
+            sleep SETTLE
+            kill stressor
+            record TS_STOPPED_1
+            sleep SETTLE              # inter-phase idle
 
-This should be repeated another time.
+            start stressor (50% freq), c-states OFF
+            $PID >> low_frequency_pids.txt
+            record TS_STRESSOR_2
+            sleep SETTLE×2
+            kill stressor
+            record TS_STOPPED_2
+            record TS_END_RUN
+        done
+        write timestamps row
+    done
+    kill scaphandre
+    ./extract.sh                      # standard extraction
+    extract_dvfs_consumers.py         # PID-matched consumer extraction
+    ... plotting ...
+```
 
-For the second experiment I care about the workload (consumer) data and not the core which is what 
-I want to change in the current script. The consumer files (*.json) should record both parts.
-Now what I want you is to split records of the two parts (>= stressor_1 <stopped_1) and (>=stressor_2 < stopped_2). 
-Have them time slid so that they are start at 0: meaning stressor_1 and stressor_2 should be both offset 
-0 and the rest of the times subtracted from them respectively depending on the part.
+## Timestamps CSV
 
-The I want you to plot the results for both on the same graph and have it named experiment_results. 
-I also want for I specify --no-aggregation if possible to have all the graphs for the experiments for a given 
-part be of the same color. is that possible?
+Dynamic header built from `DVFS_RUNS`:
 
-I forgot one important detail
+```
+start,stressor_1_run_1,stopped_1_run_1,stressor_2_run_1,stopped_2_run_1,end_run_1, ...,stressor_1_run_{N},...,end_run_{N}
+```
+
+One row per experiment.
+
+## PID files
+
+- `./data/high_frequency_pids.txt` — one PID per line, all high-freq stressors across all runs and experiments for the tag
+- `./data/low_frequency_pids.txt` — same for low-freq stressors
+
+Cleared at the start of each tag, appended within each run.
+
+## Consumer extraction (`scripts/extract_dvfs_consumers.py`)
+
+Uses the existing `consumer/{N}.json` files from `extract.sh` (which already contains ALL stress-ng consumer records — `extract.sh` line 45 selects all matches, not just the first). The script:
+
+1. Reads `high_frequency_pids.txt` and `low_frequency_pids.txt`
+2. For each `consumer/{N}.json` experiment file:
+   - Groups records by timestamp
+   - For each timestamp group: if a record's PID matches a high-freq PID → populates `high_frequency_consumption` and `high_core_times_proportions`; same for low-freq
+   - Emits `{"timestamp", "high_frequency_consumption", "low_frequency_consumption", "high_core_times_proportions", "low_core_times_proportions"}`
+   - Writes to `consumers/{N}.json`
+
+Output is a single record per unique timestamp with the two frequency classes side by side (fields are `null` when no matching PID was found at that timestamp).
+
+## Plotting
+
+- **Standard plots** (socket, host, consumer, overhead, cores) — generated as before from `extract.sh` data
+- **PID-matched consumer plot** — `plot.py` with `--metrics high_frequency_consumption,low_frequency_consumption` on the `consumers/` directory → `consumption_high_low.png`
+
+All plots curated to `dvfs/results/${SYSTEM}/${tag}/default/`.
+
+## `plot` subcommand
+
+`./dvfs.sh plot [args]` scans `dvfs/data/${SYSTEM}/${tag}/` for any existing mode subdirectories (`energy-diff/`, `default/`, etc.) and re-generates + curates plots for each. Missing directories are skipped gracefully.
