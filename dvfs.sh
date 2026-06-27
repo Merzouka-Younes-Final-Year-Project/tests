@@ -304,8 +304,24 @@ _run_experiment_validation() {
 
     local TS_START
     TS_START=$(date +%s)
-    echo "  [0] Baseline idle (SETTLE×4 = $(( SETTLE * 4 ))s)..."
-    sleep "$(( SETTLE * 4 ))"
+    echo "  [0] Baseline idle ($(( SETTLE * 4 - 2 * PID_RETRIEVAL ))s)..."
+    sleep "$(( SETTLE * 4 - 2 * PID_RETRIEVAL ))"
+
+    # ── Start high stressor (long-lived), capture PID, SIGSTOP ──
+    echo "  [0] Starting high stressor on CPU ${WORKLOAD_CPU}..."
+    taskset -c "${WORKLOAD_CPU}" \
+        ./stress-ng -c 1 -t 3600 --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "high_frequency_pids" "$WORKLOAD_CPU"
+    high_pid=$(tail -1 ./data/high_frequency_pids.txt)
+    kill -STOP "$high_pid"
+
+    # ── Start low stressor (long-lived), capture PID, SIGSTOP ──
+    echo "  [0] Starting low stressor on CPU ${DVFS_LOW_CPU}..."
+    taskset -c "${DVFS_LOW_CPU}" \
+        ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"
+    low_pid=$(tail -1 ./data/low_frequency_pids.txt)
+    kill -STOP "$low_pid"
 
     local row=""
     local run_i
@@ -317,14 +333,11 @@ _run_experiment_validation() {
         echo "  [${run_i}.1] High freq ${max_freq_mhz} MHz, CPU ${WORKLOAD_CPU} (${SETTLE}s)"
         cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
         cpupower frequency-set -g userspace -u "${max_freq_mhz}MHz" -d "${max_freq_mhz}MHz" >/dev/null
-        taskset -c "${WORKLOAD_CPU}" \
-            ./stress-ng \
-            -c 1 -t "$(( SETTLE + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
         local TS_STRESSOR_1
         TS_STRESSOR_1=$(date +%s)
-        _record_stressor_pid "high_frequency_pids"
-        sleep "$(( SETTLE - 3 ))"
-        pkill -f "stress-ng.*--taskset ${WORKLOAD_CPU}" 2>/dev/null || true
+        kill -CONT "$high_pid"
+        sleep "$SETTLE"
+        kill -STOP "$high_pid"
         cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_1
         TS_STOPPED_1=$(date +%s)
@@ -339,14 +352,11 @@ _run_experiment_validation() {
         echo "  [${run_i}.3] Low freq ${half_freq_mhz} MHz, CPU ${DVFS_LOW_CPU} ($(( SETTLE * 2 ))s)"
         cpupower -c "$DVFS_LOW_CPU" idle-set -D 0 2>/dev/null || true
         cpupower frequency-set -g userspace -u "${half_freq_mhz}MHz" -d "${half_freq_mhz}MHz" >/dev/null
-        taskset -c "${DVFS_LOW_CPU}" \
-            ./stress-ng \
-            -c 1 -t "$(( SETTLE * 2 + 5 ))s" --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
         local TS_STRESSOR_2
         TS_STRESSOR_2=$(date +%s)
-        _record_stressor_pid "low_frequency_pids"
-        sleep "$(( SETTLE * 2 - 3 ))"
-        pkill -f "stress-ng.*--taskset ${DVFS_LOW_CPU}" 2>/dev/null || true
+        kill -CONT "$low_pid"
+        sleep "$(( SETTLE * 2 ))"
+        kill -STOP "$low_pid"
         cpupower -c "$DVFS_LOW_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_2
         TS_STOPPED_2=$(date +%s)
@@ -361,6 +371,10 @@ _run_experiment_validation() {
     row="${row%,}"
 
     echo "${TS_START},${row}" >> ./data/timestamps.csv
+
+    # Cleanup long-lived stressors
+    kill "$high_pid" "$low_pid" 2>/dev/null || true
+    wait "$high_pid" "$low_pid" 2>/dev/null || true
 
     echo "  DVFS Multi-Run Experiment ${experiment_index} done."
 }
