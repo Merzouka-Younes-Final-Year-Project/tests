@@ -37,7 +37,7 @@ source "$(dirname "$0")/common.sh"
 
 # ── DVFS-specific defaults (override common.sh) ──────────────────────────────
 SETTLE=15
-DVFS_RUNS=2
+DVFS_RUNS=10
 DVFS_PRE_STRESS=30
 DVFS_POST_STRESS=${DVFS_PRE_STRESS}
 DVFS_STEP_DURATION=30
@@ -245,9 +245,6 @@ _run_experiment_energy_diff() {
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( DVFS_STEP_DURATION + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    taskset -c "3" \
-        ./stress-ng \
-        -c 1 -t "30s" --taskset "3" --cpu-method prime -q &
     local stress_pid=$!
     local TS_STRESSOR_1
     TS_STRESSOR_1=$(date +%s)
@@ -309,19 +306,27 @@ _run_experiment_validation() {
     local half_freq_mhz=$(( max_freq_mhz / 2 ))
 
     echo "Starting long-lived stressors..."
-    taskset -c "${DVFS_HIGH_CPU}" \
-    ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
-    taskset -c "${DVFS_LOW_CPU}" \
-    ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"
-    sleep "$(( DVFS_PRE_SCAPHANDRE - 2 * PID_RETRIEVAL ))"
-
     local high_pid
     local low_pid
 
+    taskset -c "${DVFS_HIGH_CPU}" \
+    ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
+    local high_parent_pid=$!
+    _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
     high_pid=$(tail -1 ./data/high_frequency_pids.txt)
+    echo "Process with high frequency saved: pid=$high_pid, parent=$high_parent_pid"
+
+    taskset -c "${DVFS_LOW_CPU}" \
+    ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
+    local low_parent_pid=$!
+    _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"
     low_pid=$(tail -1 ./data/low_frequency_pids.txt)
+    echo "Process with low frequency saved: pid=$low_pid, parent=$low_parent_pid"
+
+    sleep "$(( DVFS_PRE_SCAPHANDRE - 2 * PID_RETRIEVAL ))"
+
+
+    pgrep -a stress-ng
 
     # Ensure both stressors are running (first experiment: already running;
     # subsequent: reanimate from prior experiment's SIGSTOP)
@@ -384,8 +389,10 @@ _run_experiment_validation() {
     echo "${TS_START},${row}" >> ./data/timestamps.csv
 
     # Cleanup long-lived stressors after all experiments
-    kill "$high_pid" "$low_pid" 2>/dev/null || true
-    wait "$high_pid" "$low_pid" 2>/dev/null || true
+    echo "Killing parent_high=$high_parent_pid high=$high_pid parent_low=$low_parent_pid low=$low_pid"
+    kill -CONT "$high_pid" "$low_pid"
+    kill "$high_pid" "$low_pid" "$high_parent_pid" "$low_parent_pid" 2>/dev/null || true
+    wait "$high_parent_pid" "$low_parent_pid" 2>/dev/null  || true
 
     echo "  DVFS Multi-Run Experiment ${experiment_index} done."
 }
