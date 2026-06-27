@@ -245,6 +245,9 @@ _run_experiment_energy_diff() {
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( DVFS_STEP_DURATION + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+    taskset -c "3" \
+        ./stress-ng \
+        -c 1 -t "30s" --taskset "3" --cpu-method prime -q &
     local stress_pid=$!
     local TS_STRESSOR_1
     TS_STRESSOR_1=$(date +%s)
