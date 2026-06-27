@@ -34,7 +34,7 @@ SETTLE=60
 
 TAGS=(
     v_test
-    # v1
+    v1
 )
 
 RESERVED_BIN_NAMES=(scaphandre v2)
@@ -217,8 +217,8 @@ _extract_smt_consumers() {
                 workload_core_times_proportions: .wt,
                 adjacent_core_times_proportions: .at,
                 separate_core_times_proportions: .st,
-                swa: (if .w != null and .a != null then .w + .a else null end),
-                sws: (if .w != null and .s != null then .w + .s else null end)
+                sum_workload_adjacent: (if .w != null and .a != null then .w + .a else null end),
+                sum_workload_separate: (if .w != null and .s != null then .w + .s else null end)
               }
             ' "$data_dir/energy.json" 2>/dev/null | sed '$!s/}$/},/g')]" > "$data_dir/consumers/${exp_num}.json"
 
@@ -347,7 +347,7 @@ _run_tag_plots() {
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$consumers_dir" \
-            --metrics swa,sws \
+            --metrics sum_workload_adjacent,sum_workload_separate,workload_consumption,adjacent_consumption,separate_consumption \
             --output "$data_dir/experiment_results.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     fi
