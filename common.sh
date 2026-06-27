@@ -196,18 +196,3 @@ _archive_all_existing() {
         echo "  Archived all results → ${archive_base}/results/"
     fi
 }
-
-_record_stressor_pid() {
-    local parent_pid=$1 tag=$2
-    local worker_pid=""
-    for _ in $(seq 1 5); do
-        worker_pid=$(pgrep -P "$parent_pid" 2>/dev/null || true)
-        [[ -n "$worker_pid" ]] && break
-        sleep 0.1
-    done
-    if [[ -n "$worker_pid" ]]; then
-        echo "$worker_pid" >> "./data/${tag}.txt"
-    else
-        echo "$parent_pid" >> "./data/${tag}.txt"
-    fi
-}

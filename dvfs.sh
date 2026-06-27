@@ -61,6 +61,7 @@ _load_env() {
     _compute_masks
     _read_hw_freq "$WORKLOAD_CPU"
 
+    DVFS_LOW_CPU="${DVFS_LOW_CPU:-${IDLE_CPU_ARRAY[0]}}"
     DVFS_ENERGY_DIFF_TAG="${DVFS_ENERGY_DIFF_TAG:-v_test}"
 }
 
@@ -114,11 +115,6 @@ _extract_dvfs_consumers() {
     unset IFS
     [[ ${#sorted_exps[@]} -eq 0 ]] && sorted_exps=($(seq 1 "$n"))
 
-    # Load PID arrays
-    local high_pids low_pids
-    high_pids=$(paste -sd, "$data_dir/high_frequency_pids.txt" 2>/dev/null) || true
-    low_pids=$(paste -sd, "$data_dir/low_frequency_pids.txt" 2>/dev/null) || true
-
     for i in $(seq 0 $((n - 1))); do
         local exp_num="${sorted_exps[$i]}"
         local start="${start_ts[$i]}"
@@ -134,16 +130,22 @@ _extract_dvfs_consumers() {
         jq --slurp \
             --argjson s "$start" \
             --argjson e "$end" \
-            --argjson high "[$high_pids]" \
-            --argjson low "[$low_pids]" \
+            --argjson workload_cpu "$WORKLOAD_CPU" \
+            --argjson low_cpu "$DVFS_LOW_CPU" \
             '
+            def core_cpu:
+              ((.core_times.proportion // []) | to_entries | max_by(.value) | select(.value > 0) | .key) // -1;
             map(select(.host.timestamp >= $s and .host.timestamp < $e)
             | {
                 timestamp: .host.timestamp,
-                high_frequency_consumption: ([.consumers[] | select(.pid as $p | $high | index($p)) | .consumption] | .[0] // null),
-                low_frequency_consumption:  ([.consumers[] | select(.pid as $p | $low  | index($p)) | .consumption] | .[0] // null),
-                high_core_times_proportions: ([.consumers[] | select(.pid as $p | $high | index($p)) | .core_times.proportion] | .[0] // null),
-                low_core_times_proportions:  ([.consumers[] | select(.pid as $p | $low  | index($p)) | .core_times.proportion] | .[0] // null)
+                high_frequency_consumption: ([.consumers[] |
+                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .consumption] | .[0] // null),
+                low_frequency_consumption:  ([.consumers[] |
+                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .consumption] | .[0] // null),
+                high_core_times_proportions: ([.consumers[] |
+                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .core_times.proportion] | .[0] // null),
+                low_core_times_proportions:  ([.consumers[] |
+                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .core_times.proportion] | .[0] // null)
             })
             ' "$data_dir/energy.json" > "$data_dir/consumers/${exp_num}.json"
 
@@ -204,8 +206,6 @@ _ensure_binaries() {
 _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
     > ./data/energy.json
-    > ./data/high_frequency_pids.txt
-    > ./data/low_frequency_pids.txt
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
@@ -316,7 +316,6 @@ _run_experiment_validation() {
             ./stress-ng \
             -c 1 -t "$(( SETTLE + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
         local stress_pid_high=$!
-        _record_stressor_pid "$stress_pid_high" "high_frequency_pids"
         local TS_STRESSOR_1
         TS_STRESSOR_1=$(date +%s)
         sleep "${SETTLE}"
@@ -333,22 +332,21 @@ _run_experiment_validation() {
         echo "  [${run_i}.2] Idle (${SETTLE}s)..."
         sleep "${SETTLE}"
 
-        # ── Phase 2: half frequency stressor on WORKLOAD_CPU
-        echo "  [${run_i}.3] Low freq ${half_freq_mhz} MHz, CPU ${WORKLOAD_CPU} ($(( SETTLE * 2 ))s)"
-        cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
+        # ── Phase 2: half frequency stressor on DVFS_LOW_CPU
+        echo "  [${run_i}.3] Low freq ${half_freq_mhz} MHz, CPU ${DVFS_LOW_CPU} ($(( SETTLE * 2 ))s)"
+        cpupower -c "$DVFS_LOW_CPU" idle-set -D 0 2>/dev/null || true
         cpupower frequency-set -g userspace -u "${half_freq_mhz}MHz" -d "${half_freq_mhz}MHz" >/dev/null
-        taskset -c "${WORKLOAD_CPU}" \
+        taskset -c "${DVFS_LOW_CPU}" \
             ./stress-ng \
-            -c 1 -t "$(( SETTLE * 2 + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+            -c 1 -t "$(( SETTLE * 2 + 5 ))s" --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
         local stress_pid_low=$!
-        _record_stressor_pid "$stress_pid_low" "low_frequency_pids"
         local TS_STRESSOR_2
         TS_STRESSOR_2=$(date +%s)
         sleep "$(( SETTLE * 2 ))"
 
         kill "$stress_pid_low" 2>/dev/null || true
         wait "$stress_pid_low" 2>/dev/null || true
-        cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
+        cpupower -c "$DVFS_LOW_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_2
         TS_STOPPED_2=$(date +%s)
 
@@ -603,7 +601,7 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     echo "Extracting..."
     ./extract.sh
 
-    _extract_dvfs_consumers
+    [[ "$_mode" != "energy-diff" ]] && _extract_dvfs_consumers
 
     local_data="dvfs/data/${SYSTEM}/${tag}/${_mode}"
     mkdir -p "$local_data"
