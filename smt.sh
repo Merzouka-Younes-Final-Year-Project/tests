@@ -189,7 +189,7 @@ _extract_smt_consumers() {
             end=9999999999
         fi
 
-        jq --slurp \
+        echo "[$(jq \
             --argjson s "$start" \
             --argjson e "$end" \
             --argjson wl_cpu "$WORKLOAD_CPU" \
@@ -198,16 +198,16 @@ _extract_smt_consumers() {
             '
             def core_cpu:
               ((.core_times.proportion // []) | to_entries | max_by(.value) | select(.value > 0) | .key) // -1;
-            map(select(.host.timestamp >= $s and .host.timestamp < $e)
+            select(.host.timestamp >= $s and .host.timestamp < $e)
             | .consumers as $all
             | {
                 ts: .host.timestamp,
-                w:  ([$all[] | select(core_cpu == $wl_cpu) | .consumption] | .[0]),
-                a:  ([$all[] | select(core_cpu == $adj_cpu) | .consumption] | .[0]),
-                s:  ([$all[] | select(core_cpu == $sep_cpu) | .consumption] | .[0]),
-                wt: ([$all[] | select(core_cpu == $wl_cpu) | .core_times.proportion] | .[0]),
-                at: ([$all[] | select(core_cpu == $adj_cpu) | .core_times.proportion] | .[0]),
-                st: ([$all[] | select(core_cpu == $sep_cpu) | .core_times.proportion] | .[0])
+                w:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $wl_cpu) | .consumption] | .[0]),
+                a:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $adj_cpu) | .consumption] | .[0]),
+                s:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $sep_cpu) | .consumption] | .[0]),
+                wt: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $wl_cpu) | .core_times.proportion] | .[0]),
+                at: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $adj_cpu) | .core_times.proportion] | .[0]),
+                st: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $sep_cpu) | .core_times.proportion] | .[0])
               }
             | {
                 timestamp: .ts,
@@ -220,8 +220,7 @@ _extract_smt_consumers() {
                 swa: (if .w != null and .a != null then .w + .a else null end),
                 sws: (if .w != null and .s != null then .w + .s else null end)
               }
-            )
-            ' "$data_dir/energy.json" > "$data_dir/consumers/${exp_num}.json"
+            ' "$data_dir/energy.json" 2>/dev/null | sed '$!s/}$/},/g')]" > "$data_dir/consumers/${exp_num}.json"
 
         echo "  → consumers/${exp_num}.json ($(jq length "$data_dir/consumers/${exp_num}.json" 2>/dev/null || echo "0") records)"
     done

@@ -127,7 +127,7 @@ _extract_dvfs_consumers() {
             end=9999999999
         fi
 
-        jq --slurp \
+        echo "[$(jq \
             --argjson s "$start" \
             --argjson e "$end" \
             --argjson workload_cpu "$WORKLOAD_CPU" \
@@ -135,19 +135,19 @@ _extract_dvfs_consumers() {
             '
             def core_cpu:
               ((.core_times.proportion // []) | to_entries | max_by(.value) | select(.value > 0) | .key) // -1;
-            map(select(.host.timestamp >= $s and .host.timestamp < $e)
+            select(.host.timestamp >= $s and .host.timestamp < $e)
             | {
                 timestamp: .host.timestamp,
                 high_frequency_consumption: ([.consumers[] |
-                  select(core_cpu == $workload_cpu) | .consumption] | .[0] // null),
+                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .consumption] | .[0] // null),
                 low_frequency_consumption:  ([.consumers[] |
-                  select(core_cpu == $low_cpu) | .consumption] | .[0] // null),
+                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .consumption] | .[0] // null),
                 high_core_times_proportions: ([.consumers[] |
-                  select(core_cpu == $workload_cpu) | .core_times.proportion] | .[0] // null),
+                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .core_times.proportion] | .[0] // null),
                 low_core_times_proportions:  ([.consumers[] |
-                  select(core_cpu == $low_cpu) | .core_times.proportion] | .[0] // null)
-            })
-            ' "$data_dir/energy.json" > "$data_dir/consumers/${exp_num}.json"
+                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .core_times.proportion] | .[0] // null)
+            }
+            ' "$data_dir/energy.json" 2>/dev/null | sed '$!s/}$/},/g')]" > "$data_dir/consumers/${exp_num}.json"
 
         echo "  → consumers/${exp_num}.json ($(jq length "$data_dir/consumers/${exp_num}.json" 2>/dev/null || echo "0") records)"
     done
