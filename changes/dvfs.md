@@ -108,32 +108,36 @@ Plot: `scripts/dvfs_plot.py energy-diff` → `experiment_results.png`
 
 ### Validation mode (default)
 
-Uses **two long-lived stress-ng processes** (one per core) controlled via `SIGSTOP`/`SIGCONT` instead of killing/restarting per run. This avoids process-spawn overhead in scaphandre's measurement window.
+Uses **two long-lived stress-ng processes** (one per core) controlled via `SIGSTOP`/`SIGCONT` instead of killing/restarting per run. Both stressors start **before scaphandre** so the tool registers them from its very first sample.
 
 ```
-  start ──── baseline idle ──── ‡high ── ‡low ── run1 high ── idle ── run1 low ── run2 ...
-              SETTLE×4−6s        PID     PID    CONT S          STOP   CONT 2S
-                                 STOP    STOP   └─ SETTLE ──┘          └─ 2×SETTLE ──┘
+   [stressors start] ── PID cap. ── ── settle ── [scaph. starts] ── 2s ── [TS_START]
+       t=0: high + low        2×PID_RETRIEVAL     DVFS_PRE_SCAPHANDRE - 2×PID_RETRIEVAL
+
+   ─────── baseline (SETTLE×8, both running) ────── [SIGSTOP both] ─── DVFS_RUNS loop ──→
 ```
 
-**Baseline setup:**
-1. Idle for `SETTLE × 4 − 2 × PID_RETRIEVAL` seconds (same total as old kill/restart approach)
-2. Start high-freq stressor on `DVFS_HIGH_CPU` (max freq) → capture PID via `_record_stressor_pid` → `SIGSTOP`
-3. Start low-freq stressor on `DVFS_LOW_CPU` (half freq) → capture PID → `SIGSTOP`
+**Pre-scaphandre setup:**
+1. Start high-freq stressor on `DVFS_HIGH_CPU` → `_record_stressor_pid` (sleeps `PID_RETRIEVAL`, writes PID)
+2. Start low-freq stressor on `DVFS_LOW_CPU` → `_record_stressor_pid` (sleeps `PID_RETRIEVAL`, writes PID)
+3. Settle for `DVFS_PRE_SCAPHANDRE − 2 × PID_RETRIEVAL` seconds (both stressors running)
+4. Start scaphandre → 2s init → read both PIDs from files
 
-**Per run** (repeated `DVFS_RUNS` times):
-1. High phase: set freq to max, `SIGCONT` high stressor → sleep `SETTLE` → `SIGSTOP` → enable C-states
-2. Inter-phase idle: sleep `SETTLE`
-3. Low phase: set freq to half, `SIGCONT` low stressor → sleep `SETTLE × 2` → `SIGSTOP` → enable C-states
+**Per experiment** (`_run_experiment_validation`, receives PIDs as args):
+1. `SIGCONT` both (first experiment: already running; subsequent: reanimate from prior STOP)
+2. Record `TS_START`
+3. Baseline: both stressors run for `SETTLE × 8` seconds (2 scaphandre samples at `samp_interval = SETTLE × 4`)
+4. `SIGSTOP` both — end of registration
+5. DVFS_RUNS loop: same `SIGCONT`/`SIGSTOP` pattern per phase as before
 
-**Cleanup**: kill both long-lived stressors after all runs.
+**Cleanup**: kill both long-lived stressors after all experiments complete (in entry point).
 
 Timestamps CSV header (dynamic per `DVFS_RUNS`):
 ```
 start,stressor_1_run_1,stopped_1_run_1,stressor_2_run_1,stopped_2_run_1,end_run_1,...
 ```
 
-**PID capture**: `_record_stressor_pid tag cpu` — finds the `/usr/bin/stress-ng` parent by `--taskset $cpu` in cmdline, then its `stress-ng-cpu` child via `pgrep -P`. One `sleep $PID_RETRIEVAL` per capture (3s, counted in PID file `_record_stressor_pid`).
+**PID capture**: `_record_stressor_pid tag cpu` — called in the entry point before scaphandre starts. Finds the `/usr/bin/stress-ng` parent by `--taskset $cpu` in cmdline, then its `stress-ng-cpu` child via `pgrep -P`. Two sequential calls (one per stressor), each with `sleep $PID_RETRIEVAL`.
 
 ### Consumer extraction (`_extract_dvfs_consumers`)
 
@@ -151,6 +155,7 @@ Plot: `scripts/plot.py --metrics high_frequency_consumption,low_frequency_consum
 |---|---|---|
 | `DVFS_HIGH_CPU` | `$WORKLOAD_CPU` | CPU for the high-frequency stressor (validation mode) |
 | `DVFS_LOW_CPU` | first `$IDLE_CPUS` | CPU for the low-frequency stressor (validation mode) |
+| `DVFS_PRE_SCAPHANDRE` | 30 | Settle time before scaphandre starts (stressors running, validation mode) |
 | `SETTLE` | 30 | Base phase duration (seconds) |
 | `DVFS_RUNS` | 2 | Number of high→idle→low runs per experiment |
 | `DVFS_PRE_STRESS` | 30 | Idle before first stressor (energy-diff mode) |

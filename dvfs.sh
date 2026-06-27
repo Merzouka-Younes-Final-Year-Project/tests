@@ -6,7 +6,8 @@
 #
 # Modes:
 #   energy-diff  — bar chart proving high freq×short duration uses more energy
-#   <N> (default) — multi-run experiment: SETTLE×4 baseline → DVFS_RUNS runs
+#   <N> (default) — multi-run experiment: stressors start before scaphandre,
+#                   SETTLE×8 registration baseline → DVFS_RUNS runs
 #                   each run: high-freq stressor SETTLEs → idle SETTLEs →
 #                   low-freq (50%) stressor SETTLE×2s, with PID-tracked
 #                   consumer extraction and standard plot.py overlay
@@ -63,6 +64,7 @@ _load_env() {
 
     DVFS_LOW_CPU="${DVFS_LOW_CPU:-${IDLE_CPU_ARRAY[0]}}"
     DVFS_HIGH_CPU="${DVFS_HIGH_CPU:-$WORKLOAD_CPU}"
+    DVFS_PRE_SCAPHANDRE="${DVFS_PRE_SCAPHANDRE:-30}"
     DVFS_ENERGY_DIFF_TAG="${DVFS_ENERGY_DIFF_TAG:-v_test}"
 }
 
@@ -74,9 +76,9 @@ _estimate_minutes_energy_diff() {
 
 _estimate_minutes_validation() {
     local n=$1 num_tags=${#TAGS[@]}
-    # SETTLE×4 baseline + DVFS_RUNS × (SETTLE high + SETTLE idle + SETTLE×2 low)
-    local per_experiment=$(( SETTLE * 4 + DVFS_RUNS * (SETTLE + SETTLE + SETTLE * 2) ))
-    local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
+    # SETTLE×8 baseline + DVFS_RUNS × (SETTLE high + SETTLE idle + SETTLE×2 low)
+    local per_experiment=$(( SETTLE * 8 + DVFS_RUNS * (SETTLE + SETTLE + SETTLE * 2) ))
+    local per_tag=$(( WARMUP_DURATION + DVFS_PRE_SCAPHANDRE + 2 + n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
 
@@ -84,7 +86,7 @@ _compute_timeout() {
     if [[ "$_mode" == "energy-diff" ]]; then
         echo $(( 2 + N * ( DVFS_PRE_STRESS + DVFS_STEP_DURATION * 4 + DVFS_POST_STRESS ) + 30 ))
     else
-        echo $(( 2 + N * SETTLE * 4 * ( 1 + DVFS_RUNS ) + 30 ))
+        echo $(( 2 + N * ( SETTLE * 8 + DVFS_RUNS * (SETTLE + SETTLE + SETTLE * 2) ) + 30 ))
     fi
 }
 
@@ -291,6 +293,8 @@ _run_experiment_energy_diff() {
 
 _run_experiment_validation() {
     local experiment_index=$1
+    local high_pid=$2
+    local low_pid=$3
 
     echo "=== DVFS Multi-Run Experiment ${experiment_index} ==="
 
@@ -303,26 +307,17 @@ _run_experiment_validation() {
     max_freq_mhz=$(( max_freq / 1000 ))
     local half_freq_mhz=$(( max_freq_mhz / 2 ))
 
+    # Ensure both stressors are running (first experiment: already running;
+    # subsequent: reanimate from prior experiment's SIGSTOP)
+    kill -CONT "$high_pid" "$low_pid" 2>/dev/null || true
+
     local TS_START
     TS_START=$(date +%s)
-    echo "  [0] Baseline idle ($(( SETTLE * 4 - 2 * PID_RETRIEVAL ))s)..."
-    sleep "$(( SETTLE * 4 - 2 * PID_RETRIEVAL ))"
+    echo "  [0] Registration baseline (${SETTLE}×8 = $(( SETTLE * 8 ))s)..."
+    sleep "$(( SETTLE * 8 ))"
 
-    # ── Start high stressor (long-lived), capture PID, SIGSTOP ──
-    echo "  [0] Starting high stressor on CPU ${DVFS_HIGH_CPU}..."
-    taskset -c "${DVFS_HIGH_CPU}" \
-        ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
-    high_pid=$(tail -1 ./data/high_frequency_pids.txt)
-    kill -STOP "$high_pid"
-
-    # ── Start low stressor (long-lived), capture PID, SIGSTOP ──
-    echo "  [0] Starting low stressor on CPU ${DVFS_LOW_CPU}..."
-    taskset -c "${DVFS_LOW_CPU}" \
-        ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"
-    low_pid=$(tail -1 ./data/low_frequency_pids.txt)
-    kill -STOP "$low_pid"
+    # End of registration: stop both stressors
+    kill -STOP "$high_pid" "$low_pid"
 
     local row=""
     local run_i
@@ -368,14 +363,9 @@ _run_experiment_validation() {
         row="${row}${TS_STRESSOR_2},${TS_STOPPED_2},${TS_END_RUN},"
     done
 
-    # Remove trailing comma
     row="${row%,}"
 
     echo "${TS_START},${row}" >> ./data/timestamps.csv
-
-    # Cleanup long-lived stressors
-    kill "$high_pid" "$low_pid" 2>/dev/null || true
-    wait "$high_pid" "$low_pid" 2>/dev/null || true
 
     echo "  DVFS Multi-Run Experiment ${experiment_index} done."
 }
@@ -574,6 +564,18 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     _init_dirs
     # _warmup
 
+    # ── Validation mode: start both stressors before scaphandre ──
+    if [[ "$_mode" == "validation" ]]; then
+        echo "Starting long-lived stressors ${DVFS_PRE_SCAPHANDRE}s before scaphandre..."
+        taskset -c "${DVFS_HIGH_CPU}" \
+            ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
+        _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
+        taskset -c "${DVFS_LOW_CPU}" \
+            ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
+        _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"
+        sleep "$(( DVFS_PRE_SCAPHANDRE - 2 * PID_RETRIEVAL ))"
+    fi
+
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
     if [[ "$_mode" == "validation" ]]; then
@@ -587,6 +589,12 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     scaphandre_pid=$!
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
     sleep 2
+
+    # Read PIDs for validation mode
+    if [[ "$_mode" == "validation" ]]; then
+        high_pid=$(tail -1 ./data/high_frequency_pids.txt)
+        low_pid=$(tail -1 ./data/low_frequency_pids.txt)
+    fi
 
     # CSV header (dynamic for multi-run, fixed for energy-diff)
     if [[ "$_mode" == "energy-diff" ]]; then
@@ -605,8 +613,11 @@ for tag in "${TAGS_TO_RUN[@]}"; do
         done
     else
         for i in $(seq 1 "$N"); do
-            _run_experiment_validation "$i"
+            _run_experiment_validation "$i" "$high_pid" "$low_pid"
         done
+        # Cleanup long-lived stressors after all experiments
+        kill "$high_pid" "$low_pid" 2>/dev/null || true
+        wait "$high_pid" "$low_pid" 2>/dev/null || true
     fi
 
     echo "Waiting for scaphandre to finish..."
