@@ -45,6 +45,7 @@ DVFS_ENERGY_DIFF_TAG=v_test
 
 TAGS=(
     v_test
+    v1
 )
 
 RESERVED_BIN_NAMES=(scaphandre v2)
