@@ -196,3 +196,12 @@ _archive_all_existing() {
         echo "  Archived all results → ${archive_base}/results/"
     fi
 }
+
+PID_RETRIEVAL=3
+_record_stressor_pid() {
+    local tag=$1
+    sleep $PID_RETRIEVAL
+    local pid
+    pid=$(pgrep -a stress-ng | grep stress-ng-cpu | awk '{print $1}' | head -1)
+    [[ -n "$pid" ]] && echo "$pid" >> "./data/${tag}.txt" || echo "WARNING: no stress-ng-cpu PID found" >&2
+}

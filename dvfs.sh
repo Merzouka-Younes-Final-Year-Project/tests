@@ -115,6 +115,11 @@ _extract_dvfs_consumers() {
     unset IFS
     [[ ${#sorted_exps[@]} -eq 0 ]] && sorted_exps=($(seq 1 "$n"))
 
+    # Load PID arrays
+    local high_pids low_pids
+    high_pids=$(paste -sd, "$data_dir/high_frequency_pids.txt" 2>/dev/null) || true
+    low_pids=$(paste -sd, "$data_dir/low_frequency_pids.txt" 2>/dev/null) || true
+
     for i in $(seq 0 $((n - 1))); do
         local exp_num="${sorted_exps[$i]}"
         local start="${start_ts[$i]}"
@@ -130,22 +135,20 @@ _extract_dvfs_consumers() {
         echo "[$(jq \
             --argjson s "$start" \
             --argjson e "$end" \
-            --argjson workload_cpu "$WORKLOAD_CPU" \
-            --argjson low_cpu "$DVFS_LOW_CPU" \
+            --argjson high "[$high_pids]" \
+            --argjson low "[$low_pids]" \
             '
-            def core_cpu:
-              ((.core_times.proportion // []) | to_entries | max_by(.value) | select(.value > 0) | .key) // -1;
             select(.host.timestamp >= $s and .host.timestamp < $e)
             | {
                 timestamp: .host.timestamp,
                 high_frequency_consumption: ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .consumption] | .[0] // null),
+                  select(.pid as $p | $high | index($p)) | .consumption] | .[0] // null),
                 low_frequency_consumption:  ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .consumption] | .[0] // null),
+                  select(.pid as $p | $low  | index($p)) | .consumption] | .[0] // null),
                 high_core_times_proportions: ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .core_times.proportion] | .[0] // null),
+                  select(.pid as $p | $high | index($p)) | .core_times.proportion] | .[0] // null),
                 low_core_times_proportions:  ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .core_times.proportion] | .[0] // null)
+                  select(.pid as $p | $low  | index($p)) | .core_times.proportion] | .[0] // null)
             }
             ' "$data_dir/energy.json" 2>/dev/null | sed '$!s/}$/},/g')]" > "$data_dir/consumers/${exp_num}.json"
 
@@ -206,6 +209,8 @@ _ensure_binaries() {
 _init_dirs() {
     mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
     > ./data/energy.json
+    > ./data/high_frequency_pids.txt
+    > ./data/low_frequency_pids.txt
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
@@ -315,13 +320,11 @@ _run_experiment_validation() {
         taskset -c "${WORKLOAD_CPU}" \
             ./stress-ng \
             -c 1 -t "$(( SETTLE + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-        local stress_pid_high=$!
         local TS_STRESSOR_1
         TS_STRESSOR_1=$(date +%s)
-        sleep "${SETTLE}"
-
-        kill "$stress_pid_high" 2>/dev/null || true
-        wait "$stress_pid_high" 2>/dev/null || true
+        _record_stressor_pid "high_frequency_pids"
+        sleep "$(( SETTLE - 3 ))"
+        pkill -f "stress-ng.*--taskset ${WORKLOAD_CPU}" 2>/dev/null || true
         cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_1
         TS_STOPPED_1=$(date +%s)
@@ -339,13 +342,11 @@ _run_experiment_validation() {
         taskset -c "${DVFS_LOW_CPU}" \
             ./stress-ng \
             -c 1 -t "$(( SETTLE * 2 + 5 ))s" --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
-        local stress_pid_low=$!
         local TS_STRESSOR_2
         TS_STRESSOR_2=$(date +%s)
-        sleep "$(( SETTLE * 2 ))"
-
-        kill "$stress_pid_low" 2>/dev/null || true
-        wait "$stress_pid_low" 2>/dev/null || true
+        _record_stressor_pid "low_frequency_pids"
+        sleep "$(( SETTLE * 2 - 3 ))"
+        pkill -f "stress-ng.*--taskset ${DVFS_LOW_CPU}" 2>/dev/null || true
         cpupower -c "$DVFS_LOW_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_2
         TS_STOPPED_2=$(date +%s)

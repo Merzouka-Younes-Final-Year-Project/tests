@@ -178,6 +178,12 @@ _extract_smt_consumers() {
     unset IFS
     [[ ${#sorted_exps[@]} -eq 0 ]] && sorted_exps=($(seq 1 "$n"))
 
+    # Load PID arrays
+    local wl_pids adj_pids sep_pids
+    wl_pids=$(paste -sd, "$data_dir/workload_pids.txt" 2>/dev/null) || true
+    adj_pids=$(paste -sd, "$data_dir/adjacent_pids.txt" 2>/dev/null) || true
+    sep_pids=$(paste -sd, "$data_dir/separate_pids.txt" 2>/dev/null) || true
+
     for i in $(seq 0 $((n - 1))); do
         local exp_num="${sorted_exps[$i]}"
         local start="${start_ts[$i]}"
@@ -192,22 +198,20 @@ _extract_smt_consumers() {
         echo "[$(jq \
             --argjson s "$start" \
             --argjson e "$end" \
-            --argjson wl_cpu "$WORKLOAD_CPU" \
-            --argjson adj_cpu "$ADJACENT_CPU" \
-            --argjson sep_cpu "$TARGET_CPU" \
+            --argjson wl "[$wl_pids]" \
+            --argjson adj "[$adj_pids]" \
+            --argjson sep "[$sep_pids]" \
             '
-            def core_cpu:
-              ((.core_times.proportion // []) | to_entries | max_by(.value) | select(.value > 0) | .key) // -1;
             select(.host.timestamp >= $s and .host.timestamp < $e)
             | .consumers as $all
             | {
                 ts: .host.timestamp,
-                w:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $wl_cpu) | .consumption] | .[0]),
-                a:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $adj_cpu) | .consumption] | .[0]),
-                s:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $sep_cpu) | .consumption] | .[0]),
-                wt: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $wl_cpu) | .core_times.proportion] | .[0]),
-                at: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $adj_cpu) | .core_times.proportion] | .[0]),
-                st: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $sep_cpu) | .core_times.proportion] | .[0])
+                w:  ([$all[] | select(.pid as $p | $wl  | index($p)) | .consumption] | .[0]),
+                a:  ([$all[] | select(.pid as $p | $adj | index($p)) | .consumption] | .[0]),
+                s:  ([$all[] | select(.pid as $p | $sep | index($p)) | .consumption] | .[0]),
+                wt: ([$all[] | select(.pid as $p | $wl  | index($p)) | .core_times.proportion] | .[0]),
+                at: ([$all[] | select(.pid as $p | $adj | index($p)) | .core_times.proportion] | .[0]),
+                st: ([$all[] | select(.pid as $p | $sep | index($p)) | .core_times.proportion] | .[0])
               }
             | {
                 timestamp: .ts,
@@ -231,6 +235,9 @@ _init_dirs() {
 
     echo "Cleaning up timestamp files and energy data..."
     > ./data/energy.json
+    > ./data/workload_pids.txt
+    > ./data/adjacent_pids.txt
+    > ./data/separate_pids.txt
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
@@ -260,24 +267,21 @@ _run_experiment() {
 
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid_wl=$!
-
+        -c 1 -t "$(( SETTLE ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "workload_pids"
     taskset -c "${ADJACENT_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
-    local stress_pid_adj=$!
-
+        -c 1 -t "$(( SETTLE - PID_RETRIEVAL ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "adjacent_pids"
     taskset -c "${TARGET_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${TARGET_CPU}" --cpu-method prime -q &
-    local stress_pid_sep=$!
+        -c 1 -t "$(( SETTLE - PID_RETRIEVAL * 2 ))s" --taskset "${TARGET_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "separate_pids"
 
-    sleep "${SETTLE}"
+    sleep "$(( SETTLE - PID_RETRIEVAL * 3 ))"
 
     echo "  [3] Stopping stressors..."
-    kill "$stress_pid_wl" "$stress_pid_adj" "$stress_pid_sep" 2>/dev/null || true
-    wait "$stress_pid_wl" "$stress_pid_adj" "$stress_pid_sep" 2>/dev/null || true
+    pkill -f "stress-ng" 2>/dev/null || true
     for cpu in "$WORKLOAD_CPU" "$ADJACENT_CPU" "$TARGET_CPU"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
