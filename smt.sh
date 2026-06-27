@@ -9,11 +9,14 @@ set -euo pipefail
 #   ./smt.sh plot [ARGS]  Re-generate + curate plots only
 #
 # Required .env variables:
-#   SYSTEM         — hardware identifier, used in output paths
-#   WORKLOAD_CPU   — core index of stressor
-#   IDLE_CPUS      — idle CPU list
-#   IRQ_CPU        — IRQ sink CPU
-#   TARGET_CPU     — separate physical core (different from ADJACENT_CPU)
+#   SYSTEM            — hardware identifier, used in output paths
+#   WORKLOAD_CPU      — core index of stressor
+#   IDLE_CPUS         — idle CPU list
+#   IRQ_CPU           — IRQ sink CPU
+#
+# Optional .env variables (defaults to WORKLOAD_CPU / TARGET_CPU):
+#   SMT_WORKLOAD_CPU  — CPU for the workload stressor
+#   SMT_SEPARATE_CPU  — separate physical core (different from ADJACENT_CPU)
 #
 # Timing variables (set in .env, defaults below):
 #   SMT_PRE_STRESS    — idle before/after stress (default: 30)
@@ -21,8 +24,8 @@ set -euo pipefail
 #   SETTLE            — concurrent stress duration (default: 60)
 #   WARMUP_DURATION   — warm-up before experiments (default: 300)
 #
-# ADJACENT_CPU is auto-detected from thread_siblings_list of WORKLOAD_CPU.
-# TARGET_CPU (from .env) must not equal the detected adjacent core.
+# ADJACENT_CPU is auto-detected from thread_siblings_list of SMT_WORKLOAD_CPU.
+# SMT_SEPARATE_CPU must not equal the detected adjacent core.
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
@@ -68,23 +71,28 @@ _load_env() {
     _compute_masks
     _read_hw_freq "$WORKLOAD_CPU"
 
-    [[ -n "${TARGET_CPU:-}" ]] || { echo "ERROR: TARGET_CPU is not set in .env"; exit 1; }
+    SMT_WORKLOAD_CPU="${SMT_WORKLOAD_CPU:-$WORKLOAD_CPU}"
+    SMT_SEPARATE_CPU="${SMT_SEPARATE_CPU:-${TARGET_CPU:-}}"
+    if [[ -z "$SMT_SEPARATE_CPU" ]]; then
+        echo "ERROR: SMT_SEPARATE_CPU (or TARGET_CPU) is not set in .env"
+        exit 1
+    fi
 
     # Auto-detect adjacent SMT sibling
     local siblings
-    siblings=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
+    siblings=$(cat "/sys/devices/system/cpu/cpu${SMT_WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
     if [[ -z "$siblings" ]]; then
-        echo "ERROR: Cannot read thread_siblings_list for CPU ${WORKLOAD_CPU}."
+        echo "ERROR: Cannot read thread_siblings_list for CPU ${SMT_WORKLOAD_CPU}."
         exit 1
     fi
-    ADJACENT_CPU=$(echo "$siblings" | tr ',' '\n' | grep -v "^${WORKLOAD_CPU}$" | head -1)
+    ADJACENT_CPU=$(echo "$siblings" | tr ',' '\n' | grep -v "^${SMT_WORKLOAD_CPU}$" | head -1)
     if [[ -z "$ADJACENT_CPU" ]]; then
-        echo "ERROR: CPU ${WORKLOAD_CPU} has no SMT sibling (not a hyperthread)."
+        echo "ERROR: CPU ${SMT_WORKLOAD_CPU} has no SMT sibling (not a hyperthread)."
         exit 1
     fi
-    if [[ "$TARGET_CPU" == "$ADJACENT_CPU" ]]; then
-        echo "ERROR: TARGET_CPU (${TARGET_CPU}) is the SMT sibling of WORKLOAD_CPU."
-        echo "  TARGET_CPU must be on a different physical core."
+    if [[ "$SMT_SEPARATE_CPU" == "$ADJACENT_CPU" ]]; then
+        echo "ERROR: SMT_SEPARATE_CPU (${SMT_SEPARATE_CPU}) is the SMT sibling of SMT_WORKLOAD_CPU."
+        echo "  SMT_SEPARATE_CPU must be on a different physical core."
         exit 1
     fi
 }
@@ -246,7 +254,7 @@ _run_experiment() {
 
     echo "=== SMT Experiment ${experiment_index} ==="
 
-    for cpu in "${IDLE_CPU_ARRAY[@]}" "$WORKLOAD_CPU"; do
+    for cpu in "${IDLE_CPU_ARRAY[@]}" "$SMT_WORKLOAD_CPU"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
@@ -257,32 +265,32 @@ _run_experiment() {
     sleep "${SMT_PRE_STRESS}"
 
     # ── Concurrent stressors on all three cores ────────────────────────────────
-    echo "  [2] Stressors on CPU ${WORKLOAD_CPU} + ${ADJACENT_CPU} + ${TARGET_CPU} (${SETTLE}s)..."
-    for cpu in "$WORKLOAD_CPU" "$ADJACENT_CPU" "$TARGET_CPU"; do
+    echo "  [2] Stressors on CPU ${SMT_WORKLOAD_CPU} + ${ADJACENT_CPU} + ${SMT_SEPARATE_CPU} (${SETTLE}s)..."
+    for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
 
     local TS_STRESSOR_START
     TS_STRESSOR_START=$(date +%s)
 
-    taskset -c "${WORKLOAD_CPU}" \
+    taskset -c "${SMT_WORKLOAD_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SETTLE ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "workload_pids" "$WORKLOAD_CPU"
+        -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_WORKLOAD_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "workload_pids" "$SMT_WORKLOAD_CPU"
     taskset -c "${ADJACENT_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( SETTLE - PID_RETRIEVAL ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
     _record_stressor_pid "adjacent_pids" "$ADJACENT_CPU"
-    taskset -c "${TARGET_CPU}" \
+    taskset -c "${SMT_SEPARATE_CPU}" \
         ./stress-ng \
-        -c 1 -t "$(( SETTLE - PID_RETRIEVAL * 2 ))s" --taskset "${TARGET_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "separate_pids" "$TARGET_CPU"
+        -c 1 -t "$(( SETTLE - PID_RETRIEVAL * 2 ))s" --taskset "${SMT_SEPARATE_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "separate_pids" "$SMT_SEPARATE_CPU"
 
     sleep "$(( SETTLE - PID_RETRIEVAL * 3 ))"
 
     echo "  [3] Stopping stressors..."
     pkill -f "stress-ng" 2>/dev/null || true
-    for cpu in "$WORKLOAD_CPU" "$ADJACENT_CPU" "$TARGET_CPU"; do
+    for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
     local TS_STRESSOR_STOP
@@ -367,8 +375,8 @@ _curate_graphs() {
     done
     local idle_core="${IDLE_CPU_ARRAY[0]}"
     for metric in consumption; do
-        local wl_plot="$src/cores/${WORKLOAD_CPU}/${metric}.png"
-        [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${WORKLOAD_CPU}.png"
+        local wl_plot="$src/cores/${SMT_WORKLOAD_CPU}/${metric}.png"
+        [[ -f "$wl_plot" ]] && cp "$wl_plot" "${dst}/${metric}_core_${SMT_WORKLOAD_CPU}.png"
         local idle_plot="$src/cores/${idle_core}/${metric}.png"
         [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/${metric}_core_idle_${idle_core}.png"
     done
@@ -417,7 +425,7 @@ ESTIMATED=$(_estimate_minutes "$N")
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  SMT Validation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}  |  Adjacent: ${ADJACENT_CPU}  |  Target: ${TARGET_CPU}"
+echo "  System: ${SYSTEM}  |  Workload CPU: ${SMT_WORKLOAD_CPU}  |  Adjacent: ${ADJACENT_CPU}  |  Separate: ${SMT_SEPARATE_CPU}"
 echo "  Timings: PRE_STRESS=${SMT_PRE_STRESS}s  SETTLE=${SETTLE}s  POST_STRESS=${SMT_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3

@@ -62,6 +62,7 @@ _load_env() {
     _read_hw_freq "$WORKLOAD_CPU"
 
     DVFS_LOW_CPU="${DVFS_LOW_CPU:-${IDLE_CPU_ARRAY[0]}}"
+    DVFS_HIGH_CPU="${DVFS_HIGH_CPU:-$WORKLOAD_CPU}"
     DVFS_ENERGY_DIFF_TAG="${DVFS_ENERGY_DIFF_TAG:-v_test}"
 }
 
@@ -293,7 +294,7 @@ _run_experiment_validation() {
 
     echo "=== DVFS Multi-Run Experiment ${experiment_index} ==="
 
-    for cpu in "${IDLE_CPU_ARRAY[@]}" "$WORKLOAD_CPU"; do
+    for cpu in "${IDLE_CPU_ARRAY[@]}" "$DVFS_HIGH_CPU"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
 
@@ -308,10 +309,10 @@ _run_experiment_validation() {
     sleep "$(( SETTLE * 4 - 2 * PID_RETRIEVAL ))"
 
     # ── Start high stressor (long-lived), capture PID, SIGSTOP ──
-    echo "  [0] Starting high stressor on CPU ${WORKLOAD_CPU}..."
-    taskset -c "${WORKLOAD_CPU}" \
-        ./stress-ng -c 1 -t 3600 --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "high_frequency_pids" "$WORKLOAD_CPU"
+    echo "  [0] Starting high stressor on CPU ${DVFS_HIGH_CPU}..."
+    taskset -c "${DVFS_HIGH_CPU}" \
+        ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
     high_pid=$(tail -1 ./data/high_frequency_pids.txt)
     kill -STOP "$high_pid"
 
@@ -329,16 +330,16 @@ _run_experiment_validation() {
     for run_i in $(seq 1 "$DVFS_RUNS"); do
         echo "  --- Run ${run_i}/${DVFS_RUNS} ---"
 
-        # ── Phase 1: high frequency stressor on WORKLOAD_CPU
-        echo "  [${run_i}.1] High freq ${max_freq_mhz} MHz, CPU ${WORKLOAD_CPU} (${SETTLE}s)"
-        cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
+        # ── Phase 1: high frequency stressor on DVFS_HIGH_CPU
+        echo "  [${run_i}.1] High freq ${max_freq_mhz} MHz, CPU ${DVFS_HIGH_CPU} (${SETTLE}s)"
+        cpupower -c "$DVFS_HIGH_CPU" idle-set -D 0 2>/dev/null || true
         cpupower frequency-set -g userspace -u "${max_freq_mhz}MHz" -d "${max_freq_mhz}MHz" >/dev/null
         local TS_STRESSOR_1
         TS_STRESSOR_1=$(date +%s)
         kill -CONT "$high_pid"
         sleep "$SETTLE"
         kill -STOP "$high_pid"
-        cpupower -c "$WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
+        cpupower -c "$DVFS_HIGH_CPU" idle-set --enable-all 2>/dev/null || true
         local TS_STOPPED_1
         TS_STOPPED_1=$(date +%s)
 
