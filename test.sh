@@ -262,7 +262,7 @@ _reduce_noise
 echo "Initializing structure..."
 _init_dirs
 
-_warmup
+# _warmup
 
 echo "Starting energy measurement tool (once for all experiments)..."
 ./bin/scaphandre -vvvv json --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
