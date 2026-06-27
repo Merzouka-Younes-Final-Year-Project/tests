@@ -268,15 +268,15 @@ _run_experiment() {
     taskset -c "${WORKLOAD_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "workload_pids"
+    _record_stressor_pid "workload_pids" "$WORKLOAD_CPU"
     taskset -c "${ADJACENT_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( SETTLE - PID_RETRIEVAL ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "adjacent_pids"
+    _record_stressor_pid "adjacent_pids" "$ADJACENT_CPU"
     taskset -c "${TARGET_CPU}" \
         ./stress-ng \
         -c 1 -t "$(( SETTLE - PID_RETRIEVAL * 2 ))s" --taskset "${TARGET_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "separate_pids"
+    _record_stressor_pid "separate_pids" "$TARGET_CPU"
 
     sleep "$(( SETTLE - PID_RETRIEVAL * 3 ))"
 
