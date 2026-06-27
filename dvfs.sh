@@ -139,13 +139,13 @@ _extract_dvfs_consumers() {
             | {
                 timestamp: .host.timestamp,
                 high_frequency_consumption: ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .consumption] | .[0] // null),
+                  select(core_cpu == $workload_cpu) | .consumption] | .[0] // null),
                 low_frequency_consumption:  ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .consumption] | .[0] // null),
+                  select(core_cpu == $low_cpu) | .consumption] | .[0] // null),
                 high_core_times_proportions: ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $workload_cpu) | .core_times.proportion] | .[0] // null),
+                  select(core_cpu == $workload_cpu) | .core_times.proportion] | .[0] // null),
                 low_core_times_proportions:  ([.consumers[] |
-                  select((.exe | test("stress-ng")) and core_cpu == $low_cpu) | .core_times.proportion] | .[0] // null)
+                  select(core_cpu == $low_cpu) | .core_times.proportion] | .[0] // null)
             })
             ' "$data_dir/energy.json" > "$data_dir/consumers/${exp_num}.json"
 

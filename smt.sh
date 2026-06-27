@@ -202,12 +202,12 @@ _extract_smt_consumers() {
             | .consumers as $all
             | {
                 ts: .host.timestamp,
-                w:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $wl_cpu) | .consumption] | .[0]),
-                a:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $adj_cpu) | .consumption] | .[0]),
-                s:  ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $sep_cpu) | .consumption] | .[0]),
-                wt: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $wl_cpu) | .core_times.proportion] | .[0]),
-                at: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $adj_cpu) | .core_times.proportion] | .[0]),
-                st: ([$all[] | select((.exe | test("stress-ng")) and core_cpu == $sep_cpu) | .core_times.proportion] | .[0])
+                w:  ([$all[] | select(core_cpu == $wl_cpu) | .consumption] | .[0]),
+                a:  ([$all[] | select(core_cpu == $adj_cpu) | .consumption] | .[0]),
+                s:  ([$all[] | select(core_cpu == $sep_cpu) | .consumption] | .[0]),
+                wt: ([$all[] | select(core_cpu == $wl_cpu) | .core_times.proportion] | .[0]),
+                at: ([$all[] | select(core_cpu == $adj_cpu) | .core_times.proportion] | .[0]),
+                st: ([$all[] | select(core_cpu == $sep_cpu) | .core_times.proportion] | .[0])
               }
             | {
                 timestamp: .ts,
