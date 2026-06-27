@@ -79,6 +79,10 @@ _estimate_minutes() {
     echo $(( NUM_VERSIONS * per_version / 60 ))
 }
 
+_compute_timeout() {
+    echo $(( 2 + N * ( PRE_STRESS + OBSERVATION * 3 + PRE_STRESS ) + 30 ))
+}
+
 _check_prerequisites() {
     _check_isolcpus
     _check_governor
@@ -321,7 +325,9 @@ for v in 1 2; do
     cp "bin/v${v}" bin/scaphandre
     chmod +x bin/scaphandre
 
-    ./bin/scaphandre -vvvv json \
+    timeout=$(_compute_timeout)
+    echo "Starting energy measurement tool (timeout=${timeout}s)..."
+    ./bin/scaphandre -vvvv json -t "${timeout}" \
         --process-regex "^stress-ng.+|scaphandre" \
         --file ./data/energy.json \
         2> "./versions/$v/log" &
@@ -340,8 +346,9 @@ for v in 1 2; do
     done
 
     echo ""
-    echo "Stopping scaphandre..."
-    kill "$SC_PID" 2>/dev/null || true
+    echo "Waiting for scaphandre to finish..."
+    wait "$SC_PID" 2>/dev/null || true
+    kill -0 "$SC_PID" 2>/dev/null && kill -9 "$SC_PID" 2>/dev/null || true
     wait "$SC_PID" 2>/dev/null || true
 
     echo "Extracting..."

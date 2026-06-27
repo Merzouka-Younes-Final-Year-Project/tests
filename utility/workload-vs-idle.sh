@@ -199,6 +199,10 @@ _run_experiment() {
 
 # ─── Extract ──────────────────────────────────────────────────────────────────
 
+_compute_timeout() {
+    echo $(( 2 + N * ( 2*STABILIZE + 4*INTER + 2*DURATION ) + 30 ))
+}
+
 _extract() {
     echo "Extracting..."
     mkdir -p "${DATA_DIR}/host"
@@ -256,8 +260,9 @@ rm -f "${DATA_DIR}/host"/*.json
 > "$ENERGY_JSON"
 printf 'start,p1_stressor,p1_disabled,p1_enabled,p1_stopped,p2_start,p2_stressor,p2_disabled,p2_enabled,p2_stopped\n' > "$TIMESTAMPS_CSV"
 
-echo "Starting Scaphandre..."
-"${BASE_DIR}/bin/scaphandre" -vvvv json --file "$ENERGY_JSON" 2>/dev/null &
+timeout=$(_compute_timeout)
+echo "Starting Scaphandre (timeout=${timeout}s)..."
+"${BASE_DIR}/bin/scaphandre" -vvvv json -t "${timeout}" --file "$ENERGY_JSON" 2>/dev/null &
 SC_PID=$!
 sleep 2
 
@@ -269,8 +274,9 @@ for (( i=1; i<=N; i++ )); do
     _run_experiment "$i"
 done
 
-echo "Stopping Scaphandre..."
-kill "$SC_PID" 2>/dev/null || true
+echo "Waiting for scaphandre to finish..."
+wait "$SC_PID" 2>/dev/null || true
+kill -0 "$SC_PID" 2>/dev/null && kill -9 "$SC_PID" 2>/dev/null || true
 wait "$SC_PID" 2>/dev/null || true
 
 _restore_noise

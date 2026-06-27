@@ -185,6 +185,10 @@ _run_experiment() {
 
 # ─── Extract host data ────────────────────────────────────────────────────────
 
+_compute_timeout() {
+    echo $(( 2 + (2*N - 1)*STABILIZE + 4*N*DURATION + 8*N*INTER + 30 ))
+}
+
 _extract() {
     echo "Extracting host data..."
 
@@ -264,8 +268,9 @@ mkdir -p "$HOST_DIR"
 > "$ENERGY_JSON"
 printf 'start,p1_freq_set,p1_freq_reset,p2_cstate_disabled,p2_cstate_enabled,p3_freq_set,p3_cstate_disabled,p3_cstate_enabled,p3_freq_reset,p4_cstate_disabled,p4_freq_set,p4_freq_reset,p4_cstate_enabled\n' > "$TIMESTAMPS_CSV"
 
-echo "Starting Scaphandre..."
-./bin/scaphandre -vvvv json --file "$ENERGY_JSON" 2>tmp &
+timeout=$(_compute_timeout)
+echo "Starting Scaphandre (timeout=${timeout}s)..."
+./bin/scaphandre -vvvv json -t "${timeout}" --file "$ENERGY_JSON" 2>tmp &
 SC_PID=$!
 echo "Scaphandre PID ${SC_PID}. Initializing 2s..."
 sleep 2
@@ -280,8 +285,9 @@ for (( i=1; i<=N; i++ )); do
     fi
 done
 
-echo "Stopping Scaphandre..."
-kill "$SC_PID" 2>/dev/null || true
+echo "Waiting for scaphandre to finish..."
+wait "$SC_PID" 2>/dev/null || true
+kill -0 "$SC_PID" 2>/dev/null && kill -9 "$SC_PID" 2>/dev/null || true
 wait "$SC_PID" 2>/dev/null || true
 
 _extract

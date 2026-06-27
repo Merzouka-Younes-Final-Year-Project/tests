@@ -78,6 +78,10 @@ _estimate_minutes() {
     echo $(( total / 60 ))
 }
 
+_compute_timeout() {
+    echo $(( 2 + N * ( PRE_STRESS + OBSERVATION * 3 + PRE_STRESS ) + 30 ))
+}
+
 _check_prerequisites() {
     _check_isolcpus
     _check_governor
@@ -264,8 +268,10 @@ _init_dirs
 
 # _warmup
 
-echo "Starting energy measurement tool (once for all experiments)..."
-./bin/scaphandre -vvvv json --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
+timeout=$(_compute_timeout)
+echo "Starting energy measurement tool (timeout=${timeout}s)..."
+./bin/scaphandre -vvvv json -t "${timeout}" \
+    --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
 scaphandre_pid=$!
 echo "Scaphandre started with PID: ${scaphandre_pid}. Initializing 2s..."
 sleep 2
@@ -274,8 +280,9 @@ for i in $(seq 1 "$N"); do
     _run_experiment "$i"
 done
 
-echo "Stopping energy measurement tool..."
-kill "$scaphandre_pid" 2>/dev/null || true
+echo "Waiting for scaphandre to finish..."
+wait "$scaphandre_pid" 2>/dev/null || true
+kill -0 "$scaphandre_pid" 2>/dev/null && kill -9 "$scaphandre_pid" 2>/dev/null || true
 wait "$scaphandre_pid" 2>/dev/null || true
 
 echo "All experiments complete. Extracting data..."
