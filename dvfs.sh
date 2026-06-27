@@ -36,7 +36,7 @@
 source "$(dirname "$0")/common.sh"
 
 # ── DVFS-specific defaults (override common.sh) ──────────────────────────────
-SETTLE=30
+SETTLE=15
 DVFS_RUNS=2
 DVFS_PRE_STRESS=30
 DVFS_POST_STRESS=${DVFS_PRE_STRESS}
@@ -293,8 +293,6 @@ _run_experiment_energy_diff() {
 
 _run_experiment_validation() {
     local experiment_index=$1
-    local high_pid=$2
-    local low_pid=$3
 
     echo "=== DVFS Multi-Run Experiment ${experiment_index} ==="
 
@@ -306,6 +304,21 @@ _run_experiment_validation() {
     max_freq=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/cpufreq/cpuinfo_max_freq")
     max_freq_mhz=$(( max_freq / 1000 ))
     local half_freq_mhz=$(( max_freq_mhz / 2 ))
+
+    echo "Starting long-lived stressors..."
+    taskset -c "${DVFS_HIGH_CPU}" \
+    ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
+    taskset -c "${DVFS_LOW_CPU}" \
+    ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"
+    sleep "$(( DVFS_PRE_SCAPHANDRE - 2 * PID_RETRIEVAL ))"
+
+    local high_pid
+    local low_pid
+
+    high_pid=$(tail -1 ./data/high_frequency_pids.txt)
+    low_pid=$(tail -1 ./data/low_frequency_pids.txt)
 
     # Ensure both stressors are running (first experiment: already running;
     # subsequent: reanimate from prior experiment's SIGSTOP)
@@ -366,6 +379,10 @@ _run_experiment_validation() {
     row="${row%,}"
 
     echo "${TS_START},${row}" >> ./data/timestamps.csv
+
+    # Cleanup long-lived stressors after all experiments
+    kill "$high_pid" "$low_pid" 2>/dev/null || true
+    wait "$high_pid" "$low_pid" 2>/dev/null || true
 
     echo "  DVFS Multi-Run Experiment ${experiment_index} done."
 }
@@ -564,18 +581,6 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     _init_dirs
     # _warmup
 
-    # ── Validation mode: start both stressors before scaphandre ──
-    if [[ "$_mode" == "validation" ]]; then
-        echo "Starting long-lived stressors ${DVFS_PRE_SCAPHANDRE}s before scaphandre..."
-        taskset -c "${DVFS_HIGH_CPU}" \
-            ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
-        _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
-        taskset -c "${DVFS_LOW_CPU}" \
-            ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
-        _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"
-        sleep "$(( DVFS_PRE_SCAPHANDRE - 2 * PID_RETRIEVAL ))"
-    fi
-
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
     if [[ "$_mode" == "validation" ]]; then
@@ -589,12 +594,6 @@ for tag in "${TAGS_TO_RUN[@]}"; do
     scaphandre_pid=$!
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
     sleep 2
-
-    # Read PIDs for validation mode
-    if [[ "$_mode" == "validation" ]]; then
-        high_pid=$(tail -1 ./data/high_frequency_pids.txt)
-        low_pid=$(tail -1 ./data/low_frequency_pids.txt)
-    fi
 
     # CSV header (dynamic for multi-run, fixed for energy-diff)
     if [[ "$_mode" == "energy-diff" ]]; then
@@ -615,9 +614,6 @@ for tag in "${TAGS_TO_RUN[@]}"; do
         for i in $(seq 1 "$N"); do
             _run_experiment_validation "$i" "$high_pid" "$low_pid"
         done
-        # Cleanup long-lived stressors after all experiments
-        kill "$high_pid" "$low_pid" 2>/dev/null || true
-        wait "$high_pid" "$low_pid" 2>/dev/null || true
     fi
 
     echo "Waiting for scaphandre to finish..."
