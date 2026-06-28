@@ -134,18 +134,20 @@ def aggregate_experiments(experiments_data: list[tuple[int, list[dict]]],
     return result
 
 
-def _add_event_lines(ax, event_times: dict[str, list[int]], color_offset: int = 0):
+def _add_event_lines(ax, event_times: dict[str, list[int]], color_offset: int = 0,
+                     legend: bool = True):
     for i, (col, times) in enumerate(event_times.items()):
         if times:
             avg = np.mean(times)
             ax.axvline(avg, linestyle="--",
                        color=COLORS[(i + color_offset) % len(COLORS)],
-                       label=f"{col} ({avg:.0f}s)")
+                       label=f"{col} ({avg:.0f}s)" if legend else None)
 
 
 def plot_aggregated(agg_data: dict, metrics: list[str], event_times: dict,
                     out: Path, n_exp: int, legend: bool, min_legend: bool,
-                    agg_method: str, ylabel: str, unfold: bool = False):
+                    agg_method: str, ylabel: str, unfold: bool = False,
+                    no_vertical_legend: bool = False):
     if not agg_data:
         raise SystemExit("No data to plot.")
     fig, ax = plt.subplots(figsize=(12, 5))
@@ -167,7 +169,8 @@ def plot_aggregated(agg_data: dict, metrics: list[str], event_times: dict,
         drawn.append((color, label))
 
     if not unfold:
-        _add_event_lines(ax, event_times, color_offset=len(metrics))
+        _add_event_lines(ax, event_times, color_offset=len(metrics),
+                         legend=not no_vertical_legend)
     ax.set_xlabel("Timestamp (seconds)" if unfold else "Elapsed Time (seconds)")
     ax.set_ylabel(ylabel)
     ax.set_title(f"{agg_method.capitalize()} Over Time ({n_exp} experiments)")
@@ -190,7 +193,8 @@ def plot_aggregated(agg_data: dict, metrics: list[str], event_times: dict,
 
 def plot_no_aggregate(experiments_data: list[tuple[int, list[dict]]], metrics: list[str],
                       event_times: dict, out: Path, legend: bool, min_legend: bool,
-                      ylabel: str, unfold: bool = False):
+                      ylabel: str, unfold: bool = False,
+                      no_vertical_legend: bool = False):
     fig, ax = plt.subplots(figsize=(12, 5))
     for i, (exp_num, rows) in enumerate(experiments_data):
         color = COLORS[i % len(COLORS)]
@@ -205,7 +209,8 @@ def plot_no_aggregate(experiments_data: list[tuple[int, list[dict]]], metrics: l
                     label=None if min_legend else f"Exp {exp_num} {m}")
 
     if not unfold:
-        _add_event_lines(ax, event_times, color_offset=len(experiments_data))
+        _add_event_lines(ax, event_times, color_offset=len(experiments_data),
+                         legend=not no_vertical_legend)
     ax.set_xlabel("Timestamp (seconds)" if unfold else "Elapsed Time (seconds)")
     ax.set_ylabel(ylabel)
     ax.set_title(f"Individual Over Time ({len(experiments_data)} experiments)")
@@ -247,6 +252,8 @@ def main():
     p.add_argument("--agg", choices=["mean", "average", "median", "min", "max"], default="mean")
     p.add_argument("--unfold", action="store_true",
                    help="Plot raw timestamps instead of elapsed time; skips time sliding and event lines")
+    p.add_argument("--no-vertical-legend", action="store_true",
+                   help="Omit vertical event lines from the legend")
     args = p.parse_args()
 
     input_dir = Path(args.input_dir)
@@ -270,7 +277,8 @@ def main():
     if args.no_aggregate:
         plot_no_aggregate(experiments_data, metrics, event_times,
                           Path(args.output), not args.no_legend, args.min_legend, ylabel,
-                          unfold=args.unfold)
+                          unfold=args.unfold,
+                          no_vertical_legend=args.no_vertical_legend)
     else:
         agg_data = aggregate_experiments(experiments_data, metrics, agg_method)
         for col, times in event_times.items():
@@ -278,7 +286,8 @@ def main():
                 print(f"{col} (avg): {np.mean(times):.2f}")
         plot_aggregated(agg_data, metrics, event_times, Path(args.output),
                         len(experiments_data), not args.no_legend, args.min_legend,
-                        agg_method, ylabel, unfold=args.unfold)
+                        agg_method, ylabel, unfold=args.unfold,
+                        no_vertical_legend=args.no_vertical_legend)
 
 
 if __name__ == "__main__":
