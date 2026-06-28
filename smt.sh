@@ -270,23 +270,28 @@ _run_experiment() {
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
 
-    local TS_STRESSOR_START
-    TS_STRESSOR_START=$(date +%s)
-
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_WORKLOAD_CPU}" --cpu-method prime -q &
     _record_stressor_pid "workload_pids" "$SMT_WORKLOAD_CPU"
-    taskset -c 0 \
-        ./stress-ng \
-        -c 1 -t "$(( SETTLE - PID_RETRIEVAL ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "adjacent_pids" "$ADJACENT_CPU"
-    taskset -c 0 \
-        ./stress-ng \
-        -c 1 -t "$(( SETTLE - PID_RETRIEVAL * 2 ))s" --taskset "${SMT_SEPARATE_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "separate_pids" "$SMT_SEPARATE_CPU"
+    echo "Saved Workload PID: pid=$(tail -1 "./data/workload_pids.txt")"
 
-    sleep "$(( SETTLE - PID_RETRIEVAL * 3 ))"
+    taskset -c 0 \
+        ./stress-ng \
+        -c 1 -t "$(( SETTLE ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "adjacent_pids" "$ADJACENT_CPU"
+    echo "Saved Adjacent PID: pid=$(tail -1 "./data/adjacent_pids.txt")"
+
+    taskset -c 0 \
+        ./stress-ng \
+        -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU}" --cpu-method prime -q &
+    _record_stressor_pid "separate_pids" "$SMT_SEPARATE_CPU"
+    echo "Saved Separate PID: pid=$(tail -1 "./data/separate_pids.txt")"
+
+    local TS_STRESSOR_START
+    TS_STRESSOR_START=$(date +%s)
+
+    sleep "$(( SETTLE ))"
 
     echo "  [3] Stopping stressors..."
     pkill -f "stress-ng" 2>/dev/null || true

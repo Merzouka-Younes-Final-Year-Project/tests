@@ -201,20 +201,33 @@ PID_RETRIEVAL=3
 _record_stressor_pid() {
     local tag=$1
     local cpu=${2:-}
-    sleep $PID_RETRIEVAL
-    local pid
+    local pid=""
+
     if [[ -n "$cpu" ]]; then
-        for _candidate in $(pgrep -a stress-ng | grep stress-ng-cpu | awk '{print $1}'); do
-            local _ppid
-            _ppid=$(awk '{print $4}' "/proc/$_candidate/stat" 2>/dev/null) || continue
-            if tr '\0' ' ' < "/proc/$_ppid/cmdline" 2>/dev/null | grep -q "taskset ${cpu}"; then
-                pid=$_candidate
-                break
-            fi
+        while [[ -z "$pid" ]]; do
+            for _candidate in $(pgrep -f "stress-ng-cpu" 2>/dev/null); do
+                local _ppid
+                _ppid=$(awk '{print $4}' "/proc/$_candidate/stat" 2>/dev/null) || continue
+                
+                # Optimized lookups
+                if tr '\0' ' ' < "/proc/$_ppid/cmdline" 2>/dev/null | grep -q "taskset ${cpu}"; then
+                    pid=$_candidate
+                    break
+                fi
+            done
+            
+            [[ -z "$pid" ]] && sleep 0.1
         done
     fi
+
     if [[ -z "$pid" ]]; then
-        pid=$(pgrep -a stress-ng | grep stress-ng-cpu | awk '{print $1}' | head -1)
+        pid=$(pgrep -f "stress-ng-cpu" | head -n 1)
     fi
-    [[ -n "$pid" ]] && echo "$pid" >> "./data/${tag}.txt" || echo "WARNING: no stress-ng-cpu PID found" >&2
+
+    if [[ -n "$pid" ]]; then
+        echo "$pid" >> "./data/${tag}.txt"
+    else
+        echo "WARNING: no stress-ng-cpu PID found" >&2
+    fi
+
 }
