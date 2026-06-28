@@ -122,7 +122,7 @@ _load_env() {
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
     # Each experiment: settle (SETTLE) × 4 phases + pre-settle before start
-    local per_experiment=$(( SETTLE + SETTLE + SETTLE + SETTLE + SETTLE ))
+    local per_experiment=$(( SETTLE + SETTLE * 2 + SETTLE ))
     local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -179,7 +179,7 @@ _ensure_binaries() {
 
 _compute_timeout() {
     # Pre-settle + 4 phases × SETTLE + buffer
-    echo $(( 2 + N * ( SETTLE + SETTLE + SETTLE + SETTLE + SETTLE ) + 30 ))
+    echo $(( 2 + N * ( SETTLE + SETTLE * 2 + SETTLE ) + 30 ))
 }
 
 _extract_contention_consumers() {
@@ -269,19 +269,15 @@ _run_experiment() {
 
     echo "=== Contention Experiment ${experiment_index} ==="
 
-    for cpu in "${IDLE_CPU_ARRAY[@]}" "$CONTENTION_WORKLOAD_CPU" "$CONTENTION_TARGET_CPU"; do
-        cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
-    done
-
     # ── Phase 0: Start workload stressor and settle ───────────────────────────
     echo "  [0] Starting workload stressor on CPU ${CONTENTION_WORKLOAD_CPU} (${SETTLE}s settle)..."
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t 3600 --taskset "${CONTENTION_WORKLOAD_CPU}" --cpu-method prime -q &
     _record_stressor_pid "workload_pids" "$CONTENTION_WORKLOAD_CPU"
-    local workload_pid=$!
-    echo "  Saved Workload PID: pid=$(tail -1 "./data/workload_pids.txt"), parent=$workload_pid"
-    sleep "${SETTLE}"
+    local workload_ppid=$!
+    local workload_pid=$(tail -1 "./data/workload_pids.txt")
+    echo "  Saved Workload PID: pid=$workload_pid, parent=$workload_ppid"
 
     local TS_START
     TS_START=$(date +%s)
@@ -293,8 +289,6 @@ _run_experiment() {
     # ── Phase 2: Start target stressor (contention) ───────────────────────────
     echo "  [2] Configuring target CPU ${CONTENTION_TARGET_CPU} (full range, idle disabled)..."
     cpupower -c "$CONTENTION_TARGET_CPU" idle-set -D 0 2>/dev/null || true
-    cpupower -c "$CONTENTION_TARGET_CPU" frequency-set -g ondemand \
-        -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz" >/dev/null
     local TS_START_TARGET
     TS_START_TARGET=$(date +%s)
 
@@ -303,15 +297,17 @@ _run_experiment() {
         ./stress-ng \
         -c 1 -t "$(( SETTLE + 2 ))s" --taskset "${CONTENTION_TARGET_CPU}" --cpu-method prime -q &
     _record_stressor_pid "target_pids" "$CONTENTION_TARGET_CPU"
-    local target_pid=$!
-    echo "  Saved Target PID: pid=$(tail -1 "./data/target_pids.txt"), parent=$target_pid"
+    local target_ppid=$!
+    local target_pid=$(tail -1 "./data/target_pids.txt")
+    echo "  Saved Target PID: pid=$target_pid, parent=$target_ppid"
 
-    sleep "${SETTLE}"
+    pgrep -a stress-ng
+    sleep "$(( SETTLE * 2 ))"
 
     # ── Phase 3: Stop target stressor, enable C-states ────────────────────────
     echo "  [3] Stopping target stressor, enabling C-states for CPU ${CONTENTION_TARGET_CPU}..."
-    kill "$target_pid" 2>/dev/null || true
-    wait "$target_pid" 2>/dev/null || true
+    kill "$target_pid" "$target_ppid" || true
+    wait "$target_ppid" || true
     cpupower -c "$CONTENTION_TARGET_CPU" idle-set --enable-all 2>/dev/null || true
     local TS_STOPPED_TARGET
     TS_STOPPED_TARGET=$(date +%s)
@@ -322,9 +318,8 @@ _run_experiment() {
     local TS_STOPPED_WORKLOAD
     TS_STOPPED_WORKLOAD=$(date +%s)
 
-    kill "$workload_pid" 2>/dev/null || true
-    wait "$workload_pid" 2>/dev/null || true
-    sleep "${SETTLE}"
+    kill "$workload_pid" "$workload_ppid" || true
+    wait "$workload_ppid" || true
 
     local TS_END
     TS_END=$(date +%s)
@@ -512,14 +507,21 @@ for tag in "${TAGS[@]}"; do
 
     # Set ondemand governor and cap all cores to minimum frequency
     # except target CPU and its adjacent SMT sibling
-    echo "  Setting ondemand governor, capping all cores to min freq..."
-    echo ondemand | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
-    cpupower frequency-set -u "${HW_FREQ_MIN_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+    echo "  Setting ondemand governor, capping all cores to freq $(( HW_FREQ_MAX_MHZ / 2 ))MHz, disabling C-states across the system..."
+    cpupower frequency-set -g ondemand -u "$(( HW_FREQ_MAX_MHZ / 2 ))MHz" -d "$(( HW_FREQ_MAX_MHZ / 2 ))MHz"
+    cpupower frequency-info
+    exit
+    cpupower idle-set -D 0 2>/dev/null || true
+
+    echo "  Exempting target cpu and adjacent cpu from frequency and C-state policy"
     cpupower -c "$CONTENTION_TARGET_CPU" frequency-set \
         -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+    cpupower -c "$CONTENTION_TARGET_CPU" idle-set --enable-all 0 2>/dev/null || true
+
     if [[ "$CONTENTION_TARGET_ADJACENT" != "$CONTENTION_TARGET_CPU" ]]; then
         cpupower -c "$CONTENTION_TARGET_ADJACENT" frequency-set \
             -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+        cpupower -c "$CONTENTION_TARGET_ADJACENT" idle-set --enable-all 0 2>/dev/null || true
     fi
 
     _warmup
