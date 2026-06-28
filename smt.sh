@@ -15,8 +15,9 @@ set -euo pipefail
 #   IRQ_CPU           — IRQ sink CPU
 #
 # Optional .env variables (defaults to WORKLOAD_CPU / TARGET_CPU):
-#   SMT_WORKLOAD_CPU  — CPU for the workload stressor
-#   SMT_SEPARATE_CPU  — separate physical core (different from ADJACENT_CPU)
+#   SMT_WORKLOAD_CPU   — CPU for the workload stressor
+#   SMT_SEPARATE_CPU_1 — first separate physical core (different from ADJACENT_CPU)
+#   SMT_SEPARATE_CPU_2 — second separate physical core (different from the others)
 #
 # Timing variables (set in .env, defaults below):
 #   SMT_PRE_STRESS    — idle before/after stress (default: 30)
@@ -25,7 +26,8 @@ set -euo pipefail
 #   WARMUP_DURATION   — warm-up before experiments (default: 300)
 #
 # ADJACENT_CPU is auto-detected from thread_siblings_list of SMT_WORKLOAD_CPU.
-# SMT_SEPARATE_CPU must not equal the detected adjacent core.
+# Both separate cores must be on distinct physical cores and differ from
+# ADJACENT_CPU and each other.
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
@@ -72,9 +74,14 @@ _load_env() {
     _read_hw_freq "$WORKLOAD_CPU"
 
     SMT_WORKLOAD_CPU="${SMT_WORKLOAD_CPU:-$WORKLOAD_CPU}"
-    SMT_SEPARATE_CPU="${SMT_SEPARATE_CPU:-${TARGET_CPU:-}}"
-    if [[ -z "$SMT_SEPARATE_CPU" ]]; then
-        echo "ERROR: SMT_SEPARATE_CPU (or TARGET_CPU) is not set in .env"
+    SMT_SEPARATE_CPU_1="${SMT_SEPARATE_CPU_1:-${TARGET_CPU:-}}"
+    SMT_SEPARATE_CPU_2="${SMT_SEPARATE_CPU_2:-}"
+    if [[ -z "$SMT_SEPARATE_CPU_1" ]]; then
+        echo "ERROR: SMT_SEPARATE_CPU_1 (or TARGET_CPU) is not set in .env"
+        exit 1
+    fi
+    if [[ -z "$SMT_SEPARATE_CPU_2" ]]; then
+        echo "ERROR: SMT_SEPARATE_CPU_2 is not set in .env"
         exit 1
     fi
 
@@ -90,11 +97,19 @@ _load_env() {
         echo "ERROR: CPU ${SMT_WORKLOAD_CPU} has no SMT sibling (not a hyperthread)."
         exit 1
     fi
-    if [[ "$SMT_SEPARATE_CPU" == "$ADJACENT_CPU" ]]; then
-        echo "ERROR: SMT_SEPARATE_CPU (${SMT_SEPARATE_CPU}) is the SMT sibling of SMT_WORKLOAD_CPU."
-        echo "  SMT_SEPARATE_CPU must be on a different physical core."
-        exit 1
-    fi
+
+    # Validate all four cores are distinct
+    local all_cores=("$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU_1" "$SMT_SEPARATE_CPU_2")
+    for ((i = 0; i < ${#all_cores[@]}; i++)); do
+        for ((j = i + 1; j < ${#all_cores[@]}; j++)); do
+            if [[ "${all_cores[$i]}" == "${all_cores[$j]}" ]]; then
+                echo "ERROR: duplicate core assignment: ${all_cores[$i]}"
+                echo "  SMT_WORKLOAD_CPU=$SMT_WORKLOAD_CPU  ADJACENT_CPU=$ADJACENT_CPU"
+                echo "  SMT_SEPARATE_CPU_1=$SMT_SEPARATE_CPU_1  SMT_SEPARATE_CPU_2=$SMT_SEPARATE_CPU_2"
+                exit 1
+            fi
+        done
+    done
 }
 
 _estimate_minutes() {
@@ -187,10 +202,11 @@ _extract_smt_consumers() {
     [[ ${#sorted_exps[@]} -eq 0 ]] && sorted_exps=($(seq 1 "$n"))
 
     # Load PID arrays
-    local wl_pids adj_pids sep_pids
+    local wl_pids adj_pids s1_pids s2_pids
     wl_pids=$(paste -sd, "$data_dir/workload_pids.txt" 2>/dev/null) || true
     adj_pids=$(paste -sd, "$data_dir/adjacent_pids.txt" 2>/dev/null) || true
-    sep_pids=$(paste -sd, "$data_dir/separate_pids.txt" 2>/dev/null) || true
+    s1_pids=$(paste -sd, "$data_dir/separate_1_pids.txt" 2>/dev/null) || true
+    s2_pids=$(paste -sd, "$data_dir/separate_2_pids.txt" 2>/dev/null) || true
 
     for i in $(seq 0 $((n - 1))); do
         local exp_num="${sorted_exps[$i]}"
@@ -208,7 +224,8 @@ _extract_smt_consumers() {
             --argjson e "$end" \
             --argjson wl "[$wl_pids]" \
             --argjson adj "[$adj_pids]" \
-            --argjson sep "[$sep_pids]" \
+            --argjson s1 "[$s1_pids]" \
+            --argjson s2 "[$s2_pids]" \
             '
             select(.host.timestamp >= $s and .host.timestamp < $e)
             | .consumers as $all
@@ -216,21 +233,25 @@ _extract_smt_consumers() {
                 ts: .host.timestamp,
                 w:  ([$all[] | select(.pid as $p | $wl  | index($p)) | .consumption] | .[0]),
                 a:  ([$all[] | select(.pid as $p | $adj | index($p)) | .consumption] | .[0]),
-                s:  ([$all[] | select(.pid as $p | $sep | index($p)) | .consumption] | .[0]),
+                s1: ([$all[] | select(.pid as $p | $s1  | index($p)) | .consumption] | .[0]),
+                s2: ([$all[] | select(.pid as $p | $s2  | index($p)) | .consumption] | .[0]),
                 wt: ([$all[] | select(.pid as $p | $wl  | index($p)) | .core_times.proportion] | .[0]),
                 at: ([$all[] | select(.pid as $p | $adj | index($p)) | .core_times.proportion] | .[0]),
-                st: ([$all[] | select(.pid as $p | $sep | index($p)) | .core_times.proportion] | .[0])
+                s1t:([$all[] | select(.pid as $p | $s1  | index($p)) | .core_times.proportion] | .[0]),
+                s2t:([$all[] | select(.pid as $p | $s2  | index($p)) | .core_times.proportion] | .[0])
               }
             | {
                 timestamp: .ts,
                 workload_consumption: .w,
                 adjacent_consumption: .a,
-                separate_consumption: .s,
+                separate_1_consumption: .s1,
+                separate_2_consumption: .s2,
                 workload_core_times_proportions: .wt,
                 adjacent_core_times_proportions: .at,
-                separate_core_times_proportions: .st,
-                sum_workload_adjacent: (if .w != null and .a != null then .w + .a else null end),
-                sum_workload_separate: (if .w != null and .s != null then .w + .s else null end)
+                separate_1_core_times_proportions: .s1t,
+                separate_2_core_times_proportions: .s2t,
+                sum_adjacent: (if .w != null and .a != null then .w + .a else null end),
+                sum_separate: (if .s1 != null and .s2 != null then .s1 + .s2 else null end)
               }
             ' "$data_dir/energy.json" 2>/dev/null | sed '$!s/}$/},/g')]" > "$data_dir/consumers/${exp_num}.json"
 
@@ -245,7 +266,8 @@ _init_dirs() {
     > ./data/energy.json
     > ./data/workload_pids.txt
     > ./data/adjacent_pids.txt
-    > ./data/separate_pids.txt
+    > ./data/separate_1_pids.txt
+    > ./data/separate_2_pids.txt
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
@@ -264,9 +286,9 @@ _run_experiment() {
     TS_START=$(date +%s)
     sleep "${SMT_PRE_STRESS}"
 
-    # ── Concurrent stressors on all three cores ────────────────────────────────
-    echo "  [2] Stressors on CPU ${SMT_WORKLOAD_CPU} + ${ADJACENT_CPU} + ${SMT_SEPARATE_CPU} (${SETTLE}s)..."
-    for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU"; do
+    # ── Concurrent stressors on all four cores ────────────────────────────────
+    echo "  [2] Stressors on CPU ${SMT_WORKLOAD_CPU} + ${ADJACENT_CPU} + ${SMT_SEPARATE_CPU_1} + ${SMT_SEPARATE_CPU_2} (${SETTLE}s)..."
+    for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU_1" "$SMT_SEPARATE_CPU_2"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
 
@@ -284,9 +306,15 @@ _run_experiment() {
 
     taskset -c 0 \
         ./stress-ng \
-        -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "separate_pids" "$SMT_SEPARATE_CPU"
-    echo "Saved Separate PID: pid=$(tail -1 "./data/separate_pids.txt")"
+        -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU_1}" --cpu-method prime -q &
+    _record_stressor_pid "separate_1_pids" "$SMT_SEPARATE_CPU_1"
+    echo "Saved Separate 1 PID: pid=$(tail -1 "./data/separate_1_pids.txt")"
+
+    taskset -c 0 \
+        ./stress-ng \
+        -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU_2}" --cpu-method prime -q &
+    _record_stressor_pid "separate_2_pids" "$SMT_SEPARATE_CPU_2"
+    echo "Saved Separate 2 PID: pid=$(tail -1 "./data/separate_2_pids.txt")"
 
     local TS_STRESSOR_START
     TS_STRESSOR_START=$(date +%s)
@@ -295,7 +323,7 @@ _run_experiment() {
 
     echo "  [3] Stopping stressors..."
     pkill -f "stress-ng" 2>/dev/null || true
-    for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU"; do
+    for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU_1" "$SMT_SEPARATE_CPU_2"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
     local TS_STRESSOR_STOP
@@ -364,7 +392,7 @@ _run_tag_plots() {
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$consumers_dir" \
-            --metrics sum_workload_adjacent,sum_workload_separate,workload_consumption,adjacent_consumption,separate_consumption \
+            --metrics sum_adjacent,sum_separate,workload_consumption,adjacent_consumption,separate_1_consumption,separate_2_consumption \
             --output "$data_dir/experiment_results.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     fi
@@ -430,7 +458,7 @@ ESTIMATED=$(_estimate_minutes "$N")
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  SMT Validation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-echo "  System: ${SYSTEM}  |  Workload CPU: ${SMT_WORKLOAD_CPU}  |  Adjacent: ${ADJACENT_CPU}  |  Separate: ${SMT_SEPARATE_CPU}"
+echo "  System: ${SYSTEM}  |  Workload: ${SMT_WORKLOAD_CPU}  |  Adjacent: ${ADJACENT_CPU}  |  Separate 1: ${SMT_SEPARATE_CPU_1}  |  Separate 2: ${SMT_SEPARATE_CPU_2}"
 echo "  Timings: PRE_STRESS=${SMT_PRE_STRESS}s  SETTLE=${SETTLE}s  POST_STRESS=${SMT_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3

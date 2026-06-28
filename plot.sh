@@ -73,7 +73,7 @@ elif [[ "$EXPERIMENT_TYPE" == "dvfs" ]]; then
     echo "  - consumers/  — skipped (not found)"
 fi
 if [[ "$EXPERIMENT_TYPE" == "smt" && -d "$DATA_DIR/consumers" ]]; then
-    _py "$DATA_DIR/consumers" sum_workload_adjacent,sum_workload_separate,workload_consumption,adjacent_consumption,separate_consumption \
+    _py "$DATA_DIR/consumers" sum_adjacent,sum_separate,workload_consumption,adjacent_consumption,separate_1_consumption,separate_2_consumption \
         "$DATA_DIR/experiment_results.png"
 elif [[ "$EXPERIMENT_TYPE" == "smt" ]]; then
     echo "  - consumers/  — skipped (not found)"

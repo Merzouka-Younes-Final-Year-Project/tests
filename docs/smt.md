@@ -21,18 +21,20 @@ disaggregate based on its internal understanding of resource sharing.
 
 ### Experiment Flow
 
-The experiment uses three stress-ng processes on three distinct Linux CPUs:
-two sit on the same physical core (sharing execution resources via HT), and
-the third runs on a separate physical core. All three run simultaneously at
-the same fixed frequency for a single `SETTLE`-second phase.
+The experiment uses four stress-ng processes on four distinct Linux CPUs: the
+workload and its SMT sibling share one physical core (sharing execution
+resources via HT), while two separate processes each run on their own
+distinct physical core. All four run simultaneously at the same fixed
+frequency for a single `SETTLE`-second phase.
 
 ```
 Pre-stress idle (SMT_PRE_STRESS)
 │
-├── Three stressors start concurrently:
+├── Four stressors start concurrently:
 │   ├── SMT_WORKLOAD_CPU (workload)
 │   ├── ADJACENT_CPU (same physical core, auto-detected from thread siblings)
-│   └── SMT_SEPARATE_CPU (different physical core)
+│   ├── SMT_SEPARATE_CPU_1 (different physical core)
+│   └── SMT_SEPARATE_CPU_2 (different physical core)
 │
 ├── All run at fixed frequency for SETTLE seconds
 │
@@ -41,16 +43,16 @@ Pre-stress idle (SMT_PRE_STRESS)
 
 Timestamps: `start, stressor_start, stressor_stop, end`
 
-After all experiments, `_extract_smt_consumers` matches PIDs against the three
-PID files (`workload_pids.txt`, `adjacent_pids.txt`, `separate_pids.txt`) to
-produce per-timestamp records. Each record contains the individual consumption
-values and two computed sums:
+After all experiments, `_extract_smt_consumers` matches PIDs against the four
+PID files (`workload_pids.txt`, `adjacent_pids.txt`, `separate_1_pids.txt`,
+`separate_2_pids.txt`) to produce per-timestamp records. Each record contains
+the individual consumption values and two computed sums:
 
-- `sum_workload_adjacent` — workload + adjacent (same physical core)
-- `sum_workload_separate` — workload + separate (distinct physical cores)
+- `sum_adjacent` — workload + adjacent (same physical core)
+- `sum_separate` — separate_1 + separate_2 (pooled independent cores)
 
 The validation plot traces both sums over time. An SMT-aware attribution model
-produces a positive gap where `sum_workload_adjacent < sum_workload_separate`,
+produces a positive gap where `sum_adjacent < sum_separate`,
 reflecting the energy saved by HT resource sharing. A CPU-time-based model
 produces overlapping traces (equal power split).
 
@@ -60,7 +62,8 @@ produces overlapping traces (equal power split).
 |---|---|
 | `SMT_WORKLOAD_CPU` | Core running the workload stressor |
 | `ADJACENT_CPU` | SMT sibling of `SMT_WORKLOAD_CPU` (auto-detected from `thread_siblings_list`) |
-| `SMT_SEPARATE_CPU` | Separate physical core (must differ from `ADJACENT_CPU`) |
+| `SMT_SEPARATE_CPU_1` | First separate physical core (must differ from `ADJACENT_CPU`) |
+| `SMT_SEPARATE_CPU_2` | Second separate physical core (must differ from the others) |
 | `SETTLE` | Concurrent stress duration (seconds) |
 | `SMT_PRE_STRESS` / `SMT_POST_STRESS` | Idle before / after stressors |
 
@@ -84,7 +87,8 @@ smt/data/{SYSTEM}/{tag}/
 ├── consumers/{N}.json          PID-matched SMT records
 ├── workload_pids.txt
 ├── adjacent_pids.txt
-├── separate_pids.txt
+├── separate_1_pids.txt
+├── separate_2_pids.txt
 └── old/                        Archived previous runs
 ```
 
@@ -95,21 +99,23 @@ cores, cores_sum).
 
 | Plot | Source | Description |
 |---|---|---|
-| `experiment_results.png` | `consumers/` via `plot.py` — metrics `sum_workload_adjacent, sum_workload_separate, workload_consumption, adjacent_consumption, separate_consumption` | Traces both sums over time. An SMT-aware model produces `sum_workload_adjacent < sum_workload_separate`; CPU-time attribution produces overlapping traces. |
+| `experiment_results.png` | `consumers/` via `plot.py` — metrics `sum_adjacent, sum_separate, workload_consumption, adjacent_consumption, separate_1_consumption, separate_2_consumption` | Traces both sums plus all four individual consumption values over time. An SMT-aware model produces `sum_adjacent < sum_separate`; CPU-time attribution produces overlapping traces. |
 
 ### Consumer Extraction
 
 Per-experiment post-processing that reads `consumer/{N}.json` (from `extract.sh`),
-groups records by timestamp, matches PIDs against the three PID files
-(`workload_pids.txt`, `adjacent_pids.txt`, `separate_pids.txt`), and produces
-`consumers/{N}.json` with per-timestamp fields: `workload_consumption`,
-`adjacent_consumption`, `separate_consumption`, `sum_workload_adjacent`, and
-`sum_workload_separate`. The sum fields are null when either constituent is
-missing.
+groups records by timestamp, matches PIDs against the four PID files
+(`workload_pids.txt`, `adjacent_pids.txt`, `separate_1_pids.txt`,
+`separate_2_pids.txt`), and produces `consumers/{N}.json` with per-timestamp
+fields: `workload_consumption`, `adjacent_consumption`, `separate_1_consumption`,
+`separate_2_consumption`, `sum_adjacent`, and `sum_separate`. The sum fields
+are null when either constituent is missing.
 
 ### Hardware Context
 
 Tested on an **AMD 8-CPU system** (4 physical cores). The workloads ran on
-CPUs 1 and its SMT sibling 5 (same physical core) as the adjacent pair, and
-CPU 2 as the separate physical core. CPUs 0 and 4 (another physical core) were
-reserved for system/IRQ isolation and did not host test workloads.
+CPUs 1 (workload) and its SMT sibling 5 (adjacent, same physical core) as the
+HT-sharing pair, while CPUs 2 and 3 (each on distinct physical cores) served
+as `SMT_SEPARATE_CPU_1` and `SMT_SEPARATE_CPU_2`. CPUs 0 and 4 (another
+physical core) were reserved for system/IRQ isolation and did not host test
+workloads.

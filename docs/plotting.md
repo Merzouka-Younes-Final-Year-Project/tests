@@ -62,7 +62,7 @@ individual core subdirectories.
 |---|---|---|---|
 | **DVFS** | `consumption_high_low.png` | `consumers/` via `plot.py` — metrics `high_frequency_consumption, low_frequency_consumption` | Direct comparison of the high-frequency and low-frequency stressor consumption over time |
 | **DVFS** | `experiment_results.png` | `dvfs_plot.py energy-diff` | Bar chart comparing total energy (power × time) at max frequency vs half frequency; generated only in energy-diff mode |
-| **SMT** | `experiment_results.png` | `consumers/` via `plot.py` — metrics `sum_workload_adjacent, sum_workload_separate, workload_consumption, adjacent_consumption, separate_consumption` | Traces `sum_workload_adjacent` and `sum_workload_separate` over time — the gap between them is the SMT-sharing validation signal |
+| **SMT** | `experiment_results.png` | `consumers/` via `plot.py` — metrics `sum_adjacent, sum_separate, workload_consumption, adjacent_consumption, separate_1_consumption, separate_2_consumption` | Traces `sum_adjacent` and `sum_separate` plus all four individual consumption values over time — the gap between the two sums is the SMT-sharing validation signal |
 
 Details for each experiment type's plots are in `docs/dvfs.md` and `docs/smt.md`.
 
