@@ -39,6 +39,8 @@ def read_timestamps_csv(csv_file: Path) -> tuple[list[int], list[int]]:
         rows = list(reader)
     if not rows:
         raise SystemExit(f"No data in {csv_file}")
+    if "enabled" not in rows[0]:
+        raise SystemExit("Error: timestamps.csv must contain an 'enabled' column")
     starts  = [int(row["start"])   for row in rows]
     enabled = [int(row["enabled"]) for row in rows]
     return starts, enabled
