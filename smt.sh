@@ -450,7 +450,7 @@ for tag in "${TAGS[@]}"; do
     sudo -v
     _reduce_noise
     _init_dirs
-    # _warmup
+    _warmup
 
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
