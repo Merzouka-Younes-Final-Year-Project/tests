@@ -116,6 +116,8 @@ def main():
     ed.add_argument("--data-dir", required=True)
     ed.add_argument("--output", required=True)
     ed.add_argument("--no-legend", action="store_true")
+    ed.add_argument("--no-vertical-legend", action="store_true",
+                    help="No-op, accepted for compatibility with plot.py")
 
     args = p.parse_args()
 

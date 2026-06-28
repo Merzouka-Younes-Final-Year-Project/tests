@@ -405,7 +405,7 @@ _run_experiment_validation() {
 _run_tag_plots() {
     local tag=$1 mode=$2
     shift 2
-    local extra_args=("$@")
+    local extra_args=("--no-vertical-legend" "$@")
     local data_dir="dvfs/data/${SYSTEM}/${tag}/${mode}"
     [[ -d "$data_dir" ]] || { echo "  No data for $tag/${mode}, skipping plots."; return; }
     echo "  Plotting $tag/${mode}..."
