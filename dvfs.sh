@@ -334,10 +334,11 @@ _run_experiment_validation() {
     # subsequent: reanimate from prior experiment's SIGSTOP)
     kill -CONT "$high_pid" "$low_pid" 2>/dev/null || true
 
-    local TS_START
-    TS_START=$(date +%s)
     echo "  [0] Registration baseline (${SETTLE}×8 = $(( SETTLE * 8 ))s)..."
     sleep "$(( SETTLE * 8 ))"
+
+    local TS_START
+    TS_START=$(date +%s)
 
     # End of registration: stop both stressors
     kill -STOP "$high_pid" "$low_pid"
