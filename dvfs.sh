@@ -325,7 +325,7 @@ _run_experiment_validation() {
     low_pid=$(tail -1 ./data/low_frequency_pids.txt)
     echo "Process with low frequency saved: pid=$low_pid, parent=$low_parent_pid"
 
-    sleep "$(( DVFS_PRE_SCAPHANDRE - 2 * PID_RETRIEVAL ))"
+    sleep "$(( DVFS_PRE_SCAPHANDRE ))"
 
 
     pgrep -a stress-ng
