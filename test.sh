@@ -112,7 +112,7 @@ _run_experiment() {
     echo "  [2/5] Launching stressor on CPU ${WORKLOAD_CPU}, observing (${OBSERVATION}s)..."
     local TS_STRESSOR
     TS_STRESSOR=$(date +%s)
-    taskset -c "${WORKLOAD_CPU}" \
+    taskset -c 0 \
         ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
@@ -216,17 +216,21 @@ _run_plots() {
             --output "$core_dir/proportion_ratio.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python scripts/plot.py \
-        --data-dir "$data_dir" --input-dir "$data_dir/cores/agg" \
-        --metrics avg_proportion_ratio \
-        --y-label "Ratio" \
-        --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
-        "${extra_args[@]+"${extra_args[@]}"}"
-    venv/bin/python scripts/plot.py \
-        --data-dir "$data_dir" --input-dir "$data_dir/cores_sum" \
-        --metrics cores_sum,reference \
-        --output "$data_dir/consumption_cores_sum.png" \
-        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
+    if [[ -d "$data_dir/cores/agg" ]]; then
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" --input-dir "$data_dir/cores/agg" \
+            --metrics avg_proportion_ratio \
+            --y-label "Ratio" \
+            --output "$data_dir/cores/agg/avg_proportion_ratio.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    fi
+    if [[ -d "$data_dir/cores_sum" ]]; then
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" --input-dir "$data_dir/cores_sum" \
+            --metrics cores_sum,reference \
+            --output "$data_dir/consumption_cores_sum.png" \
+            "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
+    fi
     echo "Plots done. Results in ./data/"
 }
 

@@ -243,7 +243,7 @@ _run_experiment_energy_diff() {
     echo "  [2] Phase 1: freq = ${max_freq_mhz} MHz, stressor on CPU ${WORKLOAD_CPU} (${DVFS_STEP_DURATION}s)"
     cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
     cpupower frequency-set -g userspace -u "${max_freq_mhz}MHz" -d "${max_freq_mhz}MHz" >/dev/null
-    taskset -c "${WORKLOAD_CPU}" \
+    taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( DVFS_STEP_DURATION + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
@@ -265,7 +265,7 @@ _run_experiment_energy_diff() {
     echo "  [4] Phase 2: freq = ${half_freq_mhz} MHz, stressor on CPU ${WORKLOAD_CPU} ($(( DVFS_STEP_DURATION * 2 ))s)"
     cpupower -c "$WORKLOAD_CPU" idle-set -D 0 2>/dev/null || true
     cpupower frequency-set -g userspace -u "${half_freq_mhz}MHz" -d "${half_freq_mhz}MHz" >/dev/null
-    taskset -c "${WORKLOAD_CPU}" \
+    taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( DVFS_STEP_DURATION * 2 + 5 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid_2=$!
@@ -306,18 +306,19 @@ _run_experiment_validation() {
     max_freq_mhz=$(( max_freq / 1000 ))
     local half_freq_mhz=$(( max_freq_mhz / 2 ))
 
-    echo "Starting long-lived stressors..."
     local high_pid
     local low_pid
 
-    taskset -c "${DVFS_HIGH_CPU}" \
+    echo "Starting long-lived stressors..."
+
+    taskset -c 0 \
     ./stress-ng -c 1 -t 3600 --taskset "${DVFS_HIGH_CPU}" --cpu-method prime -q &
     local high_parent_pid=$!
     _record_stressor_pid "high_frequency_pids" "$DVFS_HIGH_CPU"
     high_pid=$(tail -1 ./data/high_frequency_pids.txt)
     echo "Process with high frequency saved: pid=$high_pid, parent=$high_parent_pid"
 
-    taskset -c "${DVFS_LOW_CPU}" \
+    taskset -c 0 \
     ./stress-ng -c 1 -t 3600 --taskset "${DVFS_LOW_CPU}" --cpu-method prime -q &
     local low_parent_pid=$!
     _record_stressor_pid "low_frequency_pids" "$DVFS_LOW_CPU"

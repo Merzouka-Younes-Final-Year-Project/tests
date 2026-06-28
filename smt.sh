@@ -273,15 +273,15 @@ _run_experiment() {
     local TS_STRESSOR_START
     TS_STRESSOR_START=$(date +%s)
 
-    taskset -c "${SMT_WORKLOAD_CPU}" \
+    taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_WORKLOAD_CPU}" --cpu-method prime -q &
     _record_stressor_pid "workload_pids" "$SMT_WORKLOAD_CPU"
-    taskset -c "${ADJACENT_CPU}" \
+    taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE - PID_RETRIEVAL ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
     _record_stressor_pid "adjacent_pids" "$ADJACENT_CPU"
-    taskset -c "${SMT_SEPARATE_CPU}" \
+    taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE - PID_RETRIEVAL * 2 ))s" --taskset "${SMT_SEPARATE_CPU}" --cpu-method prime -q &
     _record_stressor_pid "separate_pids" "$SMT_SEPARATE_CPU"

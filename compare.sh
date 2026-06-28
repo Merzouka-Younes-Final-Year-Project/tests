@@ -130,7 +130,7 @@ _run_experiment() {
     echo "  [exp ${idx}] launching stress-ng on CPU ${WORKLOAD_CPU}, observing (${OBSERVATION}s)"
     local TS_STRESSOR
     TS_STRESSOR=$(date +%s)
-    taskset -c "${WORKLOAD_CPU}" \
+    taskset -c 0 \
         ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
