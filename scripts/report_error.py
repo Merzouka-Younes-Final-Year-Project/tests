@@ -29,8 +29,8 @@ def read_lines(path: Path) -> list[str]:
         return [l.strip() for l in f if l.strip()]
 
 
-def read_timestamps_csv(csv_file: Path) -> tuple[list[int], list[int]]:
-    """Return (start_values, enabled_elapsed_values) from timestamps.csv."""
+def read_timestamps_csv(csv_file: Path, columns: list[str]) -> dict[str, list[int]]:
+    """Return dict mapping column name -> values from timestamps.csv."""
     import csv
     if not csv_file.exists():
         raise SystemExit(f"File not found: {csv_file}")
@@ -39,17 +39,22 @@ def read_timestamps_csv(csv_file: Path) -> tuple[list[int], list[int]]:
         rows = list(reader)
     if not rows:
         raise SystemExit(f"No data in {csv_file}")
-    if "enabled" not in rows[0]:
-        raise SystemExit("Error: timestamps.csv must contain an 'enabled' column")
-    starts  = [int(row["start"])   for row in rows]
-    enabled = [int(row["enabled"]) for row in rows]
-    return starts, enabled
+    for col in columns:
+        if col not in rows[0]:
+            raise SystemExit(f"Error: timestamps.csv must contain a '{col}' column")
+    return {col: [int(row[col]) for row in rows] for col in columns}
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", default="data")
     p.add_argument("--input-dir", required=True)
+    p.add_argument("--split-column", default="enabled",
+                   help="Column to split samples at (default: enabled)")
+    p.add_argument("--before-column", default="start",
+                   help="Column marking the start of the before window (default: start)")
+    p.add_argument("--after-column", default=None,
+                   help="Column marking the end of the after window (default: unset = no upper bound)")
     p.add_argument("--metric", choices=["mape", "diff", "welch", "all"], default="mape",
                    help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test")
     args = p.parse_args()
@@ -57,10 +62,17 @@ def main():
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
 
-    start_timestamps, enabled_elapsed = read_timestamps_csv(data_dir / "timestamps.csv")
+    needed_columns = [args.before_column, args.split_column]
+    if args.after_column:
+        needed_columns.append(args.after_column)
 
-    if len(start_timestamps) != len(enabled_elapsed):
-        raise SystemExit("Mismatch: number of start timestamps vs enabled timestamps")
+    ts_data = read_timestamps_csv(data_dir / "timestamps.csv", needed_columns)
+    before_values = ts_data[args.before_column]
+    split_values = ts_data[args.split_column]
+    after_values = ts_data.get(args.after_column) if args.after_column else None
+
+    if len(before_values) != len(split_values):
+        raise SystemExit("Mismatch: number of timestamps in columns")
 
     json_files = sorted(
         (f for f in input_dir.glob("*.json") if f.stem.isdigit()),
@@ -79,13 +91,18 @@ def main():
         exp_num = int(json_file.stem)
         idx = exp_num - min_exp  # 0-based index relative to smallest file
 
-        if idx >= len(start_timestamps):
+        if idx >= len(before_values):
             print(f"Warning: no timestamp for experiment {exp_num}, skipping")
             continue
 
-        start_ts = start_timestamps[idx]
-        enabled_abs = enabled_elapsed[idx]
-        split_elapsed = enabled_abs - start_ts
+        before_ts = before_values[idx]
+        split_ts = split_values[idx]
+        split_elapsed = split_ts - before_ts
+
+        after_elapsed = None
+        if after_values:
+            after_ts = after_values[idx]
+            after_elapsed = after_ts - before_ts
 
         with open(json_file) as f:
             data = json.load(f)
@@ -96,8 +113,11 @@ def main():
             cons = item.get("consumption")
             if ts is None or cons is None:
                 continue
-            elapsed = int(ts) - start_ts
-            (before if elapsed < split_elapsed else after).append(float(cons))
+            elapsed = int(ts) - before_ts
+            if elapsed < split_elapsed:
+                before.append(float(cons))
+            elif after_elapsed is None or elapsed < after_elapsed:
+                after.append(float(cons))
 
         # Welch's t-test requires variance calculation, which needs at least 2 samples
         if len(before) < 2 or len(after) < 2:
