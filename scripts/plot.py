@@ -194,19 +194,35 @@ def plot_aggregated(agg_data: dict, metrics: list[str], event_times: dict,
 def plot_no_aggregate(experiments_data: list[tuple[int, list[dict]]], metrics: list[str],
                       event_times: dict, out: Path, legend: bool, min_legend: bool,
                       ylabel: str, unfold: bool = False,
-                      no_vertical_legend: bool = False):
+                      no_vertical_legend: bool = False,
+                      no_color_by_metric: bool = False):
     fig, ax = plt.subplots(figsize=(12, 5))
-    for i, (exp_num, rows) in enumerate(experiments_data):
-        color = COLORS[i % len(COLORS)]
+    linestyles = ["-", "--", "-.", ":"]
+
+    if no_color_by_metric:
+        for i, (exp_num, rows) in enumerate(experiments_data):
+            color = COLORS[i % len(COLORS)]
+            for j, m in enumerate(metrics):
+                pts = [(r["elapsed"], r[m]) for r in rows if m in r]
+                if not pts:
+                    continue
+                ts, vs = zip(*pts)
+                ax.plot(ts, vs, color=color, linewidth=1,
+                        linestyle=linestyles[j % len(linestyles)],
+                        label=None if min_legend else f"Exp {exp_num} {m}")
+    else:
         for j, m in enumerate(metrics):
-            pts = [(r["elapsed"], r[m]) for r in rows if m in r]
-            if not pts:
-                continue
-            ts, vs = zip(*pts)
-            linestyles = ["-", "--", "-.", ":"]
-            ax.plot(ts, vs, color=color, linewidth=1,
-                    linestyle=linestyles[j % len(linestyles)],
-                    label=None if min_legend else f"Exp {exp_num} {m}")
+            color = COLORS[j % len(COLORS)]
+            first = True
+            for i, (exp_num, rows) in enumerate(experiments_data):
+                pts = [(r["elapsed"], r[m]) for r in rows if m in r]
+                if not pts:
+                    continue
+                ts, vs = zip(*pts)
+                ax.plot(ts, vs, color=color, linewidth=1,
+                        linestyle=linestyles[j % len(linestyles)],
+                        label=None if min_legend else (m.capitalize() if first else None))
+                first = False
 
     if not unfold:
         _add_event_lines(ax, event_times, color_offset=len(experiments_data),
@@ -254,7 +270,13 @@ def main():
                    help="Plot raw timestamps instead of elapsed time; skips time sliding and event lines")
     p.add_argument("--no-vertical-legend", action="store_true",
                    help="Omit vertical event lines from the legend")
+    p.add_argument("--no-color-by-metric", action="store_true",
+                   help="With --no-aggregate: color by experiment instead of by metric")
     args = p.parse_args()
+
+    if args.no_color_by_metric and not args.no_aggregate:
+        print("Warning: --no-color-by-metric has no effect without --no-aggregate, ignoring")
+        args.no_color_by_metric = False
 
     input_dir = Path(args.input_dir)
     if not input_dir.exists():
@@ -278,7 +300,8 @@ def main():
         plot_no_aggregate(experiments_data, metrics, event_times,
                           Path(args.output), not args.no_legend, args.min_legend, ylabel,
                           unfold=args.unfold,
-                          no_vertical_legend=args.no_vertical_legend)
+                          no_vertical_legend=args.no_vertical_legend,
+                          no_color_by_metric=args.no_color_by_metric)
     else:
         agg_data = aggregate_experiments(experiments_data, metrics, agg_method)
         for col, times in event_times.items():
