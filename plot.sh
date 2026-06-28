@@ -2,7 +2,6 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/.env" 2>/dev/null || true
 
-MODE=""
 DATA_DIR=""
 EXPERIMENT_TYPE="dvfs"
 EXTRA_ARGS=()
@@ -18,14 +17,10 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             ;;
-        current|historic)
-            MODE="$1"
-            shift
-            ;;
         *)
-            if [[ -z "$MODE" && -z "$DATA_DIR" && -d "$1" ]]; then
+            if [[ -z "$DATA_DIR" && -d "$1" ]]; then
                 DATA_DIR="$1"
-            elif [[ -z "$MODE" && -z "$DATA_DIR" ]]; then
+            elif [[ -z "$DATA_DIR" ]]; then
                 echo "Error: '$1' is not a valid directory" >&2
                 exit 1
             else
@@ -46,35 +41,6 @@ _py() {
         --output "$output" \
         "${EXTRA_ARGS[@]}" "$@"
 }
-
-# ── Legacy current/historic mode ────────────────────────────────────────
-
-if [[ -n "$MODE" ]]; then
-    case "$MODE" in
-        current)
-            DATA_DIR="data"
-            SOCKET_DIR="data/socket"
-            CONSUMER_DIR="data/consumer"
-            SUFFIX="_new"
-            ;;
-        historic)
-            DATA_DIR="historic"
-            SOCKET_DIR="historic/socket"
-            CONSUMER_DIR="historic/consumer"
-            SUFFIX="_historic"
-            ;;
-    esac
-
-    mkdir -p plots
-    venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$SOCKET_DIR" --metrics consumption,activation,idle,background --output "plots/consumption_socket${SUFFIX}.png" "${EXTRA_ARGS[@]}"
-    venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$SOCKET_DIR" --metrics core_domain_consumption,core_domain_background --output "plots/consumption_core_domain${SUFFIX}.png" "${EXTRA_ARGS[@]}" 2>/dev/null || true
-    venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$DATA_DIR/cores_sum" --metrics cores_sum,reference --output "plots/consumption_cores_sum${SUFFIX}.png" "${EXTRA_ARGS[@]}" 2>/dev/null || true
-    venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$CONSUMER_DIR" --metrics consumption --output "plots/consumption_consumer${SUFFIX}.png" "${EXTRA_ARGS[@]}"
-    venv/bin/python scripts/plot.py --data-dir "$DATA_DIR" --input-dir "$DATA_DIR/expected" --metrics expected,consumption --output "plots/consumption_expected${SUFFIX}.png" "${EXTRA_ARGS[@]}"
-
-    [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && chown -R "${OWNER_USER}:${OWNER_GROUP}" plots/
-    exit 0
-fi
 
 # ── Data-dir mode ──────────────────────────────────────────────────────
 
