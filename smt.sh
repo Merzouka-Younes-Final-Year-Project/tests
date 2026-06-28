@@ -296,25 +296,29 @@ _run_experiment() {
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_WORKLOAD_CPU}" --cpu-method prime -q &
     _record_stressor_pid "workload_pids" "$SMT_WORKLOAD_CPU"
-    echo "Saved Workload PID: pid=$(tail -1 "./data/workload_pids.txt")"
+    local workload_pid=$!
+    echo "Saved Workload PID: pid=$(tail -1 "./data/workload_pids.txt"), parent=$workload_pid"
 
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
     _record_stressor_pid "adjacent_pids" "$ADJACENT_CPU"
-    echo "Saved Adjacent PID: pid=$(tail -1 "./data/adjacent_pids.txt")"
+    local adjacent_pid=$!
+    echo "Saved Adjacent PID: pid=$(tail -1 "./data/adjacent_pids.txt"), parent=$adjacent_pid"
 
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU_1}" --cpu-method prime -q &
     _record_stressor_pid "separate_1_pids" "$SMT_SEPARATE_CPU_1"
-    echo "Saved Separate 1 PID: pid=$(tail -1 "./data/separate_1_pids.txt")"
+    local separate_1_pid=$!
+    echo "Saved Separate 1 PID: pid=$(tail -1 "./data/separate_1_pids.txt"), parent=$separate_1_pid"
 
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU_2}" --cpu-method prime -q &
     _record_stressor_pid "separate_2_pids" "$SMT_SEPARATE_CPU_2"
-    echo "Saved Separate 2 PID: pid=$(tail -1 "./data/separate_2_pids.txt")"
+    local separate_2_pid=$!
+    echo "Saved Separate 2 PID: pid=$(tail -1 "./data/separate_2_pids.txt"), parent=$separate_2_pid"
 
     local TS_STRESSOR_START
     TS_STRESSOR_START=$(date +%s)
@@ -322,7 +326,8 @@ _run_experiment() {
     sleep "$(( SETTLE ))"
 
     echo "  [3] Stopping stressors..."
-    pkill -f "stress-ng" 2>/dev/null || true
+    kill "$workload_pid" "$adjacent_pid" "$separate_1_pid" "$separate_2_pid" 2>/dev/null || true
+    wait "$workload_pid" "$adjacent_pid" "$separate_1_pid" "$separate_2_pid" 2>/dev/null || true
     for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU_1" "$SMT_SEPARATE_CPU_2"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done
