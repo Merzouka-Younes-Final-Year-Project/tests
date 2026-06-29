@@ -80,11 +80,16 @@ power consumption before and after scaphandre starts:
 
 ### Cgroup Freezing
 
-To minimise system noise, non-essential cgroups are frozen during the
-experiment. The script:
+This technique is inspired by the **METRION** research paper's approach to
+minimising OS noise during power measurement experiments. Non-essential
+cgroups are frozen to prevent background activity (daemon wakeups, periodic
+timers, desktop processes) from perturbing the power readings.
+
+The script:
 
 1. Creates `/sys/fs/cgroup/experiment.scope` and moves its own process tree
-   into it (keeps the script and scaphandre unfrozen).
+   into it (keeps the script and scaphandre unfrozen; allows freezing
+   `user.slice` which contains the terminal and SSH session).
 2. Iterates all child cgroups under `/sys/fs/cgroup/`, writing `1` to
    `cgroup.freeze` for every cgroup not in the essential list.
 3. After the experiment, writes `0` to thaw all cgroups and removes
