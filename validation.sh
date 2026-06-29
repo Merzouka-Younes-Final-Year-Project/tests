@@ -65,10 +65,6 @@ _load_env() {
 
     VALIDATION_PRE_STRESS="${VALIDATION_PRE_STRESS:-60}"
     VALIDATION_OBSERVATION="${VALIDATION_OBSERVATION:-60}"
-
-    if [[ -n "${ESSENTIAL_CGROUPS:-}" ]]; then
-        read -ra ESSENTIAL_CGROUPS <<< "$ESSENTIAL_CGROUPS"
-    fi
 }
 
 _estimate_minutes() {
@@ -405,6 +401,7 @@ if [[ "${1:-}" == "plot" ]]; then
     shift
     for tag in "${TAGS[@]}"; do
         _run_tag_plots "$tag" "$@"
+        _report_metrics "$tag"
         _curate_graphs "$tag"
     done
     exit 0
