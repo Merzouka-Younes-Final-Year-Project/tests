@@ -57,12 +57,54 @@ def main():
                    help="Column marking the end of the after window (default: unset = no upper bound)")
     p.add_argument("--field", default="consumption",
                    help="JSON field name for power consumption values (default: consumption)")
-    p.add_argument("--metric", choices=["mape", "diff", "welch", "all"], default="mape",
-                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test")
+    p.add_argument("--field2", default=None,
+                   help="JSON field name for the second field in relative_error (default: same as --field)")
+    p.add_argument("--metric", choices=["mape", "diff", "welch", "all", "relative_error"], default="mape",
+                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test; relative_error: (field - field2) / field2 * 100 averaged across all records")
     args = p.parse_args()
+
+    if args.field2 is None:
+        args.field2 = args.field
 
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
+
+    # relative_error does not use timestamp splitting
+    if args.metric == "relative_error":
+        json_files = sorted(
+            (f for f in input_dir.glob("*.json") if f.stem.isdigit()),
+            key=lambda f: int(f.stem),
+        )
+        if not json_files:
+            raise SystemExit(f"No numeric JSON files found in {input_dir}")
+
+        all_errors: list[float] = []
+        for json_file in json_files:
+            exp_num = int(json_file.stem)
+            with open(json_file) as f:
+                data = json.load(f)
+
+            errors = []
+            for item in data:
+                f1 = item.get(args.field)
+                f2 = item.get(args.field2)
+                if f1 is None or f2 is None or f2 == 0:
+                    continue
+                errors.append((float(f1) - float(f2)) / float(f2) * 100)
+
+            if not errors:
+                print(f"Warning: experiment {exp_num} has no valid records, skipping")
+                continue
+
+            mean_err = statistics.mean(errors)
+            all_errors.append(mean_err)
+            print(f"Experiment {exp_num}: relative_error={mean_err:.2f}%  (n={len(errors)})")
+
+        if not all_errors:
+            raise SystemExit("No valid experiments.")
+        print(f"\n--- Aggregate Results ({len(all_errors)} experiments) ---")
+        print(f"Average relative_error: {statistics.mean(all_errors):.2f}%")
+        return
 
     needed_columns = [args.before_column, args.split_column]
     if args.after_column:

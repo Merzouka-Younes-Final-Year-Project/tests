@@ -218,12 +218,13 @@ _extract_validation_consumers() {
         fi
     fi
 
-    # Read timestamps
-    local stress_start_ts=() stress_stop_ts=()
-    while IFS=, read -r _ s_start s_stop _; do
-        [[ -n "$s_start" && "$s_start" != "stress_start" ]] || continue
-        stress_start_ts+=("$s_start")
-        stress_stop_ts+=("$s_stop")
+    # Read timestamps: start, stress_start, stress_stop
+    local start_ts=() stress_start_ts=() stress_stop_ts=()
+    while IFS=, read -r t_start t_stress_start t_stress_stop _; do
+        [[ -n "$t_stress_start" && "$t_stress_start" != "stress_start" ]] || continue
+        start_ts+=("$t_start")
+        stress_start_ts+=("$t_stress_start")
+        stress_stop_ts+=("$t_stress_stop")
     done < "$data_dir/timestamps.csv"
 
     local n=${#stress_start_ts[@]}
@@ -243,16 +244,25 @@ _extract_validation_consumers() {
 
     for i in $(seq 0 $((n - 1))); do
         local exp_num="${sorted_exps[$i]}"
+        local t_start="${start_ts[$i]}"
         local s_start="${stress_start_ts[$i]}"
         local s_stop="${stress_stop_ts[$i]}"
 
         [[ -f "$data_dir/consumer/${exp_num}.json" ]] || continue
         [[ -f "$data_dir/socket/${exp_num}.json" ]] || continue
 
-        # Join consumer and socket records by timestamp, only within [stress_start, stress_stop)
+        # Compute idle baseline: mean of total_field in [start, stress_start)
+        local idle_mean
+        idle_mean=$(jq --argjson st "$t_start" --argjson ss "$s_start" --arg total "$total_field" \
+          '[.[] | select(.timestamp >= $st and .timestamp < $ss) | .[$total]] | if length > 0 then add / length else 0 end' \
+          "$data_dir/socket/${exp_num}.json")
+
+        # Join consumer and socket records by timestamp within [stress_start, stress_stop),
+        # subtract idle baseline from consumption to get workload-only power delta
         jq -s \
             --argjson s "$s_start" \
             --argjson e "$s_stop" \
+            --argjson idle "$idle_mean" \
             --arg total "$total_field" \
         '
         .[0] as $consumers |
@@ -266,9 +276,8 @@ _extract_validation_consumers() {
                 timestamp: $ts,
                 consumer_consumption: (map(.consumption) | add),
                 consumption: (
-                    $sockets |
-                    map(select(.timestamp == $ts)) |
-                    .[0][$total] // .[0].consumption // null
+                    ($sockets | map(select(.timestamp == $ts)) | .[0][$total] // .[0].consumption // null)
+                    - $idle
                 )
             }
         )
@@ -279,7 +288,7 @@ _extract_validation_consumers() {
 
         local count
         count=$(jq length "$data_dir/validation/${exp_num}.json" 2>/dev/null || echo "0")
-        echo "  → validation/${exp_num}.json ($count matched records)"
+        echo "  → validation/${exp_num}.json ($count matched records, idle_baseline=$idle_mean)"
     done
 }
 
@@ -367,13 +376,24 @@ _report_metrics() {
     mkdir -p "$results_dir"
 
     echo "  Computing validation attribution metrics..."
-    venv/bin/python scripts/report_overhead.py \
-        --no-timestamps \
-        --data-dir "$data_dir" \
-        --input-dir "$validation_dir" \
-        --field consumer_consumption \
-        --total-field consumption \
-        --metric all > "$results_dir/metrics" 2>&1 || true
+    {
+        echo "=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ==="
+        venv/bin/python scripts/report_overhead.py \
+            --no-timestamps \
+            --data-dir "$data_dir" \
+            --input-dir "$validation_dir" \
+            --field consumer_consumption \
+            --total-field consumption \
+            --metric all 2>&1 || true
+        echo ""
+        echo "=== Relative error ((consumer_consumption - consumption) / consumption * 100, via report_error.py) ==="
+        venv/bin/python scripts/report_error.py \
+            --data-dir "$data_dir" \
+            --input-dir "$validation_dir" \
+            --field consumer_consumption \
+            --field2 consumption \
+            --metric relative_error 2>&1 || true
+    } > "$results_dir/metrics"
     echo "  → Metrics saved to $results_dir/metrics"
 }
 
