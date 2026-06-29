@@ -236,7 +236,7 @@ _report_metrics() {
         --before-column start \
         --after-column end \
         --field power_w \
-        --metrics diff > "$results_dir/metrics" 2>&1 || true
+        --metrics diff,relative > "$results_dir/metrics" 2>&1 || true
     echo "  → Metrics saved to $results_dir/metrics"
 }
 
@@ -248,6 +248,7 @@ if [[ "${1:-}" == "plot" ]]; then
     shift
     for tag in "${TAGS[@]}"; do
         _rapl_plot "$tag" "$@"
+        _report_metrics "$tag"
         _curate_rapl "$tag"
     done
     exit 0
