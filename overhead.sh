@@ -144,14 +144,7 @@ _init_dirs() {
 
 # ── Cgroup noise reduction ────────────────────────────────────────────────────
 
-_enter_experiment_cgroup() {
-    sudo mkdir -p "$_OVERHEAD_CGROUP"
-    echo $$ | sudo tee "$_OVERHEAD_CGROUP/cgroup.procs" > /dev/null 2>&1 || true
-}
-
 _freeze_cgroups() {
-    _enter_experiment_cgroup
-
     echo "Freezing non-essential cgroups..."
     for cg in /sys/fs/cgroup/*/cgroup.freeze; do
         local name
@@ -183,13 +176,26 @@ _run_experiment() {
     echo "  [1] Settle before scaphandre (${PRE_SCAPHANDRE}s)..."
     sleep "${PRE_SCAPHANDRE}"
 
+    echo "Starting energy measurement tool (timeout=${timeout}s)..."
+    ./bin/scaphandre json -t "${timeout}" \
+        --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
+    scaphandre_pid=$!
+
     local TS_ENABLE
     TS_ENABLE=$(date +%s)
+
+
+    echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
     echo "  [2] Scaphandre started, settle (${POST_SCAPHANDRE}s)..."
     sleep "${POST_SCAPHANDRE}"
 
     local TS_END
     TS_END=$(date +%s)
+
+    echo "Waiting for scaphandre to finish..."
+    wait "$scaphandre_pid" 2>/dev/null || true
+    kill -0 "$scaphandre_pid" 2>/dev/null && kill -9 "$scaphandre_pid" 2>/dev/null || true
+    wait "$scaphandre_pid" 2>/dev/null || true
 
     echo "${TS_START},${TS_ENABLE},${TS_END}" >> ./data/timestamps.csv
     echo "  Overhead Experiment ${experiment_index} done."
@@ -350,23 +356,12 @@ for tag in "${TAGS[@]}"; do
     # No warmup per spec
 
     timeout=$(_compute_timeout)
-    echo "Starting energy measurement tool (timeout=${timeout}s)..."
-    ./bin/scaphandre -vvvv json -t "${timeout}" \
-        --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
-    scaphandre_pid=$!
-    echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
-    sleep 2
 
     echo "start,enable,end" > ./data/timestamps.csv
 
     for i in $(seq 1 "$N"); do
         _run_experiment "$i"
     done
-
-    echo "Waiting for scaphandre to finish..."
-    wait "$scaphandre_pid" 2>/dev/null || true
-    kill -0 "$scaphandre_pid" 2>/dev/null && kill -9 "$scaphandre_pid" 2>/dev/null || true
-    wait "$scaphandre_pid" 2>/dev/null || true
 
     echo "Extracting..."
     ./extract.sh
