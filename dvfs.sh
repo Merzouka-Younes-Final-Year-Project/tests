@@ -490,17 +490,6 @@ _curate_graphs() {
     done
 }
 
-_report_metrics() {
-    local tag=$1 mode=$2
-    local data_dir="dvfs/data/${SYSTEM}/${tag}/${mode}"
-    local metrics_file="dvfs/results/${SYSTEM}/${tag}/${mode}/metrics"
-    [[ -d "$data_dir/consumer" ]] || return 0
-    mkdir -p "$(dirname "$metrics_file")"
-    venv/bin/python scripts/report_error.py --data-dir "$data_dir" --input-dir "$data_dir/consumer" --metric all \
-        > "$metrics_file" 2>&1 || true
-    echo "  → Metrics saved to $metrics_file"
-}
-
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
 _load_env
@@ -515,7 +504,6 @@ if [[ "${1:-}" == "plot" ]]; then
             mode=$(basename "$mode_dir")
             _run_tag_plots "$tag" "$mode" "$@"
             _curate_graphs "$tag" "$mode"
-            _report_metrics "$tag" "$mode"
         done
     done
     exit 0
@@ -649,7 +637,6 @@ for tag in "${TAGS_TO_RUN[@]}"; do
 
     _run_tag_plots "$tag" "$_mode"
     _curate_graphs "$tag" "$_mode"
-    _report_metrics "$tag" "$_mode"
 
     echo "  → Results saved to $local_data"
     echo "  → Curated results in dvfs/results/${SYSTEM}/${tag}/${_mode}/"

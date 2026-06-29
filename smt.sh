@@ -420,17 +420,6 @@ _curate_graphs() {
     done
 }
 
-_report_metrics() {
-    local tag=$1
-    local data_dir="smt/data/${SYSTEM}/${tag}"
-    local metrics_file="smt/results/${SYSTEM}/${tag}/metrics"
-    [[ -d "$data_dir/consumer" ]] || return 0
-    mkdir -p "smt/results/${SYSTEM}/${tag}"
-    venv/bin/python scripts/report_error.py --data-dir "$data_dir" --input-dir "$data_dir/consumer" --metric all \
-        > "$metrics_file" 2>&1 || true
-    echo "  → Metrics saved to $metrics_file"
-}
-
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
 _load_env
@@ -440,7 +429,6 @@ if [[ "${1:-}" == "plot" ]]; then
     for tag in "${TAGS[@]}"; do
         _run_tag_plots "$tag" "$@"
         _curate_graphs "$tag"
-        _report_metrics "$tag"
     done
     exit 0
 fi
@@ -524,7 +512,6 @@ for tag in "${TAGS[@]}"; do
 
     _run_tag_plots "$tag"
     _curate_graphs "$tag"
-    _report_metrics "$tag"
 
     echo "  → Results saved to $local_data"
     echo "  → Curated results in smt/results/${SYSTEM}/${tag}/"
