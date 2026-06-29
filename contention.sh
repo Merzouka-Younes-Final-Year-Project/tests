@@ -45,7 +45,7 @@ ESSENTIAL_CGROUPS=(
 
 TAGS=(
     v_test
-    # v1
+    v1
 )
 
 RESERVED_BIN_NAMES=(scaphandre v2)
@@ -129,7 +129,7 @@ _load_env() {
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
     # Each experiment: settle (SETTLE) × 4 phases + pre-settle before start
-    local per_experiment=$(( SETTLE + SETTLE * 2 + SETTLE ))
+    local per_experiment=$(( SETTLE + SETTLE * 2 + SETTLE * 2 ))
     local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -186,7 +186,7 @@ _ensure_binaries() {
 
 _compute_timeout() {
     # Pre-settle + 4 phases × SETTLE + buffer
-    echo $(( 2 + N * ( SETTLE + SETTLE * 2 + SETTLE ) + 30 ))
+    echo $(( 2 + N * ( SETTLE + SETTLE * 2 + SETTLE * 2 ) + 30 ))
 }
 
 _extract_contention_consumers() {
@@ -342,7 +342,6 @@ _run_experiment() {
     local target_pid=$(tail -1 "./data/target_pids.txt")
     echo "  Saved Target PID: pid=$target_pid, parent=$target_ppid"
 
-    pgrep -a stress-ng
     sleep "$(( SETTLE * 2 ))"
 
     # ── Phase 3: Stop target stressor, enable C-states ────────────────────────
@@ -564,7 +563,7 @@ for tag in "${TAGS[@]}"; do
         echo $CONTENTION_MASK | sudo tee "$wq" > /dev/null 2>&1 || true
     done
 
-    # _warmup
+    _warmup
 
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
