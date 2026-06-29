@@ -45,7 +45,7 @@ ESSENTIAL_CGROUPS=(
 
 TAGS=(
     v_test
-    v1
+    # v1
 )
 
 RESERVED_BIN_NAMES=(scaphandre v2)
@@ -286,13 +286,7 @@ _online_adjacent() {
 
 _OVERHEAD_CGROUP="/sys/fs/cgroup/experiment.scope"
 
-_enter_experiment_cgroup() {
-    sudo mkdir -p "$_OVERHEAD_CGROUP"
-    echo $$ | sudo tee "$_OVERHEAD_CGROUP/cgroup.procs" > /dev/null 2>&1 || true
-}
-
 _freeze_cgroups() {
-    _enter_experiment_cgroup
     echo "Freezing non-essential cgroups..."
     for cg in /sys/fs/cgroup/*/cgroup.freeze; do
         local name
@@ -327,7 +321,6 @@ _run_experiment() {
     local workload_pid=$(tail -1 "./data/workload_pids.txt")
     echo "  Saved Workload PID: pid=$workload_pid, parent=$workload_ppid"
 
-    _offline_adjacent
 
     local TS_START
     TS_START=$(date +%s)
@@ -361,7 +354,8 @@ _run_experiment() {
     cpupower -c "$CONTENTION_TARGET_CPU" idle-set --enable-all 2>/dev/null || true
     local TS_STOPPED_TARGET
     TS_STOPPED_TARGET=$(date +%s)
-    sleep "${SETTLE}"
+
+    sleep "$(( SETTLE * 2 ))"
 
     # ── Phase 4: Stop workload stressor ───────────────────────────────────────
     echo "  [4] Stopping workload stressor on CPU ${CONTENTION_WORKLOAD_CPU}..."
@@ -377,7 +371,6 @@ _run_experiment() {
     # ── Write timestamps CSV row ──────────────────────────────────────────────
     echo "${TS_START},${TS_START_TARGET},${TS_STOPPED_TARGET},${TS_STOPPED_WORKLOAD},${TS_END}" >> ./data/timestamps.csv
 
-    _online_adjacent
 
     echo "  Contention Experiment ${experiment_index} done."
 }
@@ -563,6 +556,7 @@ for tag in "${TAGS[@]}"; do
             -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
         cpupower -c "$CONTENTION_TARGET_ADJACENT" idle-set --enable-all 0 2>/dev/null || true
     fi
+    _offline_adjacent
 
     # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
     for wq in /sys/bus/workqueue/devices/scsi_tmf_*/cpumask \
@@ -570,7 +564,7 @@ for tag in "${TAGS[@]}"; do
         echo 11 | sudo tee "$wq" > /dev/null 2>&1 || true
     done
 
-    _warmup
+    # _warmup
 
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
@@ -604,6 +598,7 @@ for tag in "${TAGS[@]}"; do
 
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
+    _online_adjacent
     _restore_noise
 
     _run_tag_plots "$tag"
