@@ -265,14 +265,14 @@ _extract_validation_consumers() {
         .[1] as $sockets |
         $consumers |
         map(select(.timestamp >= $s and .timestamp < $e)) |
-        group_by(.timestamp) |
+        group_by(.timestamp / 2 | floor) |
         map(
-            .[0].timestamp as $ts |
+            (.[0].timestamp / 2 | floor * 2) as $bucket |
             {
-                timestamp: $ts,
+                timestamp: $bucket,
                 consumer_consumption: (map(.consumption) | add),
                 consumption: (
-                    ($sockets | map(select(.timestamp == $ts)) | .[0][$total] // .[0].consumption // null)
+                    (first($sockets[] | select((.timestamp / 2 | floor * 2) == $bucket) | .[$total]) // 0)
                     - $idle
                 )
             }
@@ -280,7 +280,7 @@ _extract_validation_consumers() {
         ' \
         "$data_dir/consumer/${exp_num}.json" \
         "$data_dir/socket/${exp_num}.json" \
-        > "$data_dir/validation/${exp_num}.json" 2>/dev/null || true
+        > "$data_dir/validation/${exp_num}.json" || true
 
         local count
         count=$(jq length "$data_dir/validation/${exp_num}.json" 2>/dev/null || echo "0")
