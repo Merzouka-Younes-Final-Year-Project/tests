@@ -386,7 +386,7 @@ _report_metrics() {
             --total-field consumption \
             --metrics percentage 2>&1 || true
         echo ""
-        echo "=== Relative error ((consumer_consumption - consumption) / consumption * 100, via report_error.py) ==="
+        echo "=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ==="
         venv/bin/python scripts/report_error.py \
             --data-dir "$data_dir" \
             --input-dir "$validation_dir" \

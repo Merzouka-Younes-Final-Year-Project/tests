@@ -98,9 +98,11 @@ After plotting, `_report_metrics` writes to `results/metrics`:
    matched records. This is the percentage of the workload delta that
    scaphandre attributed to the stress-ng process.
 
-2. **Relative error** — `report_error.py --metric relative_error` computes
-   `(consumer_consumption - consumption) / consumption * 100`. This mirrors
-   METRION's error metric (MAPE in the paper).
+2. **Relative error & MAPE** — `report_error.py --metric relative_error` computes
+   `(reference - field) / reference * 100` per record (i.e.
+   `(consumption - consumer_consumption) / consumption * 100`), averaged across
+   the stress window. Both signed relative_error and absolute (MAPE) are reported.
+   This mirrors METRION's error metric.
 
 ---
 
