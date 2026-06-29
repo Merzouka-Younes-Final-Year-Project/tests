@@ -1,34 +1,129 @@
-# Overview
-When it comes to power attribution, one of the most difficult tasks yet important tasks to do is 
-to define proper validation scenarios that show the solution works, and is able to deliver on what 
-it claims. This is why we defined our own validation framework, to show our solution holds and is 
-able to correctly detect the various CPU hardware mechanisms and attributes we set out to address.
+# Validation Experiments
 
-# Test environment
-## Hardware setup
-{EXPLAIN HARDWARE SETUP FROM ./approach.md}
+## Test Scenario
 
-## Noise reduction
-Due to the limitations in hardware resources and in order to ensure a proper predictable testing 
-environment some system parameters have been tuned to reduce the noise of the system.
-{EXPLAIN NOISE REDUCTION TECHNIQUES IN ../approach.md and mainly focus on scripts (../common.sh, ../smt.sh, ../formula.sh, ...) 
-THIS SHOULD BE SOMEWHAT OF A HIGH LEVEL WITH JUST NAMES OF THINGS SUCH AS irq, ... ONLY BEING 
-MENTIONED, NO NEED FOR SPECIFIC COMMANDS}
+### Rationale
 
-# Experiments
-## DVFS
-{USE THE DOCUMENTATION IN ./dvfs.md FOR THIS SECTION}
-### Experiment
-{EXPLAIN LOGIC BEHIND EXPERIMENT AND THE STEPS OF IT, WITH TIMING BEING AT THE END AFTER FINISHING 
-EXPLANATION}
-### Results
-{DISCUSS EXPECTED RESULTS, THEY MATCH THE ACTUAL RESULTS}
+Scaphandre attributes power consumption to individual processes based on a
+CPU-time model. The validation experiment tests how accurately this attribution
+matches the actual power draw of a controlled workload. By running a single
+stress-ng instance pinned to a dedicated core and comparing its attributed
+consumption to the total power delta measured on the socket/core domain, we
+quantify the attribution error.
 
+This follows the **METRION** framework :
 
-## SMT
-{USE THE DOCUMENTATION IN ./smt.md FOR THIS SECTION}
-### Experiment
-{EXPLAIN LOGIC BEHIND EXPERIMENT AND THE STEPS OF IT, WITH TIMING BEING AT THE END AFTER FINISHING 
-EXPLANATION}
-### Results
-{DISCUSS EXPECTED RESULTS, THEY MATCH THE ACTUAL RESULTS}
+1. **Cgroup freezing** — non-essential cgroups are frozen to eliminate
+   background OS noise during measurement.
+2. **Idle baseline subtraction** — power measured before the workload starts
+   is subtracted from active-phase power to isolate the workload-only delta.
+3. **Relative error** — `(attributed - delta) / delta * 100` as the primary
+   accuracy metric.
+
+### Experiment Flow
+
+```
+Non-essential cgroups frozen
+│
+├── [start] Idle baseline (VALIDATION_PRE_STRESS s)
+│
+├── [stress_start] stress-ng pinned to WORKLOAD_CPU (VALIDATION_OBSERVATION s)
+│
+├── [stress_stop] Idle recovery (VALIDATION_PRE_STRESS s)
+│
+└── [end]
+```
+
+Timestamps: `start, stress_start, stress_stop, end`
+
+No warmup is performed — the system reaches thermal equilibrium during the
+noise-reduction setup and cgroup freeze.
+
+### Key Environment Variables
+
+| Variable | Role |
+|---|---|
+| `VALIDATION_PRE_STRESS` | Idle settle before stress and recovery after stress (default: 60) |
+| `VALIDATION_OBSERVATION` | Stress observation window (default: 60) |
+| `ESSENTIAL_CGROUPS` | Cgroups excluded from freezing (default: `init.scope system.slice user.slice`) |
+
+---
+
+## Noise Reduction
+
+The script applies two layers of noise reduction:
+
+1. **General** (`_reduce_noise` from `common.sh`) — frequency locked at
+   `$FREQUENCY` MHz, turbo disabled, ASLR disabled, swap off, IRQs pinned
+   to `IRQ_CPU`, noisy services stopped, 10s settling period.
+   See `docs/noise.md` §1 for details.
+
+2. **Cgroup freezing** (`_freeze_cgroups`) — inspired by METRION. Every
+   child cgroup under `/sys/fs/cgroup/` is frozen except those in
+   `ESSENTIAL_CGROUPS`. This prevents daemon wakeups, periodic timers, and
+   desktop processes from perturbing power readings. `user.slice` is kept
+   running so the terminal and script logging are not interrupted.
+
+After the experiment, cgroups are thawed and `_restore_noise` reverts all
+changes.
+
+---
+
+## Consumer-to-Power Matching & Idle Baseline
+
+For each experiment `{N}`:
+
+1. Read the idle window `[start, stress_start)` from `timestamps.csv`.
+2. Compute `idle_mean` = mean of `core_domain_consumption` (falls back to
+   `consumption` if null) across socket records in that window.
+3. Read consumer and socket records in `[stress_start, stress_stop)`.
+4. Join by timestamp — each matched record gets `consumer_consumption`
+   (sum of all consumers at that timestamp) and `consumption` =
+   socket value − `idle_mean`.
+
+Output: `data/validation/{N}.json` — array of `{timestamp, consumer_consumption, consumption}`.
+
+The `consumption` field represents the **workload-only power delta** (METRION
+approach): the power attributed to the stress-ng process should match this
+value, since it is the only significant consumer beyond the idle baseline.
+
+---
+
+## Metric Reports
+
+After plotting, `_report_metrics` writes to `results/metrics`:
+
+1. **Attribution ratio** — `report_overhead.py --no-timestamps` computes
+   the mean of `consumer_consumption / consumption * 100` across all
+   matched records. This is the percentage of the workload delta that
+   scaphandre attributed to the stress-ng process.
+
+2. **Relative error** — `report_error.py --metric relative_error` computes
+   `(consumer_consumption - consumption) / consumption * 100`. This mirrors
+   METRION's error metric (MAPE in the paper).
+
+---
+
+## Data Directory Structure
+
+```
+validation/data/{SYSTEM}/{tag}/
+├── timestamps.csv              Experiment phase timestamps
+├── energy.json                 Raw scaphandre output
+├── log                         Scaphandre stderr
+├── socket/{N}.json             Per-experiment socket-level data
+├── consumer/{N}.json           Per-experiment consumer records
+├── validation/{N}.json         Matched consumer-vs-delta records
+├── host/{N}.json               Per-experiment host-level data
+├── overhead/{N}.json           Per-experiment scaphandre overhead
+├── cores/{id}/{N}.json         Per-experiment per-core data
+├── cores_sum/{N}.json          Sum-of-cores validation
+└── old/                        Archived previous runs
+
+validation/results/{SYSTEM}/{tag}/
+├── metrics                     Attribution ratio + relative error
+├── consumption_*.png           Curated plots
+└── consumption_core_idle_*.png Idle core consumption plot
+```
+
+See `docs/plotting.md` for common plots.
