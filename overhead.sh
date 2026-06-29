@@ -66,9 +66,6 @@ _load_env() {
     PRE_SCAPHANDRE="${PRE_SCAPHANDRE:-120}"
     POST_SCAPHANDRE="${POST_SCAPHANDRE:-120}"
 
-    if [[ -n "${ESSENTIAL_CGROUPS:-}" ]]; then
-        read -ra ESSENTIAL_CGROUPS <<< "$ESSENTIAL_CGROUPS"
-    fi
 }
 
 _estimate_minutes() {
@@ -150,7 +147,8 @@ _freeze_cgroups() {
         for e in "${ESSENTIAL_CGROUPS[@]}"; do
             [[ "$name" == "$e" ]] && continue 2
         done
-        echo 1 | sudo tee "$cg" > /dev/null 2>&1 || true
+        echo $cg
+        echo 1 | tee "$cg" || true
     done
 }
 
