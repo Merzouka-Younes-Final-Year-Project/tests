@@ -130,11 +130,10 @@ _compute_timeout() {
 }
 
 _init_dirs() {
-    mkdir -p ./data/consumer ./data/socket ./data/host ./data/overhead
+    mkdir -p ./data/rapl
 
-    echo "Cleaning up timestamp files and energy data..."
-    > ./data/energy.json
-    rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
+    echo "Cleaning up RAPL data..."
+    rm -f ./data/rapl_raw.json ./data/rapl/*.json 2>/dev/null || true
 }
 
 # ── Cgroup noise reduction ────────────────────────────────────────────────────
@@ -172,9 +171,8 @@ _run_experiment() {
     echo "  [1] Settle before scaphandre (${PRE_SCAPHANDRE}s)..."
     sleep "${PRE_SCAPHANDRE}"
 
-    echo "Starting energy measurement tool (timeout=${timeout}s)..."
-    ./bin/scaphandre json -t "${timeout}" \
-        --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
+    echo "Starting scaphandre (timeout=${timeout}s)..."
+    ./bin/scaphandre json -t "${timeout}" > /dev/null 2>&1 &
     scaphandre_pid=$!
 
     local TS_ENABLE
@@ -200,95 +198,46 @@ _run_experiment() {
 
 # ── Plotting ───────────────────────────────────────────────────────────────────
 
-_run_tag_plots() {
+_rapl_plot() {
     local tag=$1
     shift
     local extra_args=("$@")
     local data_dir="overhead/data/${SYSTEM}/${tag}"
-    [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping plots."; return; }
-    echo "  Plotting $tag..."
-    for metric in socket host; do
-        venv/bin/python scripts/plot.py \
-            --data-dir "$data_dir" \
-            --input-dir "$data_dir/$metric" \
-            --metrics consumption,activation,idle,background \
-            --output "$data_dir/consumption_${metric}.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
-    done
+    [[ -d "$data_dir/rapl" ]] || { echo "  No RAPL data for $tag, skipping plot."; return; }
+    echo "  Plotting RAPL power for $tag..."
     venv/bin/python scripts/plot.py \
         --data-dir "$data_dir" \
-        --input-dir "$data_dir/socket" \
-        --metrics core_domain_consumption,core_domain_background \
-        --output "$data_dir/consumption_core_domain.png" \
-        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
-    for metric in consumer overhead; do
-        venv/bin/python scripts/plot.py \
-            --data-dir "$data_dir" \
-            --input-dir "$data_dir/$metric" \
-            --metrics consumption \
-            --output "$data_dir/consumption_${metric}.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
-    done
-    for core_dir in "$data_dir/cores/"/*/; do
-        [[ -d "$core_dir" && "$core_dir" != "agg" ]] || continue
-        venv/bin/python scripts/plot.py \
-            --data-dir "$data_dir" \
-            --input-dir "$core_dir" \
-            --metrics consumption \
-            --output "$core_dir/consumption.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
-    done
-    venv/bin/python scripts/plot.py \
-        --data-dir "$data_dir" \
-        --input-dir "$data_dir/cores_sum" \
-        --metrics cores_sum,reference \
-        --output "$data_dir/consumption_cores_sum.png" \
-        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
+        --input-dir "$data_dir/rapl" \
+        --metrics power_w \
+        --output "$data_dir/consumption_rapl.png" \
+        "${extra_args[@]+"${extra_args[@]}"}"
 }
 
-_curate_graphs() {
+_curate_rapl() {
     local tag=$1
     local src="overhead/data/${SYSTEM}/${tag}"
     local dst="overhead/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
-    for f in consumption_host.png consumption_socket.png consumption_consumer.png \
-             consumption_overhead.png consumption_core_domain.png; do
-        [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
-    done
-    for metric in consumption; do
-        local idle_core="${IDLE_CPU_ARRAY[0]}"
-        local idle_plot="$src/cores/${idle_core}/${metric}.png"
-        [[ -f "$idle_plot" ]] && cp "$idle_plot" "${dst}/${metric}_core_idle_${idle_core}.png"
-    done
+    [[ -f "$src/consumption_rapl.png" ]] && cp "$src/consumption_rapl.png" "$dst/"
 }
 
 _report_metrics() {
     local tag=$1
     local data_dir="overhead/data/${SYSTEM}/${tag}"
     local results_dir="overhead/results/${SYSTEM}/${tag}"
-    [[ -d "$data_dir/socket" ]] || return 0
+    [[ -d "$data_dir/rapl" ]] || return 0
     mkdir -p "$results_dir"
 
-    # Pre-scan: if any record has null core_domain_consumption, fall back to socket consumption
-    local field="core_domain_consumption"
-    for f in "$data_dir/socket"/*.json; do
-        if jq -e 'any(.core_domain_consumption == null)' "$f" > /dev/null 2>&1; then
-            field="consumption"
-            echo "  core_domain_consumption unavailable, falling back to socket consumption"
-            break
-        fi
-    done
-
-    echo "  Computing overhead metrics (field=$field)..."
+    echo "  Computing overhead metrics..."
     venv/bin/python scripts/report_overhead.py \
         --data-dir "$data_dir" \
-        --input-dir "$data_dir/socket" \
+        --input-dir "$data_dir/rapl" \
         --split-column enable \
         --before-column start \
         --after-column end \
-        --field "$field" \
-        --total-field consumption \
-        --metric all > "$results_dir/metrics" 2>&1 || true
+        --field power_w \
+        --total-field power_w \
+        --metric diff > "$results_dir/metrics" 2>&1 || true
     echo "  → Metrics saved to $results_dir/metrics"
 }
 
@@ -299,8 +248,8 @@ _load_env
 if [[ "${1:-}" == "plot" ]]; then
     shift
     for tag in "${TAGS[@]}"; do
-        _run_tag_plots "$tag" "$@"
-        _curate_graphs "$tag"
+        _rapl_plot "$tag" "$@"
+        _curate_rapl "$tag"
     done
     exit 0
 fi
@@ -356,12 +305,37 @@ for tag in "${TAGS[@]}"; do
 
     echo "start,enable,end" > ./data/timestamps.csv
 
+    echo "Starting RAPL recorder..."
+    venv/bin/python scripts/record_rapl.py ./data/rapl_raw.json &
+    rapl_pid=$!
+
     for i in $(seq 1 "$N"); do
         _run_experiment "$i"
     done
 
-    echo "Extracting..."
-    ./extract.sh
+    echo "Stopping RAPL recorder..."
+    kill -TERM "$rapl_pid" 2>/dev/null || true
+    wait "$rapl_pid" 2>/dev/null || true
+
+    echo "Extracting RAPL data per experiment..."
+    declare -a _start_ts
+    while IFS= read -r _ts; do
+        [[ -n "$_ts" ]] && _start_ts+=("$_ts")
+    done < <(awk -F, 'NR>1 {print $1}' ./data/timestamps.csv)
+
+    for _i in "${!_start_ts[@]}"; do
+        _exp=$(( _i + 1 ))
+        _cur=${_start_ts[$_i]}
+        if (( _i + 1 < ${#_start_ts[@]} )); then
+            _nxt=${_start_ts[$(( _i + 1 ))]}
+        else
+            _nxt=9999999999
+        fi
+        jq --argjson start "$_cur" --argjson end "$_nxt" \
+          '[.[] | select(.timestamp >= $start and .timestamp < $end)]' \
+          ./data/rapl_raw.json > "./data/rapl/$_exp.json" 2>/dev/null || echo "[]" > "./data/rapl/$_exp.json"
+        echo "  Experiment $_exp: $_cur → $_nxt"
+    done
 
     local_data="overhead/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
@@ -372,8 +346,8 @@ for tag in "${TAGS[@]}"; do
     _thaw_cgroups
     _restore_noise
 
-    _run_tag_plots "$tag"
-    _curate_graphs "$tag"
+    _rapl_plot "$tag"
+    _curate_rapl "$tag"
     _report_metrics "$tag"
 
     echo "  → Results saved to $local_data"
