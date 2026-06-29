@@ -10,8 +10,7 @@ after starting scaphandre under minimal-noise conditions.
 
 System noise is reduced by freezing non-essential cgroups in addition to the
 standard noise-reduction steps (stopping services, disabling ASLR, pinning IRQs,
-etc.). The experiment process is moved into an `experiment.scope` cgroup so that
-`user.slice` (the desktop, terminal, SSH session) can also be frozen.
+etc.).
 
 ### Experiment Flow
 
@@ -85,17 +84,13 @@ minimising OS noise during power measurement experiments. Non-essential
 cgroups are frozen to prevent background activity (daemon wakeups, periodic
 timers, desktop processes) from perturbing the power readings.
 
-The script:
-
-1. Creates `/sys/fs/cgroup/experiment.scope` and moves its own process tree
-   into it (keeps the script and scaphandre unfrozen; allows freezing
-   `user.slice` which contains the terminal and SSH session).
-2. Iterates all child cgroups under `/sys/fs/cgroup/`, writing `1` to
-   `cgroup.freeze` for every cgroup not in the essential list.
-3. After the experiment, writes `0` to thaw all cgroups and removes
-   `experiment.scope`.
+The script iterates all child cgroups under `/sys/fs/cgroup/`, writing `1` to
+`cgroup.freeze` for every cgroup not in the essential list. After the
+experiment, it writes `0` to thaw all cgroups.
 
 Essential cgroups (default): `init.scope`, `system.slice`, `user.slice`.
+Because these include `user.slice` (the terminal), the script's own logging
+output is not interrupted.
 
 ### Consumer Extraction
 

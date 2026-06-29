@@ -81,6 +81,7 @@ _load_env() {
 
     CONTENTION_WORKLOAD_CPU="${CONTENTION_WORKLOAD_CPU:-$WORKLOAD_CPU}"
     CONTENTION_TARGET_CPU="${CONTENTION_TARGET_CPU:-${TARGET_CPU:-}}"
+    CONTENTION_MASK="${CONTENTION_MASK:-11}"
     if [[ -z "$CONTENTION_TARGET_CPU" ]]; then
         echo "ERROR: CONTENTION_TARGET_CPU (or TARGET_CPU) is not set in .env"
         exit 1
@@ -559,9 +560,11 @@ for tag in "${TAGS[@]}"; do
     _offline_adjacent
 
     # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
+    local scsi_mask=$(cat /sys/bus/workqueue/devices/scsi_tmf_*/cpumask)
+    local writeback_mask=$(cat /sys/bus/workqueue/devices/writeback/cpumask)
     for wq in /sys/bus/workqueue/devices/scsi_tmf_*/cpumask \
               /sys/bus/workqueue/devices/writeback/cpumask; do
-        echo 11 | sudo tee "$wq" > /dev/null 2>&1 || true
+        echo $CONTENTION_MASK | sudo tee "$wq" > /dev/null 2>&1 || true
     done
 
     # _warmup
@@ -597,6 +600,11 @@ for tag in "${TAGS[@]}"; do
     cp -r ./data/. "$local_data/"
 
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
+
+
+    echo "  Resetting Mask..."
+    echo $scsi_mask | sudo tee /sys/bus/workqueue/devices/scsi_tmf_*/cpumask
+    echo $writeback_mask | sudo tee /sys/bus/workqueue/devices/writeback/cpumask
 
     _online_adjacent
     _restore_noise
