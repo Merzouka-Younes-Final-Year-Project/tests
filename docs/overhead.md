@@ -5,8 +5,8 @@
 ### Rationale
 
 Scaphandre's own power consumption adds to the host total. The overhead test
-measures this by comparing core domain (or socket) power consumption before and
-after starting scaphandre under minimal-noise conditions.
+measures this by comparing total package power (via RAPL) before and after
+starting scaphandre, using an independent RAPL recorder as ground truth.
 
 System noise is reduced by freezing non-essential cgroups in addition to the
 standard noise-reduction steps (stopping services, disabling ASLR, pinning IRQs,
@@ -14,18 +14,21 @@ etc.).
 
 ### Experiment Flow
 
-Each experiment consists of two phases — a baseline settle without scaphandre,
-followed by a settle with scaphandre running:
+A RAPL recorder polls `/sys/class/powercap/intel-rapl:0/energy_uj` at 2s
+intervals for the entire duration. Scaphandre runs only during the "after"
+phase:
 
 ```
 All CPUs capped to min frequency
 Non-essential cgroups frozen
+RAPL recorder started
 │
-├── [start] Baseline settle (PRE_SCAPHANDRE s)
+├── [start] Baseline settle (PRE_SCAPHANDRE s)  ← RAPL recording, no scaphandre
 │
-├── [enable] Scaphandre starts, settle (POST_SCAPHANDRE s)
+├── [enable] Scaphandre starts, settle (POST_SCAPHANDRE s)  ← RAPL + scaphandre
 │
 └── [end]
+RAPL recorder stopped (SIGTERM → flushes JSON)
 ```
 
 Timestamps: `start, enable, end`
@@ -51,29 +54,20 @@ purely about the system's idle power stability with and without the tool.
 ```
 overhead/data/{SYSTEM}/{tag}/
 ├── timestamps.csv              Experiment phase timestamps
-├── energy.json                 Raw scaphandre output
-├── log                         Scaphandre stderr
-├── socket/{N}.json             Per-experiment socket-level data
-├── host/{N}.json               Per-experiment host-level data
-├── consumer/{N}.json           Per-experiment consumer records (empty)
-├── overhead/{N}.json           Per-experiment scaphandre overhead
-├── cores/{id}/{N}.json         Per-experiment per-core data
-├── cores_sum/{N}.json          Sum-of-cores validation
-└── old/                        Archived previous runs
+├── rapl_raw.json               Raw RAPL output (all timestamps, unfiltered)
+├── rapl/{N}.json               Per-experiment windowed RAPL data
+└── consumption_rapl.png        Package power plot with before/after markers
 ```
 
-See `docs/plotting.md` for the common plots (socket, host, consumer, overhead,
-cores, cores_sum).
+See `docs/plotting.md` for the plotting pipeline.
 
 ### Metric Reports
 
-`_report_metrics` runs `report_overhead.py` on the `socket/` data to compare
-power consumption before and after scaphandre starts:
+`_report_metrics` runs `report_overhead.py` on the `rapl/` data to compare
+package power before and after scaphandre starts:
 
-- **Field**: `core_domain_consumption` (fallback to `consumption` if any record
-  has a null core domain value).
-- **Metrics**: percentage (core_domain_consumption / consumption × 100), diff
-  (after - before in watts), relative (diff / before).
+- **Field**: `power_w` (watts, computed from delta energy / delta time).
+- **Metrics**: `diff` (after_mean - before_mean in watts).
 - **Split**: at `enable` column, with `start` as before-column and `end` as
   after-column.
 
@@ -92,14 +86,40 @@ Essential cgroups (default): `init.scope`, `system.slice`, `user.slice`.
 Because these include `user.slice` (the terminal), the script's own logging
 output is not interrupted.
 
-### Consumer Extraction
+### RAPL Recorder
 
-The standard `extract.sh` pipeline runs after each tag. Since no stressors
-are used, `consumer/{N}.json` files will be empty. The `socket/`, `host/`,
-`overhead/`, and `cores/` directories are populated as usual.
+`scripts/record_rapl.py` is a standalone Python script that:
+
+- Opens `/sys/class/powercap/intel-rapl:0/energy_uj` every 2 seconds.
+- Computes instantaneous power (watts) from the microjoule delta.
+- Handles the microjoule counter wraparound via `max_energy_range_uj`.
+- On SIGTERM/SIGINT, flushes all accumulated records as a JSON array to the
+  output file and exits cleanly.
+
+Usage:
+
+```
+python scripts/record_rapl.py <output_path>
+```
+
+The script requires no external dependencies — only the Python standard library.
+
+### Inline Extraction
+
+Instead of calling the shared `extract.sh`, overhead.sh performs its own
+lightweight extraction: for each experiment in `timestamps.csv`, it windows
+`rapl_raw.json` by `[start, next_start)` into `rapl/{N}.json` using `jq`.
+
+### Plotting
+
+A single plot is generated per tag:
+
+- **`consumption_rapl.png`** — aggregated time-series of package power (watts)
+  across all experiments, with vertical lines at the average `start` and
+  `enable` timestamps to show the before/after split.
 
 ### Hardware Context
 
-The core domain power consumption (`core_domain_consumption` in the socket
-record) is the primary metric. If the hardware does not expose per-domain
-power, the script falls back to total socket consumption.
+The primary metric is total package power from the RAPL interface
+(`intel-rapl:0`). This is socket-level power including all domains (cores,
+uncore, etc.).
