@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+# set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
 # contention.sh — Contention resilience experiments
@@ -556,8 +556,8 @@ for tag in "${TAGS[@]}"; do
     _offline_adjacent
 
     # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
-    local scsi_mask=$(cat /sys/bus/workqueue/devices/scsi_tmf_*/cpumask)
-    local writeback_mask=$(cat /sys/bus/workqueue/devices/writeback/cpumask)
+    scsi_mask=$(cat /sys/bus/workqueue/devices/scsi_tmf_*/cpumask)
+    writeback_mask=$(cat /sys/bus/workqueue/devices/writeback/cpumask)
     for wq in /sys/bus/workqueue/devices/scsi_tmf_*/cpumask \
               /sys/bus/workqueue/devices/writeback/cpumask; do
         echo $CONTENTION_MASK | sudo tee "$wq" > /dev/null 2>&1 || true
