@@ -37,6 +37,12 @@ source "$(dirname "$0")/common.sh"
 # ── Contention-specific defaults ────────────────────────────────────────────
 SETTLE=30
 
+ESSENTIAL_CGROUPS=(
+    init.scope
+    system.slice
+    user.slice
+)
+
 TAGS=(
     v_test
     v1
@@ -264,6 +270,48 @@ _init_dirs() {
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json 2>/dev/null || true
 }
 
+# ── Noise reduction helpers ────────────────────────────────────────────────────
+
+_offline_adjacent() {
+    local cpu=$CONTENTION_TARGET_ADJACENT
+    if [[ "$(cat "/sys/devices/system/cpu/cpu${cpu}/online" 2>/dev/null)" == "1" ]]; then
+        echo 0 | sudo tee "/sys/devices/system/cpu/cpu${cpu}/online" > /dev/null 2>&1 || true
+    fi
+}
+
+_online_adjacent() {
+    local cpu=$CONTENTION_TARGET_ADJACENT
+    echo 1 | sudo tee "/sys/devices/system/cpu/cpu${cpu}/online" > /dev/null 2>&1 || true
+}
+
+_OVERHEAD_CGROUP="/sys/fs/cgroup/experiment.scope"
+
+_enter_experiment_cgroup() {
+    sudo mkdir -p "$_OVERHEAD_CGROUP"
+    echo $$ | sudo tee "$_OVERHEAD_CGROUP/cgroup.procs" > /dev/null 2>&1 || true
+}
+
+_freeze_cgroups() {
+    _enter_experiment_cgroup
+    echo "Freezing non-essential cgroups..."
+    for cg in /sys/fs/cgroup/*/cgroup.freeze; do
+        local name
+        name=$(basename "$(dirname "$cg")")
+        for e in "${ESSENTIAL_CGROUPS[@]}"; do
+            [[ "$name" == "$e" ]] && continue 2
+        done
+        echo 1 | sudo tee "$cg" > /dev/null 2>&1 || true
+    done
+}
+
+_thaw_cgroups() {
+    echo "Thawing cgroups..."
+    for cg in /sys/fs/cgroup/*/cgroup.freeze; do
+        echo 0 | sudo tee "$cg" > /dev/null 2>&1 || true
+    done
+    sudo rmdir "$_OVERHEAD_CGROUP" 2>/dev/null || true
+}
+
 _run_experiment() {
     local experiment_index=$1
 
@@ -278,6 +326,8 @@ _run_experiment() {
     local workload_ppid=$!
     local workload_pid=$(tail -1 "./data/workload_pids.txt")
     echo "  Saved Workload PID: pid=$workload_pid, parent=$workload_ppid"
+
+    _offline_adjacent
 
     local TS_START
     TS_START=$(date +%s)
@@ -326,6 +376,8 @@ _run_experiment() {
 
     # ── Write timestamps CSV row ──────────────────────────────────────────────
     echo "${TS_START},${TS_START_TARGET},${TS_STOPPED_TARGET},${TS_STOPPED_WORKLOAD},${TS_END}" >> ./data/timestamps.csv
+
+    _online_adjacent
 
     echo "  Contention Experiment ${experiment_index} done."
 }
@@ -492,6 +544,7 @@ for tag in "${TAGS[@]}"; do
 
     sudo -v
     _reduce_noise
+    _freeze_cgroups
     _init_dirs
 
     # Set ondemand governor and cap all cores to minimum frequency
@@ -510,6 +563,12 @@ for tag in "${TAGS[@]}"; do
             -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
         cpupower -c "$CONTENTION_TARGET_ADJACENT" idle-set --enable-all 0 2>/dev/null || true
     fi
+
+    # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
+    for wq in /sys/bus/workqueue/devices/scsi_tmf_*/cpumask \
+              /sys/bus/workqueue/devices/writeback/cpumask; do
+        echo 11 | sudo tee "$wq" > /dev/null 2>&1 || true
+    done
 
     _warmup
 
@@ -536,6 +595,8 @@ for tag in "${TAGS[@]}"; do
     ./extract.sh
 
     _extract_contention_consumers
+
+    _thaw_cgroups
 
     local_data="contention/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
