@@ -28,15 +28,13 @@ In addition to the general `_reduce_noise` steps, the overhead experiment
 freezes non-essential cgroups to eliminate background OS noise during power
 measurement. This technique is inspired by the **METRION** research paper:
 
-1. Creates `/sys/fs/cgroup/experiment.scope` and moves its own process tree
-   into it — this allows freezing `user.slice` (terminal, SSH session) while
-   keeping the measurement script and scaphandre unfrozen.
-2. Iterates all child cgroups under `/sys/fs/cgroup/`, writing `1` to
+1. Iterates all child cgroups under `/sys/fs/cgroup/`, writing `1` to
    `cgroup.freeze` for every group not in the essential list.
-3. After the experiment, writes `0` to thaw all cgroups and removes
-   `experiment.scope`.
+2. After the experiment, writes `0` to thaw all cgroups.
 
 Essential cgroups (default): `init.scope`, `system.slice`, `user.slice`.
+Because these include `user.slice` (the terminal), the script's own logging
+output is not interrupted.
 
 No warmup is performed — the system reaches thermal equilibrium during the
 cgroup freeze and noise-reduction setup.

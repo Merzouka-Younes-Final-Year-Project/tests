@@ -44,8 +44,6 @@ TAGS=(
 
 RESERVED_BIN_NAMES=(scaphandre v2)
 
-_OVERHEAD_CGROUP="/sys/fs/cgroup/experiment.scope"
-
 # ─── Load .env ────────────────────────────────────────────────────────────────
 
 _load_env() {
@@ -161,7 +159,6 @@ _thaw_cgroups() {
     for cg in /sys/fs/cgroup/*/cgroup.freeze; do
         echo 0 | sudo tee "$cg" > /dev/null 2>&1 || true
     done
-    sudo rmdir "$_OVERHEAD_CGROUP" 2>/dev/null || true
 }
 
 # ── Experiment ─────────────────────────────────────────────────────────────────

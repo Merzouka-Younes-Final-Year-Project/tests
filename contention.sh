@@ -285,8 +285,6 @@ _online_adjacent() {
     echo 1 | sudo tee "/sys/devices/system/cpu/cpu${cpu}/online" > /dev/null 2>&1 || true
 }
 
-_OVERHEAD_CGROUP="/sys/fs/cgroup/experiment.scope"
-
 _freeze_cgroups() {
     echo "Freezing non-essential cgroups..."
     for cg in /sys/fs/cgroup/*/cgroup.freeze; do
@@ -304,7 +302,6 @@ _thaw_cgroups() {
     for cg in /sys/fs/cgroup/*/cgroup.freeze; do
         echo 0 | sudo tee "$cg" > /dev/null 2>&1 || true
     done
-    sudo rmdir "$_OVERHEAD_CGROUP" 2>/dev/null || true
 }
 
 _run_experiment() {
