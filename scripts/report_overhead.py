@@ -54,6 +54,8 @@ def main():
                    help="JSON field name for scaphandre consumption (default: consumption)")
     p.add_argument("--total-field", default="total",
                    help="JSON field name for host total power (default: total)")
+    p.add_argument("--no-timestamps", action="store_true",
+                   help="Skip timestamp-based windowing, average all records")
     p.add_argument("--metric", choices=["percentage", "diff", "relative", "all"], default="percentage",
                    help="percentage: field/total*100; diff: after - before; relative: diff / before; all: reports all three")
     args = p.parse_args()
@@ -61,12 +63,14 @@ def main():
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
 
-    ts_csv = data_dir / "timestamps.csv"
-    needed_columns = [args.before_column, args.split_column]
-    if args.after_column:
-        needed_columns.append(args.after_column)
+    ts_data = {}
+    if not args.no_timestamps:
+        ts_csv = data_dir / "timestamps.csv"
+        needed_columns = [args.before_column, args.split_column]
+        if args.after_column:
+            needed_columns.append(args.after_column)
 
-    ts_data = read_timestamps_csv(ts_csv, needed_columns)
+        ts_data = read_timestamps_csv(ts_csv, needed_columns)
 
     if ts_data:
         before_values = ts_data[args.before_column]
