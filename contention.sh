@@ -507,10 +507,8 @@ for tag in "${TAGS[@]}"; do
 
     # Set ondemand governor and cap all cores to minimum frequency
     # except target CPU and its adjacent SMT sibling
-    echo "  Setting ondemand governor, capping all cores to freq $(( HW_FREQ_MAX_MHZ / 2 ))MHz, disabling C-states across the system..."
-    cpupower frequency-set -g ondemand -u "$(( HW_FREQ_MAX_MHZ / 2 ))MHz" -d "$(( HW_FREQ_MAX_MHZ / 2 ))MHz"
-    cpupower frequency-info
-    exit
+    echo "  Setting ondemand governor, capping all cores to freq $(( HW_FREQ_MIN_MHZ ))MHz, disabling C-states across the system..."
+    cpupower frequency-set -g ondemand -u "$(( HW_FREQ_MIN_MHZ ))MHz" -d "$(( HW_FREQ_MIN_MHZ ))MHz"
     cpupower idle-set -D 0 2>/dev/null || true
 
     echo "  Exempting target cpu and adjacent cpu from frequency and C-state policy"
