@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Compute overhead metrics and before/after comparisons for Scaphandre.
 
-For each experiment JSON file containing field and total-field per record,
-samples can optionally be split at a timestamp column. Reports overhead
-percentage (field/total*100), raw diff (after_mean - before_mean), and/or
-relative diff (diff / before_mean).
+For each experiment JSON file containing field and optionally total-field per
+record, samples can be split at a timestamp column. Reports overhead percentage
+(field/total*100), raw diff (after_mean - before_mean), and/or relative diff
+(diff / before_mean).
 
 Usage:
-  python scripts/report_overhead.py --input-dir data/overhead
-  python scripts/report_overhead.py --data-dir data --input-dir data/overhead --metric all
+  python scripts/report_overhead.py --input-dir data/overhead --metrics percentage
+  python scripts/report_overhead.py --input-dir data/overhead --metrics diff,relative
+  python scripts/report_overhead.py --data-dir data --input-dir data/overhead --metrics percentage,diff
 """
 from __future__ import annotations
 
@@ -52,13 +53,22 @@ def main():
                    help="Column marking the end of the after window (default: unset = no upper bound)")
     p.add_argument("--field", default="consumption",
                    help="JSON field name for scaphandre consumption (default: consumption)")
-    p.add_argument("--total-field", default="total",
-                   help="JSON field name for host total power (default: total)")
+    p.add_argument("--total-field", default=None,
+                   help="JSON field name for host total power (required when 'percentage' in --metrics)")
     p.add_argument("--no-timestamps", action="store_true",
                    help="Skip timestamp-based windowing, average all records")
-    p.add_argument("--metric", choices=["percentage", "diff", "relative", "all"], default="percentage",
-                   help="percentage: field/total*100; diff: after - before; relative: diff / before; all: reports all three")
+    p.add_argument("--metrics", default="percentage",
+                   type=lambda s: [m.strip() for m in s.split(",")],
+                   help="Comma-separated: percentage, diff, relative")
     args = p.parse_args()
+
+    valid_metrics = {"percentage", "diff", "relative"}
+    for m in args.metrics:
+        if m not in valid_metrics:
+            p.error(f"Unknown metric '{m}'. Choose from: {', '.join(sorted(valid_metrics))}")
+
+    if "percentage" in args.metrics and args.total_field is None:
+        p.error("--total-field is required when 'percentage' is in --metrics")
 
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
@@ -116,64 +126,66 @@ def main():
                 after_ts = after_values[idx]
                 after_elapsed = after_ts - before_ts
 
-            before_values_list = []
-            after_values_list = []
+            needs_total = "percentage" in args.metrics
+
+            before_vals = []
+            after_vals = []
             before_pcts = []
             after_pcts = []
             for item in data:
                 ts = item.get("timestamp")
                 cons = item.get(args.field)
-                total = item.get(args.total_field)
-                if ts is None or cons is None or total is None or total == 0:
+                if ts is None or cons is None:
                     continue
+                if needs_total:
+                    total = item.get(args.total_field)
+                    if total is None or total == 0:
+                        continue
+                    pct = float(cons) / float(total) * 100
                 cons_f = float(cons)
-                pct = cons_f / float(total) * 100
                 elapsed = int(ts) - before_ts
                 if elapsed < split_elapsed:
-                    before_values_list.append(cons_f)
-                    before_pcts.append(pct)
+                    before_vals.append(cons_f)
+                    if needs_total:
+                        before_pcts.append(pct)
                 elif after_elapsed is None or elapsed < after_elapsed:
-                    after_values_list.append(cons_f)
-                    after_pcts.append(pct)
+                    after_vals.append(cons_f)
+                    if needs_total:
+                        after_pcts.append(pct)
 
-            if not before_values_list or not after_values_list:
+            if not before_vals or not after_vals:
                 print(f"Warning: experiment {exp_num} has empty before or after window, skipping")
                 continue
 
-            before_mean = statistics.mean(before_values_list)
-            after_mean = statistics.mean(after_values_list)
-            before_pct_mean = statistics.mean(before_pcts)
-            after_pct_mean = statistics.mean(after_pcts)
+            before_mean = statistics.mean(before_vals)
+            after_mean = statistics.mean(after_vals)
             diff_val = after_mean - before_mean
             relative_val = diff_val / before_mean if before_mean != 0 else None
-
             diff_str = f"{diff_val:+.4f}"
+            rel_str = f"{relative_val:+.4f}" if relative_val is not None else "N/A"
 
-            base_str = (f"Experiment {exp_num}: before_pct={before_pct_mean:.2f}%  "
-                        f"after_pct={after_pct_mean:.2f}%  "
-                        f"before_mean={before_mean:.4f}  after_mean={after_mean:.4f}")
+            parts = [f"Experiment {exp_num}:"]
 
-            if args.metric == "percentage":
-                print(f"Experiment {exp_num}: before_overhead={before_pct_mean:.2f}%  "
-                      f"after_overhead={after_pct_mean:.2f}%")
-            elif args.metric == "diff":
-                print(f"Experiment {exp_num}: before_mean={before_mean:.4f}  "
-                      f"after_mean={after_mean:.4f}  diff={diff_str}")
-            elif args.metric == "relative":
-                rel_str = f"{relative_val:+.4f}" if relative_val is not None else "N/A"
-                print(f"Experiment {exp_num}: before_mean={before_mean:.4f}  "
-                      f"after_mean={after_mean:.4f}  relative={rel_str}")
-            elif args.metric == "all":
-                rel_str = f"{relative_val:+.4f}" if relative_val is not None else "N/A"
-                print(f"Experiment {exp_num}: before_overhead={before_pct_mean:.2f}%  "
-                      f"after_overhead={after_pct_mean:.2f}%  "
-                      f"diff={diff_str}  relative={rel_str}")
+            if "percentage" in args.metrics:
+                before_pct_mean = statistics.mean(before_pcts)
+                after_pct_mean = statistics.mean(after_pcts)
+                parts.append(f"before_overhead={before_pct_mean:.2f}%")
+                parts.append(f"after_overhead={after_pct_mean:.2f}%")
+                all_before_pcts.append(before_pct_mean)
+                all_after_pcts.append(after_pct_mean)
 
-            all_before_pcts.append(before_pct_mean)
-            all_after_pcts.append(after_pct_mean)
-            all_diffs.append(diff_val)
-            if relative_val is not None:
-                all_relatives.append(relative_val)
+            if "diff" in args.metrics or "relative" in args.metrics:
+                parts.append(f"before_mean={before_mean:.4f}")
+                parts.append(f"after_mean={after_mean:.4f}")
+            if "diff" in args.metrics:
+                parts.append(f"diff={diff_str}")
+                all_diffs.append(diff_val)
+            if "relative" in args.metrics:
+                parts.append(f"relative={rel_str}")
+                if relative_val is not None:
+                    all_relatives.append(relative_val)
+
+            print("  ".join(parts))
 
         else:
             # No timestamps: original all-records behavior
@@ -198,12 +210,12 @@ def main():
             raise SystemExit("No valid experiments.")
 
         print(f"\n--- Aggregate Results ({len(all_diffs)} experiments) ---")
-        if args.metric in ("percentage", "all"):
+        if "percentage" in args.metrics:
             print(f"Average before_overhead: {statistics.mean(all_before_pcts):.2f}%")
             print(f"Average after_overhead:  {statistics.mean(all_after_pcts):.2f}%")
-        if args.metric in ("diff", "all"):
+        if "diff" in args.metrics:
             print(f"Average diff: {statistics.mean(all_diffs):+.4f}")
-        if args.metric in ("relative", "all") and all_relatives:
+        if "relative" in args.metrics and all_relatives:
             print(f"Average relative: {statistics.mean(all_relatives):+.4f}")
     else:
         if not all_before_pcts:

@@ -236,8 +236,7 @@ _report_metrics() {
         --before-column start \
         --after-column end \
         --field power_w \
-        --total-field power_w \
-        --metric diff > "$results_dir/metrics" 2>&1 || true
+        --metrics diff > "$results_dir/metrics" 2>&1 || true
     echo "  → Metrics saved to $results_dir/metrics"
 }
 
