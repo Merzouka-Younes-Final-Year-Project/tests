@@ -168,6 +168,7 @@ _run_experiment() {
 
     local TS_START
     TS_START=$(date +%s)
+
     echo "  [1] Settle before scaphandre (${PRE_SCAPHANDRE}s)..."
     sleep "${PRE_SCAPHANDRE}"
 
@@ -184,13 +185,14 @@ _run_experiment() {
     echo "  [2] Scaphandre started, settle (${POST_SCAPHANDRE}s)..."
     sleep "${POST_SCAPHANDRE}"
 
-    local TS_END
-    TS_END=$(date +%s)
-
     echo "Waiting for scaphandre to finish..."
     wait "$scaphandre_pid" 2>/dev/null || true
     kill -0 "$scaphandre_pid" 2>/dev/null && kill -9 "$scaphandre_pid" 2>/dev/null || true
     wait "$scaphandre_pid" 2>/dev/null || true
+
+    local TS_END
+    TS_END=$(date +%s)
+
 
     echo "${TS_START},${TS_ENABLE},${TS_END}" >> ./data/timestamps.csv
     echo "  Overhead Experiment ${experiment_index} done."
