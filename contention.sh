@@ -409,42 +409,31 @@ _curate_graphs() {
 _report_metrics() {
     local tag=$1
     local data_dir="contention/data/${SYSTEM}/${tag}"
-    local metrics_file="contention/results/${SYSTEM}/${tag}/metrics"
-    [[ -d "$data_dir/consumer" ]] || return 0
-    mkdir -p "contention/results/${SYSTEM}/${tag}"
+    local results_dir="contention/results/${SYSTEM}/${tag}"
+    [[ -d "$data_dir/consumers" ]] || return 0
+    mkdir -p "$results_dir"
 
-    {
-        echo "=== Phase transition: start -> start_target ==="
-        venv/bin/python scripts/report_error.py \
-            --data-dir "$data_dir" \
-            --input-dir "$data_dir/consumer" \
-            --split-column start_target \
-            --before-column start \
-            --after-column stopped_target \
-            --metric all 2>&1 || true
+    echo "  Computing start error..."
+    venv/bin/python scripts/report_error.py \
+        --data-dir "$data_dir" \
+        --input-dir "$data_dir/consumers" \
+        --split-column start_target \
+        --before-column start \
+        --after-column stopped_target \
+        --field workload_consumption \
+        --metric all > "$results_dir/start_error" 2>&1 || true
+    echo "  → Start error saved to $results_dir/start_error"
 
-        echo ""
-        echo "=== Phase transition: start_target -> stopped_target ==="
-        venv/bin/python scripts/report_error.py \
-            --data-dir "$data_dir" \
-            --input-dir "$data_dir/consumer" \
-            --split-column stopped_target \
-            --before-column start_target \
-            --after-column stopped_workload \
-            --metric all 2>&1 || true
-
-        echo ""
-        echo "=== Phase transition: stopped_target -> stopped_workload ==="
-        venv/bin/python scripts/report_error.py \
-            --data-dir "$data_dir" \
-            --input-dir "$data_dir/consumer" \
-            --split-column stopped_workload \
-            --before-column stopped_target \
-            --after-column end \
-            --metric all 2>&1 || true
-    } > "$metrics_file"
-
-    echo "  → Metrics saved to $metrics_file"
+    echo "  Computing stop error..."
+    venv/bin/python scripts/report_error.py \
+        --data-dir "$data_dir" \
+        --input-dir "$data_dir/consumers" \
+        --split-column stopped_target \
+        --before-column start_target \
+        --after-column stopped_workload \
+        --field workload_consumption \
+        --metric all > "$results_dir/stop_error" 2>&1 || true
+    echo "  → Stop error saved to $results_dir/stop_error"
 }
 
 # ─── Entry point ──────────────────────────────────────────────────────────────

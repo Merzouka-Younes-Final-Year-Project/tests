@@ -92,12 +92,11 @@ cores, cores_sum).
 
 ### Metric Reports
 
-`_report_metrics` calls `report_error.py` three times to compare adjacent
-phases via the `--split-column`, `--before-column`, and `--after-column` flags:
+`_report_metrics` calls `report_error.py` twice on PID-matched `consumers/`
+data to compare `workload_consumption` before and after key transitions:
 
-1. **start → start_target** (`--split-column start_target --before-column start --after-column stopped_target`): compares the workload-alone baseline against the contention window.
-2. **start_target → stopped_target** (`--split-column stopped_target --before-column start_target --after-column stopped_workload`): compares contention against post-target-stop recovery (C-state effect).
-3. **stopped_target → stopped_workload** (`--split-column stopped_workload --before-column stopped_target --after-column end`): compares C-state recovery against full idle.
+1. **start_error** (`--split-column start_target --before-column start --after-column stopped_target --field workload_consumption`): compares the workload-alone baseline against the contention window.
+2. **stop_error** (`--split-column stopped_target --before-column start_target --after-column stopped_workload --field workload_consumption`): compares the contention window against the post-target-stop recovery.
 
 ### Consumer Extraction
 

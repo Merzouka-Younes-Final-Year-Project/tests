@@ -55,6 +55,8 @@ def main():
                    help="Column marking the start of the before window (default: start)")
     p.add_argument("--after-column", default=None,
                    help="Column marking the end of the after window (default: unset = no upper bound)")
+    p.add_argument("--field", default="consumption",
+                   help="JSON field name for power consumption values (default: consumption)")
     p.add_argument("--metric", choices=["mape", "diff", "welch", "all"], default="mape",
                    help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test")
     args = p.parse_args()
@@ -110,7 +112,7 @@ def main():
         before, after = [], []
         for item in data:
             ts = item.get("timestamp")
-            cons = item.get("consumption")
+            cons = item.get(args.field)
             if ts is None or cons is None:
                 continue
             elapsed = int(ts) - before_ts
