@@ -98,32 +98,33 @@ def main():
     if not json_files:
         raise SystemExit(f"No numeric JSON files found in {input_dir}")
 
-    min_exp = int(json_files[0].stem)
-
     all_before_pcts: list[float] = []
     all_after_pcts: list[float] = []
     all_diffs: list[float] = []
     all_relatives: list[float] = []
 
-    for json_file in json_files:
+    for ts_idx, json_file in enumerate(json_files):
         exp_num = int(json_file.stem)
 
-        with open(json_file) as f:
-            data = json.load(f)
+        try:
+            with open(json_file) as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"Warning: experiment {exp_num} has invalid JSON, skipping")
+            continue
 
         if has_timestamps:
-            idx = exp_num - min_exp
-            if idx >= len(before_values):
-                print(f"Warning: no timestamp for experiment {exp_num}, skipping")
+            if ts_idx >= len(before_values):
+                print(f"Warning: no timestamp row for experiment {exp_num} (file #{ts_idx}), skipping")
                 continue
 
-            before_ts = before_values[idx]
-            split_ts = split_values[idx]
+            before_ts = before_values[ts_idx]
+            split_ts = split_values[ts_idx]
             split_elapsed = split_ts - before_ts
 
             after_elapsed = None
             if after_values:
-                after_ts = after_values[idx]
+                after_ts = after_values[ts_idx]
                 after_elapsed = after_ts - before_ts
 
             needs_total = "percentage" in args.metrics
