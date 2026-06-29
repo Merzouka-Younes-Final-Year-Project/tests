@@ -57,14 +57,14 @@ def main():
                    help="Column marking the end of the after window (default: unset = no upper bound)")
     p.add_argument("--field", default="consumption",
                    help="JSON field name for power consumption values (default: consumption)")
-    p.add_argument("--field2", default=None,
-                   help="JSON field name for the second field in relative_error (default: same as --field)")
+    p.add_argument("--reference", default=None,
+                   help="JSON field name for the reference (ground truth) in relative_error (default: same as --field)")
     p.add_argument("--metric", choices=["mape", "diff", "welch", "all", "relative_error"], default="mape",
-                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test; relative_error: (field - field2) / field2 * 100 averaged across all records")
+                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test; relative_error: (reference - field) / reference * 100 averaged across all records, also reports MAPE (absolute value)")
     args = p.parse_args()
 
-    if args.field2 is None:
-        args.field2 = args.field
+    if args.reference is None:
+        args.reference = args.field
 
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
@@ -87,23 +87,26 @@ def main():
             errors = []
             for item in data:
                 f1 = item.get(args.field)
-                f2 = item.get(args.field2)
+                f2 = item.get(args.reference)
                 if f1 is None or f2 is None or f2 == 0:
                     continue
-                errors.append((float(f1) - float(f2)) / float(f2) * 100)
+                rel_err = (float(f2) - float(f1)) / float(f2) * 100
+                errors.append(rel_err)
 
             if not errors:
                 print(f"Warning: experiment {exp_num} has no valid records, skipping")
                 continue
 
             mean_err = statistics.mean(errors)
+            mean_mape = statistics.mean(abs(e) for e in errors)
             all_errors.append(mean_err)
-            print(f"Experiment {exp_num}: relative_error={mean_err:.2f}%  (n={len(errors)})")
+            print(f"Experiment {exp_num}: relative_error={mean_err:.2f}%  mape={mean_mape:.2f}%  (n={len(errors)})")
 
         if not all_errors:
             raise SystemExit("No valid experiments.")
         print(f"\n--- Aggregate Results ({len(all_errors)} experiments) ---")
-        print(f"Average relative_error: {statistics.mean(all_errors):.2f}%")
+        print(f"Average signed relative_error: {statistics.mean(all_errors):.2f}%")
+        print(f"Average MAPE: {statistics.mean(abs(e) for e in all_errors):.2f}%")
         return
 
     needed_columns = [args.before_column, args.split_column]

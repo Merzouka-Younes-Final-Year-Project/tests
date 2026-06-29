@@ -391,7 +391,7 @@ _report_metrics() {
             --data-dir "$data_dir" \
             --input-dir "$validation_dir" \
             --field consumer_consumption \
-            --field2 consumption \
+            --reference consumption \
             --metric relative_error 2>&1 || true
     } > "$results_dir/metrics"
     echo "  → Metrics saved to $results_dir/metrics"
