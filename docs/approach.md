@@ -223,8 +223,6 @@ Each tag corresponds to a Git tag in the Scaphandre source repository. If the co
 ./compare.sh plot     # regenerate plots only
 ```
 
-**Randomised schedule:** Rather than running all N experiments of version 1 then all N of version 2, `compare.sh` builds a shuffled sequence of `N` v1 slots and `N` v2 slots (e.g. `[1,2,1,1,2,...]`) using a fixed random seed (default `SEED=42` for reproducibility). Each version still runs its experiments with the same Scaphandre instance open for the full block, but the order in which the two version blocks appear in real time is shuffled. This means that if the system is slightly warmer at minute 60 than at minute 0, both versions are equally likely to be measured in the warm and cool periods.
-
 **Pipeline per version:**
 1. Run CPU warmup.
 2. Reset data directory.
