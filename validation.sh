@@ -481,6 +481,7 @@ for tag in "${TAGS[@]}"; do
     local_data="validation/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
     cp -r ./data/. "$local_data/"
+    ./cleanup.sh
 
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
