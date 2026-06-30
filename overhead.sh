@@ -125,10 +125,6 @@ _ensure_binaries() {
     _overhead_restore_repo
 }
 
-_compute_timeout() {
-    echo $(( 2 + N * ( PRE_SCAPHANDRE + POST_SCAPHANDRE ) + 30 ))
-}
-
 _init_dirs() {
     mkdir -p ./data/rapl
 
@@ -171,6 +167,7 @@ _run_experiment() {
     echo "  [1] Settle before scaphandre (${PRE_SCAPHANDRE}s)..."
     sleep "${PRE_SCAPHANDRE}"
 
+    timeout=${POST_SCAPHANDRE}
     echo "Starting scaphandre (timeout=${timeout}s)..."
     ./bin/scaphandre json -t "${timeout}" > /dev/null 2>&1 &
     scaphandre_pid=$!
@@ -301,7 +298,6 @@ for tag in "${TAGS[@]}"; do
 
     # No warmup per spec
 
-    timeout=$(_compute_timeout)
 
     echo "start,enable,end" > ./data/timestamps.csv
 
