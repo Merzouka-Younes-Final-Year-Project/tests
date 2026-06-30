@@ -38,7 +38,7 @@ ESSENTIAL_CGROUPS=(
 )
 
 TAGS=(
-    # v_test
+    v_test
     v1
 )
 
