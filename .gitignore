@@ -10,4 +10,4 @@ bin/
 formula/data/
 formula/archive/data
 **/__pycache__/
-docs/validation_*
+**/thesis
