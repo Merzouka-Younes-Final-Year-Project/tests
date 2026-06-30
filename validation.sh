@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+# set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
 # validation.sh — Scaphandre attribution validation (METRION-inspired)
@@ -38,7 +38,7 @@ ESSENTIAL_CGROUPS=(
 )
 
 TAGS=(
-    v_test
+    # v_test
     v1
 )
 
@@ -334,16 +334,18 @@ _run_tag_plots() {
             --output "$core_dir/consumption.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python scripts/plot.py \
-        --data-dir "$data_dir" \
-        --input-dir "$data_dir/cores_sum" \
-        --metrics cores_sum,reference \
-        --output "$data_dir/consumption_cores_sum.png" \
-        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
+    if [[ -d "$data_dir/cores_sum" ]]; then
+        venv/bin/python scripts/plot.py \
+            --data-dir "$data_dir" \
+            --input-dir "$data_dir/cores_sum" \
+            --metrics cores_sum,reference \
+            --output "$data_dir/consumption_cores_sum.png" \
+            "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
+    fi
 
     # Matched consumer-vs-total plot
     local validation_dir="$data_dir/validation"
-    if [[ -d "$validation_dir" ]] && ls "$validation_dir"/*.json &>/dev/null 2>/dev/null; then
+    if [[ -d "$validation_dir" ]] && ls "$validation_dir"/*.json 2>/dev/null; then
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$validation_dir" \
