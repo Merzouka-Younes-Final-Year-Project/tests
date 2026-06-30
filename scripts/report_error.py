@@ -14,6 +14,8 @@ import json
 import statistics
 from pathlib import Path
 
+from stats_utils import robust_mean
+
 # SciPy is required for Welch's t-test
 try:
     from scipy import stats
@@ -49,6 +51,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", default="data")
     p.add_argument("--input-dir", required=True)
+    p.add_argument("--iqr-factor", default=1.5, type=float,
+                   help="IQR multiplier for outlier removal in robust mean (default: 1.5)")
     p.add_argument("--split-column", default="enabled",
                    help="Column to split samples at (default: enabled)")
     p.add_argument("--before-column", default="start",
@@ -101,8 +105,8 @@ def main():
                 print(f"Warning: experiment {exp_num} has no valid records, skipping")
                 continue
 
-            mean_err = statistics.mean(errors)
-            mean_mape = statistics.mean(abs(e) for e in errors)
+            mean_err = robust_mean(errors, args.iqr_factor)
+            mean_mape = robust_mean([abs(e) for e in errors], args.iqr_factor)
             all_errors.append(mean_err)
             print(f"Experiment {exp_num}: relative_error={mean_err:.2f}%  mape={mean_mape:.2f}%  (n={len(errors)})")
 
@@ -176,8 +180,8 @@ def main():
                   f"(before: {len(before)}, after: {len(after)}). Skipping.")
             continue
 
-        before_mean = statistics.mean(before)
-        after_mean  = statistics.mean(after)
+        before_mean = robust_mean(before, args.iqr_factor)
+        after_mean  = robust_mean(after, args.iqr_factor)
         
         diff_val = after_mean - before_mean
         diffs.append(diff_val)

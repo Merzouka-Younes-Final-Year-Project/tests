@@ -18,6 +18,8 @@ import json
 import statistics
 from pathlib import Path
 
+from stats_utils import robust_mean
+
 
 def read_lines(path: Path) -> list[str]:
     if not path.exists():
@@ -55,6 +57,8 @@ def main():
                    help="JSON field name for scaphandre consumption (default: consumption)")
     p.add_argument("--total-field", default=None,
                    help="JSON field name for host total power (required when 'percentage' in --metrics)")
+    p.add_argument("--iqr-factor", default=1.5, type=float,
+                   help="IQR multiplier for outlier removal in robust mean (default: 1.5)")
     p.add_argument("--no-timestamps", action="store_true",
                    help="Skip timestamp-based windowing, average all records")
     p.add_argument("--metrics", default="percentage",
@@ -158,8 +162,8 @@ def main():
                 print(f"Warning: experiment {exp_num} has empty before or after window, skipping")
                 continue
 
-            before_mean = statistics.mean(before_vals)
-            after_mean = statistics.mean(after_vals)
+            before_mean = robust_mean(before_vals, args.iqr_factor)
+            after_mean = robust_mean(after_vals, args.iqr_factor)
             diff_val = after_mean - before_mean
             relative_val = diff_val / before_mean if before_mean != 0 else None
             diff_str = f"{diff_val:+.4f}"
@@ -168,8 +172,8 @@ def main():
             parts = [f"Experiment {exp_num}:"]
 
             if "percentage" in args.metrics:
-                before_pct_mean = statistics.mean(before_pcts)
-                after_pct_mean = statistics.mean(after_pcts)
+                before_pct_mean = robust_mean(before_pcts, args.iqr_factor)
+                after_pct_mean = robust_mean(after_pcts, args.iqr_factor)
                 parts.append(f"before_overhead={before_pct_mean:.2f}%")
                 parts.append(f"after_overhead={after_pct_mean:.2f}%")
                 all_before_pcts.append(before_pct_mean)
@@ -202,7 +206,7 @@ def main():
                 print(f"Warning: experiment {exp_num} has no valid records, skipping")
                 continue
 
-            mean_pct = statistics.mean(percentages)
+            mean_pct = robust_mean(percentages, args.iqr_factor)
             all_before_pcts.append(mean_pct)
             print(f"Experiment {exp_num}: overhead={mean_pct:.2f}%  (n={len(percentages)})")
 

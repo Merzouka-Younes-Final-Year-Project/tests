@@ -49,6 +49,21 @@ noise-reduction setup and cgroup freeze.
 
 ---
 
+## Usage
+
+```bash
+./validation.sh <N>               # Run N experiments per tag (full pipeline)
+./validation.sh plot [ARGS]       # Re-generate plots from existing data
+./validation.sh extract           # Re-extract validation entries and recompute
+                                  # metrics from existing socket/consumer data
+                                  # without re-running experiments
+```
+
+`extract` is useful when iterating on the matching logic or IQR parameters
+without re-running the entire experiment pipeline.
+
+---
+
 ## Noise Reduction
 
 The script applies two layers of noise reduction:
@@ -74,8 +89,11 @@ changes.
 For each experiment `{N}`:
 
 1. Read the idle window `[start, stress_start)` from `timestamps.csv`.
-2. Compute `idle_mean` = mean of `core_domain_consumption` (falls back to
-   `consumption` if null) across socket records in that window.
+2. Compute `idle_mean` = **robust mean (IQR-based)** of
+   `core_domain_consumption` (falls back to `consumption` if null) across
+   socket records in that window. Outliers beyond Q1 − 1.5×IQR and
+   Q3 + 1.5×IQR (Tukey's fences) are removed before averaging, preventing
+   transient power spikes from skewing the baseline.
 3. Read consumer and socket records in `[stress_start, stress_stop)`.
 4. Join by timestamp — each matched record gets `consumer_consumption`
    (sum of all consumers at that timestamp) and `consumption` =
@@ -95,14 +113,15 @@ After plotting, `_report_metrics` writes to `results/metrics`:
 
 1. **Attribution ratio** — `report_overhead.py --no-timestamps` computes
    the mean of `consumer_consumption / consumption * 100` across all
-   matched records. This is the percentage of the workload delta that
-   scaphandre attributed to the stress-ng process.
+   matched records. Per-experiment means use the IQR robust mean to
+   discard outlier readings before averaging (configurable via
+   `--iqr-factor`, default 1.5).
 
 2. **Relative error & MAPE** — `report_error.py --metric relative_error` computes
    `(reference - field) / reference * 100` per record (i.e.
    `(consumption - consumer_consumption) / consumption * 100`), averaged across
-   the stress window. Both signed relative_error and absolute (MAPE) are reported.
-   This mirrors METRION's error metric.
+   the stress window using the same IQR robust mean. Both signed relative_error
+   and absolute (MAPE) are reported. This mirrors METRION's error metric.
 
 ---
 

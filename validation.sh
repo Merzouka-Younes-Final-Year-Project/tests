@@ -196,7 +196,7 @@ _run_experiment() {
 # ── Consumer-to-power matching ────────────────────────────────────────────────
 
 _extract_validation_consumers() {
-    local data_dir="./data"
+    local data_dir="${1:-./data}"
     echo "Extracting validation consumer-to-power matches..."
 
     mkdir -p "$data_dir/validation/old"
@@ -247,11 +247,17 @@ _extract_validation_consumers() {
         [[ -f "$data_dir/consumer/${exp_num}.json" ]] || continue
         [[ -f "$data_dir/socket/${exp_num}.json" ]] || continue
 
-        # Compute idle baseline: mean of total_field in [start, stress_start)
+        # Compute idle baseline: robust mean (IQR) of total_field in [start, stress_start)
         local idle_mean
-        idle_mean=$(jq --argjson st "$t_start" --argjson ss "$s_start" --arg total "$total_field" \
-          '[.[] | select(.timestamp >= $st and .timestamp < $ss) | .[$total]] | if length > 0 then add / length else 0 end' \
-          "$data_dir/socket/${exp_num}.json")
+        idle_mean=$(python3 -c "
+import json, sys
+sys.path.insert(0, 'scripts')
+from stats_utils import robust_mean
+with open('$data_dir/socket/${exp_num}.json') as f:
+    data = json.load(f)
+vals = [r.get('$total_field') for r in data if $t_start <= r.get('timestamp', 0) < $s_start and r.get('$total_field') is not None]
+print(robust_mean(vals))
+")
 
         # Join consumer and socket records by timestamp within [stress_start, stress_stop),
         # subtract idle baseline from consumption to get workload-only power delta
@@ -407,6 +413,21 @@ if [[ "${1:-}" == "plot" ]]; then
     exit 0
 fi
 
+if [[ "${1:-}" == "extract" ]]; then
+    shift
+    for tag in "${TAGS[@]}"; do
+        d="validation/data/${SYSTEM}/${tag}"
+        if [[ ! -d "$d" ]]; then
+            echo "No data for $tag at $d, skipping"
+            continue
+        fi
+        echo "=== Re-extracting validation for $tag ==="
+        _extract_validation_consumers "$d"
+        _report_metrics "$tag"
+    done
+    exit 0
+fi
+
 N=${1:-1}
 if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
     echo "Usage: $0 <N>  or  $0 plot [plot-args]"
@@ -476,7 +497,7 @@ for tag in "${TAGS[@]}"; do
     echo "Extracting..."
     ./extract.sh
 
-    _extract_validation_consumers
+    _extract_validation_consumers "./data"
 
     local_data="validation/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
