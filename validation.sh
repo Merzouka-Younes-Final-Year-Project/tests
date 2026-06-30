@@ -39,7 +39,7 @@ ESSENTIAL_CGROUPS=(
 
 TAGS=(
     v_test
-    v1
+    # v1
 )
 
 RESERVED_BIN_NAMES=(scaphandre v2)
