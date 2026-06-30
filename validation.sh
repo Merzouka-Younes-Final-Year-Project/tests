@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+# set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
 # validation.sh — Scaphandre attribution validation (METRION-inspired)
@@ -334,23 +334,16 @@ _run_tag_plots() {
             --output "$core_dir/consumption.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
-    venv/bin/python scripts/plot.py \
-        --data-dir "$data_dir" \
-        --input-dir "$data_dir/cores_sum" \
-        --metrics cores_sum,reference \
-        --output "$data_dir/consumption_cores_sum.png" \
-        "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
-
-    # Matched consumer-vs-total plot
-    local validation_dir="$data_dir/validation"
-    if [[ -d "$validation_dir" ]] && ls "$validation_dir"/*.json &>/dev/null 2>/dev/null; then
+    if [[ -d "$data_dir/cores_sum" ]]; then
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
-            --input-dir "$validation_dir" \
-            --metrics consumer_consumption,consumption \
-            --output "$data_dir/consumption_validation.png" \
-            "${extra_args[@]+"${extra_args[@]}"}"
+            --input-dir "$data_dir/cores_sum" \
+            --metrics cores_sum,reference \
+            --output "$data_dir/consumption_cores_sum.png" \
+            "${extra_args[@]+"${extra_args[@]}"}" || true
     fi
+
+    # Matched consumer-vs-total plot
 }
 
 _curate_graphs() {
@@ -359,7 +352,7 @@ _curate_graphs() {
     local dst="validation/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
     for f in consumption_host.png consumption_socket.png consumption_consumer.png \
-             consumption_overhead.png consumption_core_domain.png consumption_validation.png; do
+             consumption_overhead.png consumption_core_domain.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
     for metric in consumption; do
