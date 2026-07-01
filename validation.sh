@@ -42,7 +42,7 @@ ESSENTIAL_CGROUPS=(
 )
 
 TAGS=(
-    # v_test
+    v_test
     v1
 )
 
@@ -313,13 +313,14 @@ print(robust_mean(vals))
         group_by(.timestamp / 2 | floor) |
         map(
             (.[0].timestamp / 2 | floor * 2) as $bucket |
+            (first($sockets[] | select((.timestamp / 2 | floor * 2) == $bucket)) // null) as $sock |
+            ($sock // {}) as $s |
             {
                 timestamp: $bucket,
                 consumer_consumption: (map(.consumption) | add),
-                consumption: (
-                    (first($sockets[] | select((.timestamp / 2 | floor * 2) == $bucket) | .[$total]) // 0)
-                    - $idle
-                )
+                consumption: (($s[$total] // 0) - $idle),
+                consumption_core: (if $s.core_domain_consumption == null then null else $s.core_domain_consumption - $idle end),
+                consumption_socket: (if $s.consumption == null then null else $s.consumption - $idle end)
             }
         )
         ' \
