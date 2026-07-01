@@ -109,6 +109,180 @@ _check_governor() {
     fi
 }
 
+# ─── Turbo boost helpers ─────────────────────────────────────────────────────
+
+# MSR used to disable/enable Intel Turbo Boost at the hardware level.
+# Bit 38 of IA32_MISC_ENABLE (MSR 0x1a0): set = turbo disabled, clear = turbo enabled.
+readonly _MSR_IA32_MISC_ENABLE=0x1a0
+readonly _MSR_TURBO_DISABLE_BIT=$((1 << 38))
+
+_get_scaling_driver() {
+    cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver 2>/dev/null || echo "unknown"
+}
+
+_turbo_boost_supported() {
+    cpupower frequency-info 2>/dev/null | grep -A2 "boost state support" | grep -q "Supported: yes"
+}
+
+_turbo_boost_active() {
+    cpupower frequency-info 2>/dev/null | grep -A2 "boost state support" | grep -q "Active: yes"
+}
+
+_disable_turbo_boost_msr() {
+    if ! command -v rdmsr &>/dev/null || ! command -v wrmsr &>/dev/null; then
+        echo "ERROR: turbo boost is still active but rdmsr/wrmsr are not available"
+        exit 1
+    fi
+
+    if [[ ! -e /dev/cpu/0/msr ]]; then
+        sudo modprobe msr || {
+            echo "ERROR: failed to load msr kernel module"
+            exit 1
+        }
+    fi
+    if [[ ! -e /dev/cpu/0/msr ]]; then
+        echo "ERROR: /dev/cpu/0/msr not available after loading msr module"
+        exit 1
+    fi
+
+    local cpu val dec new_val
+    local max_cpu
+    max_cpu=$(($(nproc --all) - 1))
+    echo "    Disabling turbo boost via MSR IA32_MISC_ENABLE bit 38 on CPUs 0..${max_cpu}"
+    for cpu in $(seq 0 "$max_cpu"); do
+        val=$(sudo rdmsr -p"$cpu" "$_MSR_IA32_MISC_ENABLE" 2>/dev/null) || {
+            echo "ERROR: failed to read MSR $_MSR_IA32_MISC_ENABLE on CPU $cpu"
+            exit 1
+        }
+        dec=$((0x$val))
+        new_val=$((dec | _MSR_TURBO_DISABLE_BIT))
+        sudo wrmsr -p "$cpu" "$_MSR_IA32_MISC_ENABLE" "0x$(printf '%x' "$new_val")" || {
+            echo "ERROR: failed to write MSR $_MSR_IA32_MISC_ENABLE on CPU $cpu"
+            exit 1
+        }
+    done
+}
+
+_enable_turbo_boost_msr() {
+    if ! command -v rdmsr &>/dev/null || ! command -v wrmsr &>/dev/null; then
+        return 0
+    fi
+    if [[ ! -e /dev/cpu/0/msr ]]; then
+        return 0
+    fi
+
+    local cpu val dec new_val
+    local max_cpu
+    max_cpu=$(($(nproc --all) - 1))
+    for cpu in $(seq 0 "$max_cpu"); do
+        val=$(sudo rdmsr -p"$cpu" "$_MSR_IA32_MISC_ENABLE" 2>/dev/null) || continue
+        dec=$((0x$val))
+        new_val=$((dec & ~_MSR_TURBO_DISABLE_BIT))
+        sudo wrmsr -p "$cpu" "$_MSR_IA32_MISC_ENABLE" "0x$(printf '%x' "$new_val")" 2>/dev/null || true
+    done
+}
+
+_disable_acpi_cpufreq_boost() {
+    local global_boost="/sys/devices/system/cpu/cpufreq/boost"
+    local f
+
+    # Prefer the global acpi-cpufreq boost control.
+    if [[ -w "$global_boost" ]]; then
+        echo 0 | sudo tee "$global_boost" >/dev/null
+        return 0
+    fi
+
+    # Fall back to per-policy boost controls if the global one is absent.
+    for f in /sys/devices/system/cpu/cpufreq/policy*/boost; do
+        if [[ -w "$f" ]]; then
+            echo 0 | sudo tee "$f" >/dev/null
+            return 0
+        fi
+    done
+
+    # No writable control found.
+    if _turbo_boost_supported; then
+        echo "ERROR: acpi-cpufreq reports turbo boost is supported but no sysfs control is available"
+        exit 1
+    else
+        echo "    acpi-cpufreq turbo boost not supported on this system; skipping"
+    fi
+}
+
+_disable_turbo_boost() {
+    local driver
+    driver=$(_get_scaling_driver)
+    echo "  Disabling turbo boost (scaling driver: $driver)"
+
+    case "$driver" in
+        intel_pstate)
+            if [[ -w /sys/devices/system/cpu/intel_pstate/no_turbo ]]; then
+                echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null
+            else
+                echo "ERROR: intel_pstate driver active but /sys/devices/system/cpu/intel_pstate/no_turbo is not writable"
+                exit 1
+            fi
+            ;;
+        acpi-cpufreq)
+            _disable_acpi_cpufreq_boost
+            ;;
+        unknown)
+            echo "ERROR: could not determine cpufreq scaling driver"
+            exit 1
+            ;;
+        *)
+            echo "WARNING: unsupported cpufreq driver '$driver'; skipping turbo boost disable"
+            ;;
+    esac
+
+    sleep 1
+    if _turbo_boost_active; then
+        echo "    WARNING: turbo boost still reported active; trying MSR fallback"
+        _disable_turbo_boost_msr
+        sleep 1
+        if _turbo_boost_active; then
+            echo "ERROR: turbo boost still reported active after MSR disable"
+            exit 1
+        fi
+    fi
+
+    echo "    Turbo boost disabled."
+}
+
+_enable_turbo_boost() {
+    local driver
+    driver=$(_get_scaling_driver)
+    echo "  Re-enabling turbo boost (scaling driver: $driver)"
+
+    case "$driver" in
+        intel_pstate)
+            if [[ -w /sys/devices/system/cpu/intel_pstate/no_turbo ]]; then
+                echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null
+            fi
+            ;;
+        acpi-cpufreq)
+            local global_boost="/sys/devices/system/cpu/cpufreq/boost"
+            local f
+            if [[ -w "$global_boost" ]]; then
+                echo 1 | sudo tee "$global_boost" >/dev/null
+            else
+                for f in /sys/devices/system/cpu/cpufreq/policy*/boost; do
+                    if [[ -w "$f" ]]; then
+                        echo 1 | sudo tee "$f" >/dev/null
+                        break
+                    fi
+                done
+            fi
+            ;;
+        *)
+            echo "WARNING: unsupported cpufreq driver '$driver'; skipping turbo boost re-enable"
+            ;;
+    esac
+
+    # Clear the MSR turbo-disable bit in case the MSR fallback was used.
+    _enable_turbo_boost_msr
+}
+
 # ─── System noise reduction / restore ─────────────────────────────────────────
 
 _reduce_noise() {
@@ -119,8 +293,8 @@ _reduce_noise() {
     sudo swapoff -a
     echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
     echo 0 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
+    _disable_turbo_boost
     echo userspace | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
-    echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
     if command -v brightnessctl &>/dev/null; then
         brightnessctl set "10%" 2>/dev/null || true
         pkill -SIGRTMIN+1 i3blocks 2>/dev/null || true
@@ -137,8 +311,13 @@ _reduce_noise() {
 _restore_noise() {
     echo "=== Restoring system ==="
     echo 2 | sudo tee /proc/sys/kernel/randomize_va_space >/dev/null
-    echo 0 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null 2>/dev/null || true
+    _enable_turbo_boost
     cpupower idle-set --enable-all 2>/dev/null || true
+
+    # Ensure hardware limits are populated; read them if the caller hasn't already.
+    if [[ -z "${HW_FREQ_MIN_MHZ}" || -z "${HW_FREQ_MAX_MHZ}" ]]; then
+        _read_hw_freq "${WORKLOAD_CPU:-0}"
+    fi
     echo "  Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
     cpupower frequency-set -g performance \
         -d "${HW_FREQ_MIN_MHZ}MHz" \

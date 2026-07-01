@@ -516,9 +516,10 @@ for tag in "${TAGS[@]}"; do
     _init_dirs
 
     # Set ondemand governor and cap all cores to minimum frequency
-    # except the validation stressor CPU and its adjacent SMT sibling
-    echo "  Setting ondemand governor, capping all cores to freq $(( HW_FREQ_MIN_MHZ ))MHz, disabling C-states across the system..."
-    cpupower frequency-set -g ondemand -u "$(( HW_FREQ_MIN_MHZ ))MHz" -d "$(( HW_FREQ_MIN_MHZ ))MHz"
+    # except the validation stressor CPU and its adjacent SMT siblings
+    freq=$(( HW_FREQ_MAX_MHZ / 2 ))
+    echo "  Setting ondemand governor, capping all cores to freq ${freq}MHz, disabling C-states across the system..."
+    cpupower frequency-set -g ondemand -u "${freq}MHz" -d "${freq}MHz"
     cpupower idle-set -D 0 2>/dev/null || true
 
     echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
