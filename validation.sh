@@ -14,15 +14,19 @@
 #
 # Required .env variables:
 #   SYSTEM            — hardware identifier, used in output paths
-#   WORKLOAD_CPU      — core index of stressor
+#   WORKLOAD_CPU      — fallback default for VALIDATION_WORKLOAD_CPU
 #   IDLE_CPUS         — idle CPU list
 #   IRQ_CPU           — IRQ sink CPU
 #
 # Optional .env variables:
-#   VALIDATION_PRE_STRESS  — idle before/after stress (default: 60)
-#   VALIDATION_OBSERVATION — stress observation window (default: 60)
-#   ESSENTIAL_CGROUPS      — cgroups to exclude from freezing
-#                            default: init.scope system.slice user.slice
+#   VALIDATION_WORKLOAD_CPU — CPU for the validation stressor; this core and
+#                              its auto-detected SMT sibling are left uncapped
+#                              under the ondemand governor while all others are
+#                              capped to min freq. Defaults to WORKLOAD_CPU.
+#   VALIDATION_PRE_STRESS   — idle before/after stress (default: 60)
+#   VALIDATION_OBSERVATION  — stress observation window (default: 60)
+#   ESSENTIAL_CGROUPS       — cgroups to exclude from freezing
+#                             default: init.scope system.slice user.slice
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
@@ -61,7 +65,26 @@ _load_env() {
 
     _parse_idle_cpus
     _compute_masks
-    _read_hw_freq "$WORKLOAD_CPU"
+
+    VALIDATION_WORKLOAD_CPU="${VALIDATION_WORKLOAD_CPU:-$WORKLOAD_CPU}"
+    [[ "$VALIDATION_WORKLOAD_CPU" =~ ^[0-9]+$ ]] || {
+        echo "ERROR: VALIDATION_WORKLOAD_CPU must be a single integer"; exit 1;
+    }
+    _read_hw_freq "$VALIDATION_WORKLOAD_CPU"
+
+    # Auto-detect SMT sibling of the validation stressor CPU (left uncapped
+    # and taken offline during experiments, then brought back online).
+    local siblings
+    siblings=$(cat "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
+    if [[ -z "$siblings" ]]; then
+        echo "ERROR: Cannot read thread_siblings_list for CPU ${VALIDATION_WORKLOAD_CPU}."
+        exit 1
+    fi
+    VALIDATION_WORKLOAD_ADJACENT=$(echo "$siblings" | tr ',' '\n' | grep -v "^${VALIDATION_WORKLOAD_CPU}$" | head -1)
+    if [[ -z "$VALIDATION_WORKLOAD_ADJACENT" ]]; then
+        echo "WARNING: CPU ${VALIDATION_WORKLOAD_CPU} has no SMT sibling."
+        VALIDATION_WORKLOAD_ADJACENT="$VALIDATION_WORKLOAD_CPU"
+    fi
 
     VALIDATION_PRE_STRESS="${VALIDATION_PRE_STRESS:-60}"
     VALIDATION_OBSERVATION="${VALIDATION_OBSERVATION:-60}"
@@ -157,6 +180,18 @@ _thaw_cgroups() {
     done
 }
 
+_offline_adjacent() {
+    local cpu=$VALIDATION_WORKLOAD_ADJACENT
+    if [[ "$(cat "/sys/devices/system/cpu/cpu${cpu}/online" 2>/dev/null)" == "1" ]]; then
+        echo 0 | sudo tee "/sys/devices/system/cpu/cpu${cpu}/online" > /dev/null 2>&1 || true
+    fi
+}
+
+_online_adjacent() {
+    local cpu=$VALIDATION_WORKLOAD_ADJACENT
+    echo 1 | sudo tee "/sys/devices/system/cpu/cpu${cpu}/online" > /dev/null 2>&1 || true
+}
+
 # ── Experiment ─────────────────────────────────────────────────────────────────
 
 _run_experiment() {
@@ -169,10 +204,10 @@ _run_experiment() {
     echo "  [1] Idle baseline (${VALIDATION_PRE_STRESS}s)..."
     sleep "${VALIDATION_PRE_STRESS}"
 
-    echo "  [2] Starting stress-ng on CPU ${WORKLOAD_CPU} (${VALIDATION_OBSERVATION}s)..."
+    echo "  [2] Starting stress-ng on CPU ${VALIDATION_WORKLOAD_CPU} (${VALIDATION_OBSERVATION}s)..."
     taskset -c 0 \
         ./stress-ng \
-        -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
+        -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${VALIDATION_WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_pid=$!
     local TS_STRESS_START
     TS_STRESS_START=$(date +%s)
@@ -442,14 +477,14 @@ echo "Archiving existing data and results..."
 _archive_all_existing "validation"
 
 _check_governor
-_check_isolcpus
+_check_isolcpus "$VALIDATION_WORKLOAD_CPU"
 
 ESTIMATED=$(_estimate_minutes "$N")
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Validation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
-echo "  Timings: PRE_STRESS=${VALIDATION_PRE_STRESS}s  OBSERVATION=${VALIDATION_OBSERVATION}s"
+echo "  System: ${SYSTEM}  |  Workload CPU: ${VALIDATION_WORKLOAD_CPU}  |  Workload Adjacent: ${VALIDATION_WORKLOAD_ADJACENT}"
+    echo "  Timings: PRE_STRESS=${VALIDATION_PRE_STRESS}s  OBSERVATION=${VALIDATION_OBSERVATION}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
@@ -474,6 +509,24 @@ for tag in "${TAGS[@]}"; do
     _reduce_noise
     _freeze_cgroups
     _init_dirs
+
+    # Set ondemand governor and cap all cores to minimum frequency
+    # except the validation stressor CPU and its adjacent SMT sibling
+    echo "  Setting ondemand governor, capping all cores to freq $(( HW_FREQ_MIN_MHZ ))MHz, disabling C-states across the system..."
+    cpupower frequency-set -g ondemand -u "$(( HW_FREQ_MIN_MHZ ))MHz" -d "$(( HW_FREQ_MIN_MHZ ))MHz"
+    cpupower idle-set -D 0 2>/dev/null || true
+
+    echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
+    cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
+        -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+    cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
+
+    if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
+        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
+            -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
+    fi
+    _offline_adjacent
 
     # No warmup — system should be idle
 
@@ -509,6 +562,7 @@ for tag in "${TAGS[@]}"; do
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
     _thaw_cgroups
+    _online_adjacent
     _restore_noise
 
     _run_tag_plots "$tag"

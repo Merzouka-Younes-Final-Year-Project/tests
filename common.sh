@@ -84,12 +84,13 @@ _read_hw_freq() {
 
 _check_isolcpus() {
     local isolated nohz
+    local hint_cpu="${1:-${WORKLOAD_CPU}}"
     isolated=$(cat /sys/devices/system/cpu/isolated 2>/dev/null | tr -d '\n' || true)
     nohz=$(cat /sys/devices/system/cpu/nohz_full 2>/dev/null | tr -d '\n' || true)
     if [[ -z "$isolated" ]] || [[ -z "$nohz" ]]; then
         echo "ERROR: isolcpus/nohz_full not configured."
         echo "  Add to GRUB_CMDLINE_LINUX in /etc/default/grub:"
-        echo "    isolcpus=${WORKLOAD_CPU} nohz_full=${WORKLOAD_CPU} rcu_nocbs=${WORKLOAD_CPU}"
+        echo "    isolcpus=${hint_cpu} nohz_full=${hint_cpu} rcu_nocbs=${hint_cpu}"
         echo "  Then: sudo grub2-mkconfig -o /boot/grub2/grub.cfg && reboot"
         exit 1
     fi
