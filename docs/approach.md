@@ -85,8 +85,12 @@ Before every experiment run, the scripts apply a systematic set of noise-reducti
 
 - **Noisy system services are stopped** — this includes `irqbalance`, `thermald`, `NetworkManager`, `bluetooth`, `cron`, `avahi-daemon`, `snapd`, `systemd-timesyncd`, and others that cause background CPU wakeups or frequency changes.
 - **IRQ affinity is pinned** — all hardware interrupts are routed exclusively to `IRQ_CPU` (CPU 0), keeping the workload and idle cores free of interrupt-driven wakeups.
-- **CPU governor set to `performance`** — disables dynamic frequency scaling on all cores.
-- **Turbo boost disabled** — prevents the CPU from exceeding the locked frequency.
+- **CPU governor set to `userspace`** — disables dynamic frequency scaling on all cores.
+- **Turbo boost disabled** — prevents the CPU from exceeding the locked frequency. The
+  disable is driver-aware: `intel_pstate/no_turbo = 1` for the `intel_pstate` driver,
+  `/sys/devices/system/cpu/cpufreq/boost = 0` for `acpi-cpufreq`. The scripts verify the
+  boost state via `cpupower frequency-info` and fall back to setting MSR `IA32_MISC_ENABLE`
+  bit 38 if sysfs control alone does not disable it.
 - **Workload core frequency locked** to `FREQUENCY` (2800 MHz) — ensures the stressor always runs at the same frequency, making energy readings directly comparable across experiments.
 - **Page cache dropped** (`/proc/sys/vm/drop_caches`) and ASLR disabled — reduces memory-related variation between runs.
 - **10-second settling period** after applying the above changes, before experiments begin.

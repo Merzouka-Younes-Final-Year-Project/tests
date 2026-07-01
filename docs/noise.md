@@ -11,14 +11,20 @@ starting measurements. See `docs/approach.md` §4 for the full list of steps:
 - Page cache dropped (`drop_caches = 3`)
 - ASLR disabled (`randomize_va_space = 0`)
 - All CPUs set to `userspace` governor, frequency locked at `$FREQUENCY` MHz
-- Turbo boost disabled (`intel_pstate/no_turbo = 1`)
+- Turbo boost disabled — driver-aware:
+  - `intel_pstate`: `/sys/devices/system/cpu/intel_pstate/no_turbo = 1`
+  - `acpi-cpufreq`: `/sys/devices/system/cpu/cpufreq/boost = 0`
+  - Verifies via `cpupower frequency-info`; if still active, falls back to MSR
+    `IA32_MISC_ENABLE` bit 38 (`rdmsr`/`wrmsr`)
 - All hardware IRQs pinned to `IRQ_CPU` via `/proc/irq/*/smp_affinity`
 - Screen brightness reduced to 10%
 - 10-second settling period before experiments begin
 
 After the experiment, `_restore_noise` reverses all changes: restores ASLR,
-re-enables turbo, sets `performance` governor at full hardware range, restores
-IRQ affinity to all CPUs, restarts services, and re-enables swap.
+re-enables turbo via the same driver-specific path (and clears the MSR disable
+bit if the MSR fallback was used), sets `performance` governor at the full
+hardware range, restores IRQ affinity to all CPUs, restarts services, and
+re-enables swap.
 
 ## 2. Script-Specific Techniques
 

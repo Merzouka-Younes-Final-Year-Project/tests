@@ -69,9 +69,9 @@ without re-running the entire experiment pipeline.
 The script applies two layers of noise reduction:
 
 1. **General** (`_reduce_noise` from `common.sh`) — frequency locked at
-   `$FREQUENCY` MHz, turbo disabled, ASLR disabled, swap off, IRQs pinned
-   to `IRQ_CPU`, noisy services stopped, 10s settling period.
-   See `docs/noise.md` §1 for details.
+   `$FREQUENCY` MHz, turbo disabled (driver-aware, with MSR fallback), ASLR
+   disabled, swap off, IRQs pinned to `IRQ_CPU`, noisy services stopped, 10s
+   settling period. See `docs/noise.md` §1 for details.
 
 2. **Cgroup freezing** (`_freeze_cgroups`) — inspired by METRION. Every
    child cgroup under `/sys/fs/cgroup/` is frozen except those in
@@ -81,6 +81,21 @@ The script applies two layers of noise reduction:
 
 After the experiment, cgroups are thawed and `_restore_noise` reverts all
 changes.
+
+### Validation-Specific Frequency Capping
+
+After `_reduce_noise` locks the experiment core to `$FREQUENCY` MHz, the
+validation pipeline switches the system to the `ondemand` governor and caps
+**all non-workload cores** to half the hardware maximum frequency
+(`HW_FREQ_MAX_MHZ / 2`). The validation stressor CPU
+(`VALIDATION_WORKLOAD_CPU`) and its auto-detected SMT sibling
+(`VALIDATION_WORKLOAD_ADJACENT`) are exempted from this cap and keep the full
+hardware range (`HW_FREQ_MIN_MHZ` – `HW_FREQ_MAX_MHZ`). C-states are disabled
+system-wide (`cpupower idle-set -D 0`), then re-enabled only on the two exempt
+cores.
+
+This reduces background power variability while still allowing the workload
+under test to scale its frequency.
 
 ---
 
