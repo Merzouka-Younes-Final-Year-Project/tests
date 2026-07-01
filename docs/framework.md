@@ -65,6 +65,17 @@ IF POSSIBLE LOOK AT GRAPHS AND ADD APPROPRIATE FIGURE TITLES
 {YOU CAN YOU THE DOCUMENTATION IN ./dvfs.md and the script in ../dvfs.sh AS REFERENCES}
 {THE INTEL SYSTEM WAS USED TO RUN THIS}
 ### Experiment
+As you can see in the bar plot below, the power consumed by the system in high frequency is much 
+greater than that for low frequency. The bar plot below is the energy consumed by the system when 
+running at maximum frequency vs that consumed when running at half the frequency for double 
+the duration. This goes to show that considering frequency is very important for accurate power 
+attribution.
+{
+YOU CAN VIEW THE ENERGY-DIFF EXPERIMENT OF DVFS FOR DETAILS ABOUT THE EXPERIMENT, MAKE SURE 
+MY DESCRIPTION IS CORRECT.
+THE PLOT IS IN
+./thesis/dvfs/v_test/contribution_high_vs_low_energy_diff.png
+}
 ### Expectation
 ### Results
 As shown in the graphs the original version of Scaphandre incorrectly attributes more power to 
