@@ -208,13 +208,17 @@ _run_experiment() {
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${VALIDATION_WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid=$!
+    _record_stressor_pid "tmp_pid" "${VALIDATION_WORKLOAD_CPU}"
+    local stress_ppid=$!
+    local stress_pid
+    stress_pid=$(tail -1 "./data/tmp_pid.txt")
     local TS_STRESS_START
     TS_STRESS_START=$(date +%s)
 
     sleep "${VALIDATION_OBSERVATION}"
 
-    kill "$stress_pid" 2>/dev/null || true
+
+    kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
     wait "$stress_pid" 2>/dev/null || true
     local TS_STRESS_STOP
     TS_STRESS_STOP=$(date +%s)
