@@ -42,7 +42,8 @@ ESSENTIAL_CGROUPS=(
 )
 
 TAGS=(
-    v_test
+    # v_ebpf_vis
+    # v_validation
     v1
 )
 
@@ -93,7 +94,7 @@ _load_env() {
 
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
-    local per_experiment=$(( VALIDATION_PRE_STRESS + VALIDATION_OBSERVATION + VALIDATION_PRE_STRESS ))
+    local per_experiment=$(( VALIDATION_PRE_STRESS + VALIDATION_OBSERVATION + 10 + VALIDATION_PRE_STRESS ))
     local per_tag=$(( n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -205,7 +206,27 @@ _run_experiment() {
     echo "  [1] Idle baseline (${VALIDATION_PRE_STRESS}s)..."
     sleep "${VALIDATION_PRE_STRESS}"
 
-    echo "  [2] Starting stress-ng on CPU ${VALIDATION_WORKLOAD_CPU} (${VALIDATION_OBSERVATION}s)..."
+    local TS_STRESS_START
+    TS_STRESS_START=$(date +%s)
+
+    local observation
+    observation=$(( VALIDATION_OBSERVATION + 10 ))
+    echo "  [2] Starting stress-ng on CPU ${VALIDATION_WORKLOAD_CPU} (${observation}s)..."
+
+    echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
+    cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
+        -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
+    cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
+
+    if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
+        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
+            -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
+        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
+    fi
+
+    sleep 10
+
+    echo "Starting workload..."
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${VALIDATION_WORKLOAD_CPU}" --cpu-method prime -q &
@@ -213,8 +234,6 @@ _run_experiment() {
     local stress_ppid=$!
     local stress_pid
     stress_pid=$(tail -1 "./data/tmp_pid.txt")
-    local TS_STRESS_START
-    TS_STRESS_START=$(date +%s)
 
     sleep "${VALIDATION_OBSERVATION}"
 
@@ -247,12 +266,12 @@ _extract_validation_consumers() {
     # Determine total field: prefer core_domain_consumption, fall back to socket consumption
     local total_field="consumption"
     local sample_socket
-    sample_socket=$(ls "$data_dir/socket"/*.json 2>/dev/null | head -1)
-    if [[ -n "$sample_socket" ]]; then
-        if jq -e 'any(.core_domain_consumption != null)' "$sample_socket" > /dev/null 2>&1; then
-            total_field="core_domain_consumption"
-        fi
-    fi
+    # sample_socket=$(ls "$data_dir/socket"/*.json 2>/dev/null | head -1)
+    # if [[ -n "$sample_socket" ]]; then
+    #     if jq -e 'any(.core_domain_consumption != null)' "$sample_socket" > /dev/null 2>&1; then
+    #         total_field="core_domain_consumption"
+    #     fi
+    # fi
 
     # Read timestamps: start, stress_start, stress_stop
     local start_ts=() stress_start_ts=() stress_stop_ts=()
@@ -478,7 +497,6 @@ if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
 fi
 
 _ensure_binaries
-
 echo "Archiving existing data and results..."
 _archive_all_existing "validation"
 
@@ -524,17 +542,17 @@ for tag in "${TAGS[@]}"; do
     cpupower frequency-set -g ondemand -u "${freq}MHz" -d "${freq}MHz"
     cpupower idle-set -D 0 2>/dev/null || true
 
+    # _offline_adjacent
     echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
     cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
-        -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+        -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
     cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
 
     if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
         cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
-            -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+            -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
         cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
     fi
-    _offline_adjacent
 
     # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
     echo "Removing extra noise from CPUs to system CPUs..."
@@ -577,7 +595,7 @@ for tag in "${TAGS[@]}"; do
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
     _thaw_cgroups
-    _online_adjacent
+    # _online_adjacent
     _restore_noise
 
     _run_tag_plots "$tag"
