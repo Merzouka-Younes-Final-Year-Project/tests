@@ -1,0 +1,100 @@
+[
+  {
+    "timestamp": 1783016596,
+    "consumer_consumption": 2894288.5,
+    "consumption": -3787676.769230768,
+    "consumption_core": -26643897.769230768,
+    "consumption_socket": -3787676.769230768
+  },
+  {
+    "timestamp": 1783016600,
+    "consumer_consumption": 2961220.5,
+    "consumption": -3809600.769230768,
+    "consumption_core": -26649814.769230768,
+    "consumption_socket": -3809600.769230768
+  },
+  {
+    "timestamp": 1783016604,
+    "consumer_consumption": 2964122.8,
+    "consumption": -3840736.769230768,
+    "consumption_core": -26623518.769230768,
+    "consumption_socket": -3840736.769230768
+  },
+  {
+    "timestamp": 1783016608,
+    "consumer_consumption": 2953819.0,
+    "consumption": -3868148.769230768,
+    "consumption_core": -26661103.769230768,
+    "consumption_socket": -3868148.769230768
+  },
+  {
+    "timestamp": 1783016612,
+    "consumer_consumption": 2963972.2,
+    "consumption": -3856530.769230768,
+    "consumption_core": -26666589.769230768,
+    "consumption_socket": -3856530.769230768
+  },
+  {
+    "timestamp": 1783016616,
+    "consumer_consumption": 2935515.5,
+    "consumption": -3825346.769230768,
+    "consumption_core": -26653687.769230768,
+    "consumption_socket": -3825346.769230768
+  },
+  {
+    "timestamp": 1783016620,
+    "consumer_consumption": 2929148.0,
+    "consumption": -3821692.769230768,
+    "consumption_core": -26590218.769230768,
+    "consumption_socket": -3821692.769230768
+  },
+  {
+    "timestamp": 1783016624,
+    "consumer_consumption": 2960911.2,
+    "consumption": -3867308.769230768,
+    "consumption_core": -26653985.769230768,
+    "consumption_socket": -3867308.769230768
+  },
+  {
+    "timestamp": 1783016628,
+    "consumer_consumption": 2221068.0,
+    "consumption": -3823062.769230768,
+    "consumption_core": -26647256.769230768,
+    "consumption_socket": -3823062.769230768
+  },
+  {
+    "timestamp": 1783016632,
+    "consumer_consumption": 2955745.2,
+    "consumption": -3845808.769230768,
+    "consumption_core": -26634602.769230768,
+    "consumption_socket": -3845808.769230768
+  },
+  {
+    "timestamp": 1783016636,
+    "consumer_consumption": 2975554.2,
+    "consumption": -3717072.769230768,
+    "consumption_core": -26614946.769230768,
+    "consumption_socket": -3717072.769230768
+  },
+  {
+    "timestamp": 1783016640,
+    "consumer_consumption": 2953037.2,
+    "consumption": -3849572.769230768,
+    "consumption_core": -26662431.769230768,
+    "consumption_socket": -3849572.769230768
+  },
+  {
+    "timestamp": 1783016644,
+    "consumer_consumption": 2958145.8,
+    "consumption": -3885116.769230768,
+    "consumption_core": -26655192.769230768,
+    "consumption_socket": -3885116.769230768
+  },
+  {
+    "timestamp": 1783016648,
+    "consumer_consumption": 2948766.5,
+    "consumption": -3893796.769230768,
+    "consumption_core": -26664041.769230768,
+    "consumption_socket": -3893796.769230768
+  }
+]

@@ -1,0 +1,128 @@
+[
+    {
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2894288.5,
+  "timestamp": 1783016596.670169,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2961220.5,
+  "timestamp": 1783016600.6552627,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2964122.8,
+  "timestamp": 1783016604.6421003,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2953819.0,
+  "timestamp": 1783016608.6269321,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2963972.2,
+  "timestamp": 1783016612.610155,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2935515.5,
+  "timestamp": 1783016616.6299212,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2929148.0,
+  "timestamp": 1783016620.6689076,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2960911.2,
+  "timestamp": 1783016624.6548998,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2221068.0,
+  "timestamp": 1783016628.6418574,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2955745.2,
+  "timestamp": 1783016632.6299014,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2975554.2,
+  "timestamp": 1783016636.6193547,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2953037.2,
+  "timestamp": 1783016640.6104436,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2958145.8,
+  "timestamp": 1783016644.5962262,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+},
+{
+  "exe": "/usr/bin/stress-ng",
+  "pid": 145902,
+  "consumption": 2948766.5,
+  "timestamp": 1783016648.5844183,
+  "core_times_process_ns": null,
+  "core_times_total_ns": null,
+  "core_times_proportion": null
+}
+]

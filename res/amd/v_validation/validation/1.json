@@ -1,0 +1,86 @@
+[
+  {
+    "timestamp": 1783016318,
+    "consumer_consumption": 4811248.0,
+    "consumption": -3802790.333333332,
+    "consumption_core": -25428438.333333332,
+    "consumption_socket": -3802790.333333332
+  },
+  {
+    "timestamp": 1783016324,
+    "consumer_consumption": 4928851.5,
+    "consumption": -25671590.333333332,
+    "consumption_core": null,
+    "consumption_socket": null
+  },
+  {
+    "timestamp": 1783016328,
+    "consumer_consumption": 4700628.0,
+    "consumption": -3854138.333333332,
+    "consumption_core": -25425204.333333332,
+    "consumption_socket": -3854138.333333332
+  },
+  {
+    "timestamp": 1783016332,
+    "consumer_consumption": 4617719.5,
+    "consumption": -3835234.333333332,
+    "consumption_core": -25401985.333333332,
+    "consumption_socket": -3835234.333333332
+  },
+  {
+    "timestamp": 1783016338,
+    "consumer_consumption": 4962688.0,
+    "consumption": -3831504.333333332,
+    "consumption_core": -25430759.333333332,
+    "consumption_socket": -3831504.333333332
+  },
+  {
+    "timestamp": 1783016342,
+    "consumer_consumption": 4942430.0,
+    "consumption": -3763074.333333332,
+    "consumption_core": -25355867.333333332,
+    "consumption_socket": -3763074.333333332
+  },
+  {
+    "timestamp": 1783016348,
+    "consumer_consumption": 4683311.5,
+    "consumption": -3853272.333333332,
+    "consumption_core": -25426726.333333332,
+    "consumption_socket": -3853272.333333332
+  },
+  {
+    "timestamp": 1783016352,
+    "consumer_consumption": 4946227.0,
+    "consumption": -3834570.333333332,
+    "consumption_core": -25430166.333333332,
+    "consumption_socket": -3834570.333333332
+  },
+  {
+    "timestamp": 1783016358,
+    "consumer_consumption": 4681739.0,
+    "consumption": -3806142.333333332,
+    "consumption_core": -25420831.333333332,
+    "consumption_socket": -3806142.333333332
+  },
+  {
+    "timestamp": 1783016362,
+    "consumer_consumption": 4694036.0,
+    "consumption": -3864766.333333332,
+    "consumption_core": -25434611.333333332,
+    "consumption_socket": -3864766.333333332
+  },
+  {
+    "timestamp": 1783016366,
+    "consumer_consumption": 4873008.0,
+    "consumption": -3838770.333333332,
+    "consumption_core": -25414305.333333332,
+    "consumption_socket": -3838770.333333332
+  },
+  {
+    "timestamp": 1783016372,
+    "consumer_consumption": 4652030.0,
+    "consumption": -3833482.333333332,
+    "consumption_core": -25373116.333333332,
+    "consumption_socket": -3833482.333333332
+  }
+]

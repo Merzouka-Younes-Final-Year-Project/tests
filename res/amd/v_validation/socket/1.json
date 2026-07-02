@@ -1,0 +1,706 @@
+[
+{
+  "id": 0,
+  "consumption": 25702284.0,
+  "timestamp": 1783016236.118732,
+  "idle": 0.0,
+  "activation": null,
+  "background": 0.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 755794.0,
+    "timestamp": 1783016236.1194644,
+    "background": 0.0
+  },
+  "core_domain_consumption": 755794.0,
+  "core_domain_background": 0.0
+},
+{
+  "id": 0,
+  "consumption": 1533496.0,
+  "timestamp": 1783016240.8012013,
+  "idle": 25702284.0,
+  "activation": 25702284.0,
+  "background": 25702284.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 0.0,
+    "timestamp": 1783016240.8019578,
+    "background": 25702284.0
+  },
+  "core_domain_consumption": 0.0,
+  "core_domain_background": 25702284.0
+},
+{
+  "id": 0,
+  "consumption": 25716850.0,
+  "timestamp": 1783016245.4084306,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 827894.0,
+    "timestamp": 1783016245.4092073,
+    "background": 0.0
+  },
+  "core_domain_consumption": 827894.0,
+  "core_domain_background": 0.0
+},
+{
+  "id": 0,
+  "consumption": 25673584.0,
+  "timestamp": 1783016250.024921,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 745487.0,
+    "timestamp": 1783016250.0256824,
+    "background": 49367.33
+  },
+  "core_domain_consumption": 745487.0,
+  "core_domain_background": 49367.33
+},
+{
+  "id": 0,
+  "consumption": 25694192.0,
+  "timestamp": 1783016254.6576233,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 750958.0,
+    "timestamp": 1783016254.6583803,
+    "background": 44528.31
+  },
+  "core_domain_consumption": 750958.0,
+  "core_domain_background": 44528.31
+},
+{
+  "id": 0,
+  "consumption": 25693368.0,
+  "timestamp": 1783016259.3372152,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 748899.0,
+    "timestamp": 1783016259.3379614,
+    "background": 44819.117
+  },
+  "core_domain_consumption": 748899.0,
+  "core_domain_background": 44819.117
+},
+{
+  "id": 0,
+  "consumption": 25649356.0,
+  "timestamp": 1783016264.4995139,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 758589.0,
+    "timestamp": 1783016264.5002594,
+    "background": 44697.664
+  },
+  "core_domain_consumption": 758589.0,
+  "core_domain_background": 44697.664
+},
+{
+  "id": 0,
+  "consumption": 25612344.0,
+  "timestamp": 1783016269.2377977,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 750408.0,
+    "timestamp": 1783016269.238618,
+    "background": 45353.7
+  },
+  "core_domain_consumption": 750408.0,
+  "core_domain_background": 45353.7
+},
+{
+  "id": 0,
+  "consumption": 25671580.0,
+  "timestamp": 1783016273.9960072,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 774042.0,
+    "timestamp": 1783016273.9969501,
+    "background": 44929.418
+  },
+  "core_domain_consumption": 774042.0,
+  "core_domain_background": 44929.418
+},
+{
+  "id": 0,
+  "consumption": 25655404.0,
+  "timestamp": 1783016278.7715197,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 749355.0,
+    "timestamp": 1783016278.7729056,
+    "background": 46237.523
+  },
+  "core_domain_consumption": 749355.0,
+  "core_domain_background": 46237.523
+},
+{
+  "id": 0,
+  "consumption": 25658292.0,
+  "timestamp": 1783016283.563254,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 752573.0,
+    "timestamp": 1783016283.5646367,
+    "background": 44791.066
+  },
+  "core_domain_consumption": 752573.0,
+  "core_domain_background": 44791.066
+},
+{
+  "id": 0,
+  "consumption": 25660068.0,
+  "timestamp": 1783016288.3666549,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 750622.0,
+    "timestamp": 1783016288.3680475,
+    "background": 44978.35
+  },
+  "core_domain_consumption": 750622.0,
+  "core_domain_background": 44978.35
+},
+{
+  "id": 0,
+  "consumption": 25671762.0,
+  "timestamp": 1783016293.1885028,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 751969.0,
+    "timestamp": 1783016293.1898894,
+    "background": 44858.645
+  },
+  "core_domain_consumption": 751969.0,
+  "core_domain_background": 44858.645
+},
+{
+  "id": 0,
+  "consumption": 22407008.0,
+  "timestamp": 1783016298.5598493,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 342425.0,
+    "timestamp": 1783016298.5611773,
+    "background": 44918.67
+  },
+  "core_domain_consumption": 342425.0,
+  "core_domain_background": 44918.67
+},
+{
+  "id": 0,
+  "consumption": 21253724.0,
+  "timestamp": 1783016303.2949727,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 235198.0,
+    "timestamp": 1783016303.2962904,
+    "background": 23434.96
+  },
+  "core_domain_consumption": 235198.0,
+  "core_domain_background": 23434.96
+},
+{
+  "id": 0,
+  "consumption": 21431036.0,
+  "timestamp": 1783016308.8405383,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 499762.0,
+    "timestamp": 1783016308.8418386,
+    "background": 16969.977
+  },
+  "core_domain_consumption": 499762.0,
+  "core_domain_background": 16969.977
+},
+{
+  "id": 0,
+  "consumption": 21430052.0,
+  "timestamp": 1783016314.4103265,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 486311.0,
+    "timestamp": 1783016314.411676,
+    "background": 35760.426
+  },
+  "core_domain_consumption": 486311.0,
+  "core_domain_background": 35760.426
+},
+{
+  "id": 0,
+  "consumption": 21868800.0,
+  "timestamp": 1783016319.1698472,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 243152.0,
+    "timestamp": 1783016319.171197,
+    "background": 34799.54
+  },
+  "core_domain_consumption": 243152.0,
+  "core_domain_background": 34799.54
+},
+{
+  "id": 0,
+  "consumption": 21822152.0,
+  "timestamp": 1783016323.9760756,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 259440.0,
+    "timestamp": 1783016323.9775026,
+    "background": 17050.438
+  },
+  "core_domain_consumption": 259440.0,
+  "core_domain_background": 17050.438
+},
+{
+  "id": 0,
+  "consumption": 21817452.0,
+  "timestamp": 1783016328.7873418,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 246386.0,
+    "timestamp": 1783016328.7888224,
+    "background": 18231.482
+  },
+  "core_domain_consumption": 246386.0,
+  "core_domain_background": 18231.482
+},
+{
+  "id": 0,
+  "consumption": 21836356.0,
+  "timestamp": 1783016333.5945418,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 269605.0,
+    "timestamp": 1783016333.5960255,
+    "background": 17317.877
+  },
+  "core_domain_consumption": 269605.0,
+  "core_domain_background": 17317.877
+},
+{
+  "id": 0,
+  "consumption": 21840086.0,
+  "timestamp": 1783016338.4076338,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 240831.0,
+    "timestamp": 1783016338.4092438,
+    "background": 18933.479
+  },
+  "core_domain_consumption": 240831.0,
+  "core_domain_background": 18933.479
+},
+{
+  "id": 0,
+  "consumption": 21908516.0,
+  "timestamp": 1783016343.8115754,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 315723.0,
+    "timestamp": 1783016343.8131466,
+    "background": 16909.887
+  },
+  "core_domain_consumption": 315723.0,
+  "core_domain_background": 16909.887
+},
+{
+  "id": 0,
+  "consumption": 21818318.0,
+  "timestamp": 1783016348.6191819,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 244864.0,
+    "timestamp": 1783016348.6207566,
+    "background": 22099.166
+  },
+  "core_domain_consumption": 244864.0,
+  "core_domain_background": 22099.166
+},
+{
+  "id": 0,
+  "consumption": 21837020.0,
+  "timestamp": 1783016353.429979,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 241424.0,
+    "timestamp": 1783016353.4315784,
+    "background": 17210.217
+  },
+  "core_domain_consumption": 241424.0,
+  "core_domain_background": 17210.217
+},
+{
+  "id": 0,
+  "consumption": 21865448.0,
+  "timestamp": 1783016358.2390387,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 250759.0,
+    "timestamp": 1783016358.2406201,
+    "background": 16953.904
+  },
+  "core_domain_consumption": 250759.0,
+  "core_domain_background": 16953.904
+},
+{
+  "id": 0,
+  "consumption": 21806824.0,
+  "timestamp": 1783016363.0506353,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 236979.0,
+    "timestamp": 1783016363.0522158,
+    "background": 17586.555
+  },
+  "core_domain_consumption": 236979.0,
+  "core_domain_background": 17586.555
+},
+{
+  "id": 0,
+  "consumption": 21832820.0,
+  "timestamp": 1783016367.8621478,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 257285.0,
+    "timestamp": 1783016367.8637228,
+    "background": 16664.8
+  },
+  "core_domain_consumption": 257285.0,
+  "core_domain_background": 16664.8
+},
+{
+  "id": 0,
+  "consumption": 21838108.0,
+  "timestamp": 1783016372.673286,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 298474.0,
+    "timestamp": 1783016372.6748254,
+    "background": 18071.213
+  },
+  "core_domain_consumption": 298474.0,
+  "core_domain_background": 18071.213
+},
+{
+  "id": 0,
+  "consumption": 21730444.0,
+  "timestamp": 1783016377.7747922,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 413426.0,
+    "timestamp": 1783016377.7763793,
+    "background": 20959.174
+  },
+  "core_domain_consumption": 413426.0,
+  "core_domain_background": 20959.174
+},
+{
+  "id": 0,
+  "consumption": 21257184.0,
+  "timestamp": 1783016382.5380576,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 231737.0,
+    "timestamp": 1783016382.539638,
+    "background": 29175.066
+  },
+  "core_domain_consumption": 231737.0,
+  "core_domain_background": 29175.066
+},
+{
+  "id": 0,
+  "consumption": 21256534.0,
+  "timestamp": 1783016387.344149,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 264353.0,
+    "timestamp": 1783016387.3457386,
+    "background": 16717.537
+  },
+  "core_domain_consumption": 264353.0,
+  "core_domain_background": 16717.537
+},
+{
+  "id": 0,
+  "consumption": 21252228.0,
+  "timestamp": 1783016392.1490295,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 243569.0,
+    "timestamp": 1783016392.1506305,
+    "background": 19071.043
+  },
+  "core_domain_consumption": 243569.0,
+  "core_domain_background": 19071.043
+},
+{
+  "id": 0,
+  "consumption": 21299616.0,
+  "timestamp": 1783016396.9627466,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 275721.0,
+    "timestamp": 1783016396.9643188,
+    "background": 17575.197
+  },
+  "core_domain_consumption": 275721.0,
+  "core_domain_background": 17575.197
+},
+{
+  "id": 0,
+  "consumption": 21250674.0,
+  "timestamp": 1783016401.7763135,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 214257.0,
+    "timestamp": 1783016401.7778935,
+    "background": 19850.924
+  },
+  "core_domain_consumption": 214257.0,
+  "core_domain_background": 19850.924
+},
+{
+  "id": 0,
+  "consumption": 21262044.0,
+  "timestamp": 1783016406.6894715,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 249010.0,
+    "timestamp": 1783016406.6910384,
+    "background": 15461.263
+  },
+  "core_domain_consumption": 249010.0,
+  "core_domain_background": 15461.263
+},
+{
+  "id": 0,
+  "consumption": 21250214.0,
+  "timestamp": 1783016411.5024886,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 258535.0,
+    "timestamp": 1783016411.5040605,
+    "background": 17959.508
+  },
+  "core_domain_consumption": 258535.0,
+  "core_domain_background": 17959.508
+},
+{
+  "id": 0,
+  "consumption": 21260258.0,
+  "timestamp": 1783016416.3189397,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 248339.0,
+    "timestamp": 1783016416.3205264,
+    "background": 18656.865
+  },
+  "core_domain_consumption": 248339.0,
+  "core_domain_background": 18656.865
+},
+{
+  "id": 0,
+  "consumption": 21248588.0,
+  "timestamp": 1783016421.1348763,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 238873.0,
+    "timestamp": 1783016421.1364532,
+    "background": 17912.617
+  },
+  "core_domain_consumption": 238873.0,
+  "core_domain_background": 17912.617
+},
+{
+  "id": 0,
+  "consumption": 21306028.0,
+  "timestamp": 1783016425.9449034,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 281184.0,
+    "timestamp": 1783016425.9464865,
+    "background": 17239.3
+  },
+  "core_domain_consumption": 281184.0,
+  "core_domain_background": 17239.3
+},
+{
+  "id": 0,
+  "consumption": 21247768.0,
+  "timestamp": 1783016430.7599335,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 237307.0,
+    "timestamp": 1783016430.7615294,
+    "background": 20238.148
+  },
+  "core_domain_consumption": 237307.0,
+  "core_domain_background": 20238.148
+},
+{
+  "id": 0,
+  "consumption": 21236954.0,
+  "timestamp": 1783016435.5733995,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 228248.0,
+    "timestamp": 1783016435.575009,
+    "background": 17126.943
+  },
+  "core_domain_consumption": 228248.0,
+  "core_domain_background": 17126.943
+},
+{
+  "id": 0,
+  "consumption": 21263608.0,
+  "timestamp": 1783016440.681089,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 283893.0,
+    "timestamp": 1783016440.6826603,
+    "background": 16481.525
+  },
+  "core_domain_consumption": 283893.0,
+  "core_domain_background": 16481.525
+},
+{
+  "id": 0,
+  "consumption": 21247804.0,
+  "timestamp": 1783016445.4792354,
+  "idle": 1533496.0,
+  "activation": 1533496.0,
+  "background": 1533496.0,
+  "core_domain": {
+    "name": "core",
+    "consumption": 227815.0,
+    "timestamp": 1783016445.4808211,
+    "background": 20473.89
+  },
+  "core_domain_consumption": 227815.0,
+  "core_domain_background": 20473.89
+}
+]
