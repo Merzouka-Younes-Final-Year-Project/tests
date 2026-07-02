@@ -134,7 +134,7 @@ pinned to depends on the experiment and the system.
 | SMT | AMD | `SMT_WORKLOAD_CPU=1`, adjacent (SMT sibling) auto-detected, `SMT_SEPARATE_CPU_1=2`, `SMT_SEPARATE_CPU_2=3`, IRQs on `0` |
 | Contention & C-states | AMD | `CONTENTION_WORKLOAD_CPU=6`, `CONTENTION_TARGET_CPU=3` (sibling uncapped), IRQs on `0` |
 | Overhead | — | no workload core; IRQs on `0` |
-| Validation | AMD | `VALIDATION_WORKLOAD_CPU=3`, IRQs on `0` |
+| Validation | AMD | `VALIDATION_WORKLOAD_CPU=5`, IRQs on `0` |
 
 # Experiments
 

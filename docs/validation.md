@@ -43,8 +43,10 @@ noise-reduction setup and cgroup freeze.
 
 | Variable | Role |
 |---|---|
+| `VALIDATION_WORKLOAD_CPU` | Logical CPU running the validation stressor; coefficient diagnostics inspect this CPU first |
 | `VALIDATION_PRE_STRESS` | Idle settle before stress and recovery after stress (default: 60) |
 | `VALIDATION_OBSERVATION` | Stress observation window (default: 60) |
+| `VALIDATION_POLICY_SETTLE` | Settle time after applying the stable validation CPU policy before Scaphandre starts (default: 10) |
 | `ESSENTIAL_CGROUPS` | Cgroups excluded from freezing (default: `init.scope system.slice user.slice`) |
 
 ---
@@ -82,20 +84,18 @@ The script applies two layers of noise reduction:
 After the experiment, cgroups are thawed and `_restore_noise` reverts all
 changes.
 
-### Validation-Specific Frequency Capping
+### Validation-Specific CPU Policy
 
-After `_reduce_noise` locks the experiment core to `$FREQUENCY` MHz, the
-validation pipeline switches the system to the `ondemand` governor and caps
-**all non-workload cores** to half the hardware maximum frequency
-(`HW_FREQ_MAX_MHZ / 2`). The validation stressor CPU
-(`VALIDATION_WORKLOAD_CPU`) and its auto-detected SMT sibling
-(`VALIDATION_WORKLOAD_ADJACENT`) are exempted from this cap and keep the full
-hardware range (`HW_FREQ_MIN_MHZ` – `HW_FREQ_MAX_MHZ`). C-states are disabled
-system-wide (`cpupower idle-set -D 0`), then re-enabled only on the two exempt
-cores.
+After `_reduce_noise`, the validation pipeline applies one stable CPU policy
+before Scaphandre starts: the `ondemand` governor, full hardware frequency
+range (`HW_FREQ_MIN_MHZ` – `HW_FREQ_MAX_MHZ`), and C-states enabled on all CPUs.
+This policy remains unchanged during the idle baseline, stress window, and idle
+recovery.
 
-This reduces background power variability while still allowing the workload
-under test to scale its frequency.
+The validation stressor runs on `VALIDATION_WORKLOAD_CPU`. Its auto-detected
+SMT sibling is recorded for diagnostics, but it is not taken offline. On AMD
+Zen 2, offlining one SMT sibling can make APERF/MPERF stop advancing for the
+whole physical core, which invalidates workload-core coefficient readings.
 
 ---
 
@@ -104,9 +104,8 @@ under test to scale its frequency.
 For each experiment `{N}`:
 
 1. Read the idle window `[start, stress_start)` from `timestamps.csv`.
-2. Compute `idle_mean` = **robust mean (IQR-based)** of
-   `core_domain_consumption` (falls back to `consumption` if null) across
-   socket records in that window. Outliers beyond Q1 − 1.5×IQR and
+2. Compute `idle_mean` = **robust mean (IQR-based)** of the selected reference
+   field across socket records in that window. Outliers beyond Q1 − 1.5×IQR and
    Q3 + 1.5×IQR (Tukey's fences) are removed before averaging, preventing
    transient power spikes from skewing the baseline.
 3. Read consumer and socket records in `[stress_start, stress_stop)`.
@@ -119,6 +118,10 @@ Output: `data/validation/{N}.json` — array of `{timestamp, consumer_consumptio
 The `consumption` field represents the **workload-only power delta** (METRION
 approach): the power attributed to the stress-ng process should match this
 value, since it is the only significant consumer beyond the idle baseline.
+
+If the stress-window reference delta is non-positive, the script warns that MAPE
+is invalid for that run. The value is not clamped because a negative delta means
+the hardware/configuration did not produce a usable ground-truth reference.
 
 ---
 
@@ -145,6 +148,7 @@ After plotting, `_report_metrics` writes to `results/metrics`:
 ```
 validation/data/{SYSTEM}/{tag}/
 ├── timestamps.csv              Experiment phase timestamps
+├── run_metadata.env            Validation CPU, sibling, policy, and frequency metadata
 ├── energy.json                 Raw scaphandre output
 ├── log                         Scaphandre stderr
 ├── socket/{N}.json             Per-experiment socket-level data

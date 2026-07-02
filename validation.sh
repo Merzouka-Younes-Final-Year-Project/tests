@@ -19,12 +19,13 @@
 #   IRQ_CPU           — IRQ sink CPU
 #
 # Optional .env variables:
-#   VALIDATION_WORKLOAD_CPU — CPU for the validation stressor; this core and
-#                              its auto-detected SMT sibling are left uncapped
-#                              under the ondemand governor while all others are
-#                              capped to min freq. Defaults to WORKLOAD_CPU.
+#   VALIDATION_WORKLOAD_CPU — CPU for the validation stressor. This is the
+#                              source of truth for workload-core diagnostics.
+#                              Defaults to WORKLOAD_CPU.
 #   VALIDATION_PRE_STRESS   — idle before/after stress (default: 60)
 #   VALIDATION_OBSERVATION  — stress observation window (default: 60)
+#   VALIDATION_POLICY_SETTLE — settle time after applying validation CPU policy
+#                              and before Scaphandre starts (default: 10)
 #   ESSENTIAL_CGROUPS       — cgroups to exclude from freezing
 #                             default: init.scope system.slice user.slice
 # ─────────────────────────────────────────────────────────────────────────────
@@ -34,6 +35,7 @@ source "$(dirname "$0")/common.sh"
 # ── Validation-specific defaults ─────────────────────────────────────────────
 VALIDATION_PRE_STRESS=60
 VALIDATION_OBSERVATION=60
+VALIDATION_POLICY_SETTLE=10
 
 ESSENTIAL_CGROUPS=(
     init.scope
@@ -74,8 +76,9 @@ _load_env() {
     }
     _read_hw_freq "$VALIDATION_WORKLOAD_CPU"
 
-    # Auto-detect SMT sibling of the validation stressor CPU (left uncapped
-    # and taken offline during experiments, then brought back online).
+    # Auto-detect SMT sibling of the validation stressor CPU for metadata and
+    # diagnostics only. Validation must not offline this sibling: on AMD Zen 2,
+    # that can make APERF/MPERF stop advancing for the whole physical core.
     local siblings
     siblings=$(cat "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
     if [[ -z "$siblings" ]]; then
@@ -90,11 +93,12 @@ _load_env() {
 
     VALIDATION_PRE_STRESS="${VALIDATION_PRE_STRESS:-60}"
     VALIDATION_OBSERVATION="${VALIDATION_OBSERVATION:-60}"
+    VALIDATION_POLICY_SETTLE="${VALIDATION_POLICY_SETTLE:-10}"
 }
 
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
-    local per_experiment=$(( VALIDATION_PRE_STRESS + VALIDATION_OBSERVATION + 10 + VALIDATION_PRE_STRESS ))
+    local per_experiment=$(( VALIDATION_PRE_STRESS + VALIDATION_OBSERVATION + VALIDATION_PRE_STRESS ))
     local per_tag=$(( n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
@@ -161,6 +165,72 @@ _init_dirs() {
     rm -f ./data/socket/*.json ./data/consumer/*.json ./data/host/*.json ./data/overhead/*.json ./data/validation/*.json 2>/dev/null || true
 }
 
+_robust_field_mean() {
+    local json_file=$1
+    local field=$2
+    local start_ts=$3
+    local stop_ts=$4
+
+    python3 -c '
+import json, sys
+sys.path.insert(0, "scripts")
+from stats_utils import robust_mean
+path, field, start_ts, stop_ts = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
+with open(path) as f:
+    data = json.load(f)
+vals = [
+    r.get(field)
+    for r in data
+    if start_ts <= float(r.get("timestamp", 0)) < stop_ts and r.get(field) is not None
+]
+print(robust_mean(vals))
+' "$json_file" "$field" "$start_ts" "$stop_ts"
+}
+
+_apply_validation_power_policy() {
+    echo "Applying stable validation CPU policy before measurement..."
+    echo "  Governor=ondemand, frequency range=${HW_FREQ_MIN_MHZ}-${HW_FREQ_MAX_MHZ}MHz, C-states enabled"
+    cpupower frequency-set -g ondemand \
+        -d "${HW_FREQ_MIN_MHZ}MHz" \
+        -u "${HW_FREQ_MAX_MHZ}MHz" 2>/dev/null || cpupower frequency-set -g ondemand
+    cpupower idle-set --enable-all 2>/dev/null || true
+    echo "  Settling ${VALIDATION_POLICY_SETTLE}s before Scaphandre starts..."
+    sleep "${VALIDATION_POLICY_SETTLE}"
+}
+
+_write_validation_metadata() {
+    local out="${1:-./data/run_metadata.env}"
+    local siblings scaling_driver governor scaling_min scaling_max boost_state cstate_disabled
+
+    siblings=$(cat "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
+    scaling_driver=$(_get_scaling_driver)
+    governor=$(cat "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/cpufreq/scaling_governor" 2>/dev/null || true)
+    scaling_min=$(cat "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/cpufreq/scaling_min_freq" 2>/dev/null || true)
+    scaling_max=$(cat "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/cpufreq/scaling_max_freq" 2>/dev/null || true)
+    boost_state=$(cpupower frequency-info 2>/dev/null | awk '/boost state support/ {getline; s=$0; getline; print s " " $0; exit}' | xargs 2>/dev/null || true)
+    cstate_disabled=$(find "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/cpuidle" -maxdepth 2 -type f -name disable -exec sh -c 'printf "%s=" "$1"; cat "$1"' _ {} \; 2>/dev/null | paste -sd, - || true)
+
+    {
+        printf 'SYSTEM=%s\n' "$SYSTEM"
+        printf 'VALIDATION_WORKLOAD_CPU=%s\n' "$VALIDATION_WORKLOAD_CPU"
+        printf 'VALIDATION_WORKLOAD_ADJACENT=%s\n' "$VALIDATION_WORKLOAD_ADJACENT"
+        printf 'VALIDATION_THREAD_SIBLINGS_LIST=%s\n' "$siblings"
+        printf 'VALIDATION_MASK=%s\n' "$VALIDATION_MASK"
+        printf 'VALIDATION_PRE_STRESS=%s\n' "$VALIDATION_PRE_STRESS"
+        printf 'VALIDATION_OBSERVATION=%s\n' "$VALIDATION_OBSERVATION"
+        printf 'VALIDATION_POLICY_SETTLE=%s\n' "$VALIDATION_POLICY_SETTLE"
+        printf 'SCALING_DRIVER=%s\n' "$scaling_driver"
+        printf 'SCALING_GOVERNOR=%s\n' "$governor"
+        printf 'SCALING_MIN_FREQ_KHZ=%s\n' "$scaling_min"
+        printf 'SCALING_MAX_FREQ_KHZ=%s\n' "$scaling_max"
+        printf 'HW_FREQ_MIN_MHZ=%s\n' "$HW_FREQ_MIN_MHZ"
+        printf 'HW_FREQ_MAX_MHZ=%s\n' "$HW_FREQ_MAX_MHZ"
+        printf 'BOOST_STATE=%q\n' "$boost_state"
+        printf 'CSTATE_DISABLE_FILES=%q\n' "$cstate_disabled"
+    } > "$out"
+    echo "  → Validation metadata saved to $out"
+}
+
 # ── Cgroup noise reduction ────────────────────────────────────────────────────
 
 _freeze_cgroups() {
@@ -182,65 +252,28 @@ _thaw_cgroups() {
     done
 }
 
-_offline_adjacent() {
-    local cpu=$VALIDATION_WORKLOAD_ADJACENT
-    if [[ "$(cat "/sys/devices/system/cpu/cpu${cpu}/online" 2>/dev/null)" == "1" ]]; then
-        echo 0 | sudo tee "/sys/devices/system/cpu/cpu${cpu}/online" > /dev/null 2>&1 || true
-    fi
-}
-
-_online_adjacent() {
-    local cpu=$VALIDATION_WORKLOAD_ADJACENT
-    echo 1 | sudo tee "/sys/devices/system/cpu/cpu${cpu}/online" > /dev/null 2>&1 || true
-}
-
 # ── Experiment ─────────────────────────────────────────────────────────────────
 
 _run_experiment() {
-    freq=$(( HW_FREQ_MAX_MHZ / 2 ))
-    echo "  Setting ondemand governor, capping all cores to freq ${freq}MHz, disabling C-states across the system..."
-    cpupower frequency-set -g ondemand -u "${freq}MHz" -d "${freq}MHz"
-    cpupower idle-set -D 0 2>/dev/null || true
-
     local experiment_index=$1
 
     echo "=== Validation Experiment ${experiment_index} ==="
+    echo "  Workload CPU ${VALIDATION_WORKLOAD_CPU}; SMT sibling ${VALIDATION_WORKLOAD_ADJACENT} remains online."
 
     local TS_START
     TS_START=$(date +%s)
     echo "  [1] Idle baseline (${VALIDATION_PRE_STRESS}s)..."
     sleep "${VALIDATION_PRE_STRESS}"
 
+    echo "  [2] Starting stress-ng on CPU ${VALIDATION_WORKLOAD_CPU} (${VALIDATION_OBSERVATION}s)..."
+
     local TS_STRESS_START
     TS_STRESS_START=$(date +%s)
-
-    local observation
-    observation=$(( VALIDATION_OBSERVATION + 10 ))
-    echo "  [2] Starting stress-ng on CPU ${VALIDATION_WORKLOAD_CPU} (${observation}s)..."
-
-    echo "  Setting ondemand governor, removing cap on all cores, enabling C-states across the system..."
-    cpupower frequency-set -g ondemand
-    cpupower idle-set --enable-all 2>/dev/null || true
-
-    # echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
-    # cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
-    #     -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
-    # cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
-    #
-    # if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
-    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
-    #         -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
-    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
-    # fi
-
-    sleep 10
-
-    echo "Starting workload..."
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${VALIDATION_WORKLOAD_CPU}" --cpu-method prime -q &
-    _record_stressor_pid "tmp_pid" "${VALIDATION_WORKLOAD_CPU}"
     local stress_ppid=$!
+    _record_stressor_pid "tmp_pid" "${VALIDATION_WORKLOAD_CPU}"
     local stress_pid
     stress_pid=$(tail -1 "./data/tmp_pid.txt")
 
@@ -249,6 +282,7 @@ _run_experiment() {
 
     kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
     wait "$stress_pid" 2>/dev/null || true
+    wait "$stress_ppid" 2>/dev/null || true
     local TS_STRESS_STOP
     TS_STRESS_STOP=$(date +%s)
 
@@ -315,17 +349,12 @@ _extract_validation_consumers() {
         [[ -f "$data_dir/consumer/${exp_num}.json" ]] || continue
         [[ -f "$data_dir/socket/${exp_num}.json" ]] || continue
 
-        # Compute idle baseline: robust mean (IQR) of total_field in [start, stress_start)
-        local idle_mean
-        idle_mean=$(python3 -c "
-import json, sys
-sys.path.insert(0, 'scripts')
-from stats_utils import robust_mean
-with open('$data_dir/socket/${exp_num}.json') as f:
-    data = json.load(f)
-vals = [r.get('$total_field') for r in data if $t_start <= r.get('timestamp', 0) < $s_start and r.get('$total_field') is not None]
-print(robust_mean(vals))
-")
+        # Compute idle baselines from the same idle window as the active-delta
+        # reference. Each diagnostic field gets its own baseline.
+        local idle_mean idle_socket_mean idle_core_mean
+        idle_mean=$(_robust_field_mean "$data_dir/socket/${exp_num}.json" "$total_field" "$t_start" "$s_start")
+        idle_socket_mean=$(_robust_field_mean "$data_dir/socket/${exp_num}.json" "consumption" "$t_start" "$s_start")
+        idle_core_mean=$(_robust_field_mean "$data_dir/socket/${exp_num}.json" "core_domain_consumption" "$t_start" "$s_start")
 
         # Join consumer and socket records by timestamp within [stress_start, stress_stop),
         # subtract idle baseline from consumption to get workload-only power delta
@@ -333,6 +362,8 @@ print(robust_mean(vals))
             --argjson s "$s_start" \
             --argjson e "$s_stop" \
             --argjson idle "$idle_mean" \
+            --argjson idle_socket "$idle_socket_mean" \
+            --argjson idle_core "$idle_core_mean" \
             --arg total "$total_field" \
         '
         .[0] as $consumers |
@@ -348,8 +379,8 @@ print(robust_mean(vals))
                 timestamp: $bucket,
                 consumer_consumption: (map(.consumption) | add),
                 consumption: (($s[$total] // 0) - $idle),
-                consumption_core: (if $s.core_domain_consumption == null then null else $s.core_domain_consumption - $idle end),
-                consumption_socket: (if $s.consumption == null then null else $s.consumption - $idle end)
+                consumption_core: (if $s.core_domain_consumption == null then null else $s.core_domain_consumption - $idle_core end),
+                consumption_socket: (if $s.consumption == null then null else $s.consumption - $idle_socket end)
             }
         )
         ' \
@@ -359,7 +390,92 @@ print(robust_mean(vals))
 
         local count
         count=$(jq length "$data_dir/validation/${exp_num}.json" 2>/dev/null || echo "0")
+        local reference_mean
+        reference_mean=$(jq -r '[.[] | .consumption? | select(. != null)] | if length == 0 then "null" else (add / length) end' "$data_dir/validation/${exp_num}.json" 2>/dev/null || echo "null")
+        if [[ "$reference_mean" != "null" ]] && awk -v v="$reference_mean" 'BEGIN { exit !(v <= 0) }'; then
+            echo "  WARNING: validation/${exp_num}.json has non-positive workload reference mean (${reference_mean}); MAPE is invalid for this run."
+        fi
         echo "  → validation/${exp_num}.json ($count matched records, idle_baseline=$idle_mean)"
+    done
+}
+
+_diagnose_workload_core_coefficients() {
+    local data_dir="${1:-./data}"
+    local workload_core_dir="$data_dir/cores/${VALIDATION_WORKLOAD_CPU}"
+
+    [[ -d "$workload_core_dir" ]] || return 0
+    [[ -f "$data_dir/timestamps.csv" ]] || return 0
+
+    echo "Checking workload-core coefficients on CPU ${VALIDATION_WORKLOAD_CPU} first..."
+
+    local start_ts=() stress_start_ts=() stress_stop_ts=()
+    while IFS=, read -r t_start t_stress_start t_stress_stop _; do
+        [[ -n "$t_stress_start" && "$t_stress_start" != "stress_start" ]] || continue
+        start_ts+=("$t_start")
+        stress_start_ts+=("$t_stress_start")
+        stress_stop_ts+=("$t_stress_stop")
+    done < "$data_dir/timestamps.csv"
+
+    local n=${#stress_start_ts[@]}
+    [[ $n -eq 0 ]] && return 0
+
+    local sorted_exps=()
+    local f
+    for f in "$workload_core_dir"/*.json; do
+        [[ -f "$f" ]] || continue
+        local num
+        num=$(basename "$f" .json)
+        [[ "$num" =~ ^[0-9]+$ ]] && sorted_exps+=("$num")
+    done
+    IFS=$'\n' sorted_exps=($(sort -n <<<"${sorted_exps[*]}"))
+    unset IFS
+    [[ ${#sorted_exps[@]} -eq 0 ]] && return 0
+
+    local i
+    for i in $(seq 0 $((n - 1))); do
+        local exp_num="${sorted_exps[$i]:-}"
+        [[ -n "$exp_num" ]] || continue
+
+        local core_file="$workload_core_dir/${exp_num}.json"
+        [[ -f "$core_file" ]] || continue
+
+        local idle_coef stress_coef stress_min_coef sibling_stress_coef
+        idle_coef=$(jq -r \
+            --argjson s "${start_ts[$i]}" \
+            --argjson e "${stress_start_ts[$i]}" \
+            '[.[] | select(.timestamp >= $s and .timestamp < $e and .coefficient != null) | .coefficient] | if length == 0 then "null" else (add / length) end' \
+            "$core_file" 2>/dev/null || echo "null")
+        stress_min_coef=$(jq -r \
+            --argjson s "${stress_start_ts[$i]}" \
+            --argjson e "${stress_stop_ts[$i]}" \
+            '[.[] | select(.timestamp >= $s and .timestamp < $e and .coefficient != null) | .coefficient] | if length == 0 then "null" else min end' \
+            "$core_file" 2>/dev/null || echo "null")
+        stress_coef=$(jq -r \
+            --argjson s "${stress_start_ts[$i]}" \
+            --argjson e "${stress_stop_ts[$i]}" \
+            '[.[] | select(.timestamp >= $s and .timestamp < $e and .coefficient != null) | .coefficient] | if length == 0 then "null" else (add / length) end' \
+            "$core_file" 2>/dev/null || echo "null")
+
+        sibling_stress_coef="n/a"
+        local sibling_file="$data_dir/cores/${VALIDATION_WORKLOAD_ADJACENT}/${exp_num}.json"
+        if [[ -f "$sibling_file" ]]; then
+            sibling_stress_coef=$(jq -r \
+                --argjson s "${stress_start_ts[$i]}" \
+                --argjson e "${stress_stop_ts[$i]}" \
+                '[.[] | select(.timestamp >= $s and .timestamp < $e and .coefficient != null) | .coefficient] | if length == 0 then "null" else (add / length) end' \
+                "$sibling_file" 2>/dev/null || echo "null")
+        fi
+
+        if [[ "$idle_coef" == "null" || "$stress_coef" == "null" || "$stress_min_coef" == "null" ]]; then
+            echo "  WARNING: experiment ${exp_num} has insufficient coefficient data for workload CPU ${VALIDATION_WORKLOAD_CPU}."
+            continue
+        fi
+
+        if awk -v idle="$idle_coef" -v stress="$stress_coef" -v min="$stress_min_coef" 'BEGIN { exit !(idle > 0 && (stress < idle * 0.2 || min < idle * 0.2)) }'; then
+            echo "  WARNING: workload CPU ${VALIDATION_WORKLOAD_CPU} coefficient collapsed in experiment ${exp_num}: idle_mean=${idle_coef}, stress_mean=${stress_coef}, stress_min=${stress_min_coef}, sibling_${VALIDATION_WORKLOAD_ADJACENT}_stress_mean=${sibling_stress_coef}"
+        else
+            echo "  Workload CPU ${VALIDATION_WORKLOAD_CPU} coefficient exp ${exp_num}: idle_mean=${idle_coef}, stress_mean=${stress_coef}, stress_min=${stress_min_coef}, sibling_${VALIDATION_WORKLOAD_ADJACENT}_stress_mean=${sibling_stress_coef}"
+        fi
     done
 }
 
@@ -517,7 +633,8 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  Validation — ${N} experiment(s) per tag, ${#TAGS[@]} tags"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
 echo "  System: ${SYSTEM}  |  Workload CPU: ${VALIDATION_WORKLOAD_CPU}  |  Workload Adjacent: ${VALIDATION_WORKLOAD_ADJACENT}"
-    echo "  Timings: PRE_STRESS=${VALIDATION_PRE_STRESS}s  OBSERVATION=${VALIDATION_OBSERVATION}s"
+echo "  Timings: PRE_STRESS=${VALIDATION_PRE_STRESS}s  OBSERVATION=${VALIDATION_OBSERVATION}s  POLICY_SETTLE=${VALIDATION_POLICY_SETTLE}s"
+echo "  Validation policy: stable ondemand/full-range/C-states-enabled; no SMT sibling offlining"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
@@ -543,26 +660,6 @@ for tag in "${TAGS[@]}"; do
     _freeze_cgroups
     _init_dirs
 
-
-    # Set ondemand governor and cap all cores to minimum frequency
-    # except the validation stressor CPU and its adjacent SMT siblings
-    # freq=$(( HW_FREQ_MAX_MHZ / 2 ))
-    # echo "  Setting ondemand governor, capping all cores to freq ${freq}MHz, disabling C-states across the system..."
-    # cpupower frequency-set -g ondemand -u "${freq}MHz" -d "${freq}MHz"
-    # cpupower idle-set -D 0 2>/dev/null || true
-    #
-    # # _offline_adjacent
-    # echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
-    # cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
-    #     -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
-    # cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
-    #
-    # if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
-    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
-    #         -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
-    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
-    # fi
-
     # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
     echo "Removing extra noise from CPUs to system CPUs..."
     scsi_mask=$(cat /sys/bus/workqueue/devices/scsi_tmf_*/cpumask)
@@ -571,6 +668,9 @@ for tag in "${TAGS[@]}"; do
               /sys/bus/workqueue/devices/writeback/cpumask; do
         echo $VALIDATION_MASK | sudo tee "$wq" > /dev/null 2>&1 || true
     done
+
+    _apply_validation_power_policy
+    _write_validation_metadata "./data/run_metadata.env"
 
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
@@ -595,6 +695,7 @@ for tag in "${TAGS[@]}"; do
     ./extract.sh
 
     _extract_validation_consumers "./data"
+    _diagnose_workload_core_coefficients "./data"
 
     local_data="validation/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
@@ -604,7 +705,6 @@ for tag in "${TAGS[@]}"; do
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
     _thaw_cgroups
-    # _online_adjacent
     _restore_noise
 
     _run_tag_plots "$tag"
