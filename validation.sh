@@ -67,6 +67,7 @@ _load_env() {
     _compute_masks
 
     VALIDATION_WORKLOAD_CPU="${VALIDATION_WORKLOAD_CPU:-$WORKLOAD_CPU}"
+    VALIDATION_MASK="${VALIDATION_MASK:-11}"
     [[ "$VALIDATION_WORKLOAD_CPU" =~ ^[0-9]+$ ]] || {
         echo "ERROR: VALIDATION_WORKLOAD_CPU must be a single integer"; exit 1;
     }
@@ -515,6 +516,7 @@ for tag in "${TAGS[@]}"; do
     _freeze_cgroups
     _init_dirs
 
+
     # Set ondemand governor and cap all cores to minimum frequency
     # except the validation stressor CPU and its adjacent SMT siblings
     freq=$(( HW_FREQ_MAX_MHZ / 2 ))
@@ -534,7 +536,14 @@ for tag in "${TAGS[@]}"; do
     fi
     _offline_adjacent
 
-    # No warmup — system should be idle
+    # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
+    echo "Removing extra noise from CPUs to system CPUs..."
+    scsi_mask=$(cat /sys/bus/workqueue/devices/scsi_tmf_*/cpumask)
+    writeback_mask=$(cat /sys/bus/workqueue/devices/writeback/cpumask)
+    for wq in /sys/bus/workqueue/devices/scsi_tmf_*/cpumask \
+              /sys/bus/workqueue/devices/writeback/cpumask; do
+        echo $VALIDATION_MASK | sudo tee "$wq" > /dev/null 2>&1 || true
+    done
 
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
