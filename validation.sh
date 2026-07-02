@@ -43,7 +43,7 @@ ESSENTIAL_CGROUPS=(
 
 TAGS=(
     # v_ebpf_vis
-    # v_validation
+    v_validation
     v1
 )
 
@@ -197,6 +197,11 @@ _online_adjacent() {
 # ── Experiment ─────────────────────────────────────────────────────────────────
 
 _run_experiment() {
+    freq=$(( HW_FREQ_MAX_MHZ / 2 ))
+    echo "  Setting ondemand governor, capping all cores to freq ${freq}MHz, disabling C-states across the system..."
+    cpupower frequency-set -g ondemand -u "${freq}MHz" -d "${freq}MHz"
+    cpupower idle-set -D 0 2>/dev/null || true
+
     local experiment_index=$1
 
     echo "=== Validation Experiment ${experiment_index} ==="
@@ -213,16 +218,20 @@ _run_experiment() {
     observation=$(( VALIDATION_OBSERVATION + 10 ))
     echo "  [2] Starting stress-ng on CPU ${VALIDATION_WORKLOAD_CPU} (${observation}s)..."
 
-    echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
-    cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
-        -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
-    cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
+    echo "  Setting ondemand governor, removing cap on all cores, enabling C-states across the system..."
+    cpupower frequency-set -g ondemand
+    cpupower idle-set --enable-all 2>/dev/null || true
 
-    if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
-        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
-            -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
-        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
-    fi
+    # echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
+    # cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
+    #     -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
+    # cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
+    #
+    # if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
+    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
+    #         -g performance -u "${FREQUENCY}MHz" -d "${FREQUENCY}MHz"
+    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
+    # fi
 
     sleep 10
 
@@ -537,22 +546,22 @@ for tag in "${TAGS[@]}"; do
 
     # Set ondemand governor and cap all cores to minimum frequency
     # except the validation stressor CPU and its adjacent SMT siblings
-    freq=$(( HW_FREQ_MAX_MHZ / 2 ))
-    echo "  Setting ondemand governor, capping all cores to freq ${freq}MHz, disabling C-states across the system..."
-    cpupower frequency-set -g ondemand -u "${freq}MHz" -d "${freq}MHz"
-    cpupower idle-set -D 0 2>/dev/null || true
-
-    # _offline_adjacent
-    echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
-    cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
-        -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
-    cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
-
-    if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
-        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
-            -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
-        cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
-    fi
+    # freq=$(( HW_FREQ_MAX_MHZ / 2 ))
+    # echo "  Setting ondemand governor, capping all cores to freq ${freq}MHz, disabling C-states across the system..."
+    # cpupower frequency-set -g ondemand -u "${freq}MHz" -d "${freq}MHz"
+    # cpupower idle-set -D 0 2>/dev/null || true
+    #
+    # # _offline_adjacent
+    # echo "  Exempting workload cpu and adjacent cpu from frequency and C-state policy"
+    # cpupower -c "$VALIDATION_WORKLOAD_CPU" frequency-set \
+    #     -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+    # cpupower -c "$VALIDATION_WORKLOAD_CPU" idle-set --enable-all 2>/dev/null || true
+    #
+    # if [[ "$VALIDATION_WORKLOAD_ADJACENT" != "$VALIDATION_WORKLOAD_CPU" ]]; then
+    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" frequency-set \
+    #         -g ondemand -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+    #     cpupower -c "$VALIDATION_WORKLOAD_ADJACENT" idle-set --enable-all 2>/dev/null || true
+    # fi
 
     # Restrict device workqueues to housekeeping CPUs (0,4) to avoid kworker noise
     echo "Removing extra noise from CPUs to system CPUs..."
