@@ -1,0 +1,24 @@
+Experiment 1:  before_mean=1.7631  after_mean=2.4014  diff=+0.6384  relative=+0.3621
+Experiment 2:  before_mean=1.7424  after_mean=2.2663  diff=+0.5239  relative=+0.3007
+Experiment 3:  before_mean=1.7435  after_mean=2.1214  diff=+0.3780  relative=+0.2168
+Experiment 4:  before_mean=1.7291  after_mean=2.1305  diff=+0.4014  relative=+0.2321
+Experiment 5:  before_mean=1.7301  after_mean=2.2210  diff=+0.4910  relative=+0.2838
+Experiment 6:  before_mean=1.7261  after_mean=1.9928  diff=+0.2668  relative=+0.1546
+Experiment 7:  before_mean=1.7444  after_mean=2.2118  diff=+0.4674  relative=+0.2679
+Experiment 8:  before_mean=1.7153  after_mean=1.9898  diff=+0.2745  relative=+0.1600
+Experiment 9:  before_mean=1.7372  after_mean=2.0902  diff=+0.3530  relative=+0.2032
+Experiment 10:  before_mean=1.7106  after_mean=1.9535  diff=+0.2429  relative=+0.1420
+Experiment 11:  before_mean=1.7319  after_mean=2.2177  diff=+0.4858  relative=+0.2805
+Experiment 12:  before_mean=1.7153  after_mean=2.3560  diff=+0.6407  relative=+0.3735
+Experiment 13:  before_mean=1.7394  after_mean=2.0668  diff=+0.3274  relative=+0.1882
+Experiment 14:  before_mean=1.7223  after_mean=2.1091  diff=+0.3868  relative=+0.2246
+Experiment 15:  before_mean=1.6829  after_mean=2.0947  diff=+0.4119  relative=+0.2447
+Experiment 16:  before_mean=1.7839  after_mean=2.3054  diff=+0.5216  relative=+0.2924
+Experiment 17:  before_mean=1.7271  after_mean=2.0440  diff=+0.3169  relative=+0.1835
+Experiment 18:  before_mean=1.7156  after_mean=2.1004  diff=+0.3848  relative=+0.2243
+Experiment 19:  before_mean=1.7414  after_mean=2.0775  diff=+0.3361  relative=+0.1930
+Experiment 20:  before_mean=1.7239  after_mean=2.2321  diff=+0.5082  relative=+0.2948
+
+--- Aggregate Results (20 experiments) ---
+Average diff: +0.4179
+Average relative: +0.2411

@@ -1,0 +1,20 @@
+% Mapping between experiments and the system each was run on.
+\begin{table}[ht]
+\centering
+\caption{Experiment-to-system mapping and rationale.}
+\label{tab:experiment_systems}
+\begin{tabular}{lll}
+\toprule
+\textbf{Experiment} & \textbf{System} & \textbf{Reason} \\
+\midrule
+DVFS                          & Intel & Observed inability to set per-core frequencies independently; \\
+                              &       & the constrained system was chosen deliberately for cross-system portability \\
+SMT                           & AMD   & Requires 4C/8T topology for one SMT pair and two separate cores \\
+Contention and C-states       & AMD   & Requires $\geq$3 physical cores for reliable results (one for the co-runner, \\
+                              &       & one for the main workload, and a separate core for system/IRQ isolation) \\
+Overhead                      & ---   & Both systems support socket-level RAPL and core domains; the test is simple \\
+                              &       & and can be run on either \\
+Validation (end-to-end)       & ---   & Same as above; in practice run on the AMD system, see Validation section \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,19 @@
+% Hardware environment summary for the two test machines.
+\begin{table}[ht]
+\centering
+\caption{Hardware environment of the two test systems used for the validation experiments.}
+\label{tab:hardware_environment}
+\begin{tabular}{lll}
+\toprule
+\textbf{Component} & \textbf{AMD system} & \textbf{Intel system} \\
+\midrule
+CPU              & AMD Ryzen 3 3100 (4C/8T, SMT) & Intel Core i3-10110U (2C/4T, HT) \\
+Frequency range  & 2200--3905 MHz                & 400--4100 MHz \\
+Locked frequency & 2800 MHz                      & 2000 MHz \\
+RAM              & 16 GiB (15 GiB usable)        & 7.5 GiB \\
+Swap             & 8 GiB (zram)                  & 7.5 GiB (zram) + 3.7 GiB (partition) \\
+Storage          & 1.8 TB HDD + 112 GB SSD       & 931.5 GB HDD + 476.9 GB NVMe SSD \\
+OS / Kernel      & Fedora 44 / 7.0.12-201.fc44.x86\_64 & Fedora 43 / 7.0.9-105.fc43.x86\_64 \\
+\bottomrule
+\end{tabular}
+\end{table}

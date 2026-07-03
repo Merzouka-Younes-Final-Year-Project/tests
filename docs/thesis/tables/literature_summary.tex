@@ -1,0 +1,19 @@
+% Validation approaches across the reviewed literature.
+% Inline equivalent appears in framework.md (Overview).
+\begin{table}[ht]
+\centering
+\caption{Validation across the reviewed literature.}
+\label{tab:validation_literature}
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{Paper} & \textbf{Ground Truth} & \textbf{Main Metric} & \textbf{Overhead Unit} & \textbf{SMT} & \textbf{DVFS} & \textbf{C-states} & \textbf{Contention} \\
+\midrule
+DEEP-mon    & RAPL     & \% exec time / \% power & \%            & Tested  & No & No  & Partial \\
+EnergAt     & RAPL     & 4.52\% error margin     & \% energy     & No      & No & No  & Tested  \\
+METRION     & RAPL     & 4.2\% MAPE (CPU)        & \% runtime    & No      & No      & No  & No      \\
+SelfWatts   & RAPL     & $\sim$2 W error        & Watts         & No      & No      & Claimed & No     \\
+SmartWatts  & RAPL     & PKG: 3.3 W, DRAM: 0.6 W & Watts         & Enabled & No      & Enabled & No      \\
+WattsKit    & PowerSpy & 1.35\% error (1.60 W)   & Not reported  & No      & No & No  & Partial \\
+\bottomrule
+\end{tabular}
+\end{table}
