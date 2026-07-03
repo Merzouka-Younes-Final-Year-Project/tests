@@ -193,6 +193,11 @@ def main():
             print("  ".join(parts))
 
         else:
+            if "diff" in args.metrics or "relative" in args.metrics:
+                print(f"Warning: experiment {exp_num}: 'diff' and 'relative' require timestamps, skipping")
+                continue
+            if "percentage" not in args.metrics:
+                continue
             # No timestamps: original all-records behavior
             percentages = []
             for item in data:
@@ -211,10 +216,16 @@ def main():
             print(f"Experiment {exp_num}: overhead={mean_pct:.2f}%  (n={len(percentages)})")
 
     if has_timestamps:
-        if not all_diffs:
+        have_data = any([
+            "diff" in args.metrics and all_diffs,
+            "relative" in args.metrics and all_relatives,
+            "percentage" in args.metrics and all_before_pcts,
+        ])
+        if not have_data:
             raise SystemExit("No valid experiments.")
 
-        print(f"\n--- Aggregate Results ({len(all_diffs)} experiments) ---")
+        n_exp = len(all_diffs or all_relatives or all_before_pcts)
+        print(f"\n--- Aggregate Results ({n_exp} experiments) ---")
         if "percentage" in args.metrics:
             print(f"Average before_overhead: {statistics.mean(all_before_pcts):.2f}%")
             print(f"Average after_overhead:  {statistics.mean(all_after_pcts):.2f}%")
