@@ -614,6 +614,14 @@ _report_metrics() {
             --field consumer_consumption \
             --reference consumption \
             --metric relative_error 2>&1 || true
+        echo ""
+        echo "=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ==="
+        venv/bin/python scripts/report_error.py \
+            --data-dir "$data_dir" \
+            --input-dir "$validation_dir" \
+            --field consumer_consumption \
+            --reference consumption \
+            --metric wape 2>&1 || true
     } > "$results_dir/metrics"
     echo "  → Metrics saved to $results_dir/metrics"
 }

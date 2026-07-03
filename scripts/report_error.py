@@ -63,8 +63,8 @@ def main():
                    help="JSON field name for power consumption values (default: consumption)")
     p.add_argument("--reference", default=None,
                    help="JSON field name for the reference (ground truth) in relative_error (default: same as --field)")
-    p.add_argument("--metric", choices=["mape", "diff", "welch", "all", "relative_error"], default="mape",
-                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test; relative_error: (reference - field) / reference * 100 averaged across all records, also reports MAPE (absolute value)")
+    p.add_argument("--metric", choices=["mape", "diff", "welch", "all", "relative_error", "wape"], default="mape",
+                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test; relative_error: (reference - field) / reference * 100 averaged across all records, also reports MAPE (absolute value); wape: Weighted Absolute Percentage Error = sum(|ref - field|) / sum(|ref|) * 100")
     args = p.parse_args()
 
     if args.reference is None:
@@ -115,6 +115,55 @@ def main():
         print(f"\n--- Aggregate Results ({len(all_errors)} experiments) ---")
         print(f"Average signed relative_error: {statistics.mean(all_errors):.2f}%")
         print(f"Average MAPE: {statistics.mean(abs(e) for e in all_errors):.2f}%")
+        return
+
+    # wape does not use timestamp splitting
+    if args.metric == "wape":
+        json_files = sorted(
+            (f for f in input_dir.glob("*.json") if f.stem.isdigit()),
+            key=lambda f: int(f.stem),
+        )
+        if not json_files:
+            raise SystemExit(f"No numeric JSON files found in {input_dir}")
+
+        all_wapes: list[float] = []
+        total_abs_diff = 0.0
+        total_ref_abs = 0.0
+        for json_file in json_files:
+            exp_num = int(json_file.stem)
+            try:
+                with open(json_file) as f:
+                    data = json.load(f)
+            except (json.JSONDecodeError, OSError) as e:
+                print(f"Warning: experiment {exp_num} has invalid JSON, skipping")
+                continue
+
+            sum_abs_diff = 0.0
+            sum_ref_abs = 0.0
+            for item in data:
+                f1 = item.get(args.field)
+                f2 = item.get(args.reference)
+                if f1 is None or f2 is None or f2 == 0:
+                    continue
+                sum_abs_diff += abs(float(f2) - float(f1))
+                sum_ref_abs += abs(float(f2))
+
+            if sum_ref_abs == 0:
+                print(f"Warning: experiment {exp_num} has no valid records, skipping")
+                continue
+
+            wape = sum_abs_diff / sum_ref_abs * 100
+            all_wapes.append(wape)
+            total_abs_diff += sum_abs_diff
+            total_ref_abs += sum_ref_abs
+            print(f"Experiment {exp_num}: wape={wape:.2f}%  (n={len(data)})")
+
+        if not all_wapes:
+            raise SystemExit("No valid experiments.")
+        grand_wape = total_abs_diff / total_ref_abs * 100
+        print(f"\n--- Aggregate Results ({len(all_wapes)} experiments) ---")
+        print(f"WAPE (grand total): {grand_wape:.2f}%")
+        print(f"WAPE (average per-experiment): {statistics.mean(all_wapes):.2f}%")
         return
 
     needed_columns = [args.before_column, args.split_column]
