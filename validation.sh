@@ -747,6 +747,17 @@ for tag in "${TAGS[@]}"; do
     echo "  → Curated results in validation/results/${SYSTEM}/${tag}/"
 done
 
+# ─── Generate summary report + copy script to data dir ────────────────────
+summary_base="validation/data/${SYSTEM}"
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "  Generating summary report..."
+./utility/validate-report.py "$summary_base" > "$summary_base/summary"
+echo "  → $summary_base/summary"
+cp "$0" "$summary_base/validation.sh"
+echo "  → $summary_base/validation.sh"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
 trap - EXIT
 _restore_bin
 

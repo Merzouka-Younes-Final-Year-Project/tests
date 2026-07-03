@@ -16,6 +16,12 @@ def robust_mean(values, iqr_factor=1.5):
     return statistics.mean(filtered) if filtered else statistics.mean(values)
 
 
+def compute_field_stats(values):
+    if not values:
+        return None, None, None, None
+    return statistics.mean(values), max(values), min(values), statistics.stdev(values) if len(values) > 1 else 0
+
+
 def fmt_val(v, kind='auto'):
     if v is None:
         return '\u2014'
@@ -140,6 +146,31 @@ def resolve_pairs(path):
     return pairs
 
 
+def detect_reference_source(data_dir):
+    vd = read_json(os.path.join(data_dir, 'validation', '1.json'))
+    if vd:
+        host_match = all(
+            r.get('consumption') == r.get('consumption_host')
+            for r in vd if r.get('consumption') is not None and r.get('consumption_host') is not None
+        )
+        if host_match and any(r.get('consumption_host') is not None for r in vd):
+            return 'host', 'consumption'
+        ref_any = any(r.get('consumption') is not None for r in vd)
+        if ref_any:
+            sd = read_json(os.path.join(data_dir, 'socket', '1.json'))
+            if sd and any(r.get('core_domain_consumption') is not None for r in sd):
+                return 'socket', 'core_domain_consumption'
+            return 'socket', 'consumption'
+    if os.path.isfile(os.path.join(data_dir, 'host', '1.json')):
+        return 'host', 'consumption'
+    sd = read_json(os.path.join(data_dir, 'socket', '1.json'))
+    if sd:
+        if any(r.get('core_domain_consumption') is not None for r in sd):
+            return 'socket', 'core_domain_consumption'
+        return 'socket', 'consumption'
+    return None, None
+
+
 def build_table_a(data_dir, metrics_file, exp_num, timestamps):
     start, ss, sst, end = timestamps
 
@@ -247,6 +278,46 @@ def build_table_b(data_dir, exp_num, timestamps, phase):
     if not data:
         return None
     return {'phase': phase, 'core_ids': core_ids, 'data': data}
+
+
+def compute_per_experiment_stats(data_dir, exp_num, timestamps):
+    start, ss, sst, end = timestamps
+
+    ref_source, ref_field = detect_reference_source(data_dir)
+    if not ref_source:
+        return None
+
+    ref_data = read_json(os.path.join(data_dir, ref_source, f'{exp_num}.json'))
+    if not ref_data:
+        return None
+
+    pre_vals = [r.get(ref_field) for r in ref_data
+                if start <= r.get('timestamp', 0) < ss and r.get(ref_field) is not None]
+    if not pre_vals:
+        return None
+
+    idle_power = statistics.mean(pre_vals)
+    pre_mean, pre_max, pre_min, pre_std = compute_field_stats(pre_vals)
+
+    vd = read_json(os.path.join(data_dir, 'validation', f'{exp_num}.json'))
+    ref_vals = [r.get('consumption') for r in vd if r.get('consumption') is not None] if vd else []
+    if ref_vals:
+        ref_mean, ref_max, ref_min, ref_std = compute_field_stats(ref_vals)
+    else:
+        ref_mean = ref_max = ref_min = ref_std = None
+
+    cd = read_json(os.path.join(data_dir, 'consumer', f'{exp_num}.json'))
+    cons_vals = [r.get('consumption') for r in cd
+                 if ss <= r.get('timestamp', 0) < sst and r.get('consumption') is not None] if cd else []
+    cons_mean = statistics.mean(cons_vals) if cons_vals else None
+
+    return {
+        'exp_num': exp_num,
+        'idle_power': idle_power,
+        'pre_mean': pre_mean, 'pre_max': pre_max, 'pre_min': pre_min, 'pre_std': pre_std,
+        'ref_mean': ref_mean, 'ref_max': ref_max, 'ref_min': ref_min, 'ref_std': ref_std,
+        'cons_mean': cons_mean,
+    }
 
 
 def render_table_a(rows, md):
@@ -357,6 +428,73 @@ def _md_core_table(tb):
     return '\n'.join(out)
 
 
+def _stats_row(exp, data, md):
+    headers = ['Exp', 'Idle Pwr', 'Ref Mean', 'Ref Max', 'Ref Min', 'Ref Std',
+               'Pre Mean', 'Pre Max', 'Pre Min', 'Pre Std']
+    row = [
+        str(exp),
+        fmt_val(data['idle_power'], 'power'),
+        fmt_val(data['ref_mean'], 'power'),
+        fmt_val(data['ref_max'], 'power'),
+        fmt_val(data['ref_min'], 'power'),
+        fmt_val(data['ref_std'], 'power'),
+        fmt_val(data['pre_mean'], 'power'),
+        fmt_val(data['pre_max'], 'power'),
+        fmt_val(data['pre_min'], 'power'),
+        fmt_val(data['pre_std'], 'power'),
+    ]
+    return headers, row
+
+
+def render_per_experiment_stats(stats_list, md, version_label=None):
+    if not stats_list:
+        return None
+    title = f'Per-Experiment Metrics: {version_label}' if version_label else 'Per-Experiment Metrics'
+    headers, first_row = _stats_row(stats_list[0]['exp_num'], stats_list[0], md)
+    data = [first_row]
+    for s in stats_list[1:]:
+        _, row = _stats_row(s['exp_num'], s, md)
+        data.append(row)
+    if md:
+        return _md_table(headers, data, title)
+    return _ascii_table(headers, data, title)
+
+
+def render_cross_experiment_summary(stats_list, md, version_label=None):
+    if not stats_list:
+        return None
+    ref_means = [s['ref_mean'] for s in stats_list if s['ref_mean'] is not None]
+    cons_means = [s['cons_mean'] for s in stats_list if s['cons_mean'] is not None]
+    idle_powers = [s['idle_power'] for s in stats_list if s['idle_power'] is not None]
+
+    headers = ['Metric', 'Mean', 'Max', 'Min', 'Std']
+    data = []
+
+    if ref_means:
+        rm, rx, rn, rs = compute_field_stats(ref_means)
+        data.append(['Mean Reference',
+                      fmt_val(rm, 'power'), fmt_val(rx, 'power'),
+                      fmt_val(rn, 'power'), fmt_val(rs, 'power')])
+    if cons_means:
+        cm, cx, cn, cs = compute_field_stats(cons_means)
+        data.append(['Mean Consumer',
+                      fmt_val(cm, 'power'), fmt_val(cx, 'power'),
+                      fmt_val(cn, 'power'), fmt_val(cs, 'power')])
+    if idle_powers:
+        im, ix, inn, iss = compute_field_stats(idle_powers)
+        data.append(['Idle Power',
+                      fmt_val(im, 'power'), fmt_val(ix, 'power'),
+                      fmt_val(inn, 'power'), fmt_val(iss, 'power')])
+
+    if not data:
+        return None
+
+    title = f'Cross-Experiment Summary: {version_label}' if version_label else 'Cross-Experiment Summary'
+    if md:
+        return _md_table(headers, data, title)
+    return _ascii_table(headers, data, title)
+
+
 def process_version(system, version, data_dir, metrics_file, md):
     tss = read_timestamps(os.path.join(data_dir, 'timestamps.csv'))
     if not tss:
@@ -366,6 +504,8 @@ def process_version(system, version, data_dir, metrics_file, md):
     mf = metrics_file
     if mf and not os.path.isfile(mf):
         mf = None
+
+    per_exp_stats = []
 
     for i, ts in enumerate(tss):
         if ts[0] is None:
@@ -395,6 +535,20 @@ def process_version(system, version, data_dir, metrics_file, md):
         else:
             print()
             print('  [cores data not available for this version]')
+
+        stats = compute_per_experiment_stats(data_dir, exp_num, ts)
+        if stats:
+            per_exp_stats.append(stats)
+
+    if per_exp_stats:
+        print()
+        r = render_per_experiment_stats(per_exp_stats, md, version)
+        if r:
+            print(r)
+        print()
+        r = render_cross_experiment_summary(per_exp_stats, md, version)
+        if r:
+            print(r)
 
 
 def main():
