@@ -70,6 +70,7 @@ _load_env() {
     _compute_masks
 
     VALIDATION_WORKLOAD_CPU="${VALIDATION_WORKLOAD_CPU:-$WORKLOAD_CPU}"
+    VALIDATION_OBSERVER_CPU="${VALIDATION_OBSERVER_CPU:-$TARGET_CPU}"
     VALIDATION_MASK="${VALIDATION_MASK:-11}"
     [[ "$VALIDATION_WORKLOAD_CPU" =~ ^[0-9]+$ ]] || {
         echo "ERROR: VALIDATION_WORKLOAD_CPU must be a single integer"; exit 1;
@@ -714,7 +715,7 @@ for tag in "${TAGS[@]}"; do
 
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
-    ./bin/scaphandre -vvvv json -t "${timeout}" \
+    taskset -c ${VALIDATION_OBSERVER_CPU} ./bin/scaphandre -vvvv json -t "${timeout}" \
         --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
     scaphandre_pid=$!
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."
