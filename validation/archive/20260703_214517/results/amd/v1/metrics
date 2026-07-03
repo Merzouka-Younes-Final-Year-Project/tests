@@ -22,3 +22,16 @@ Experiment 7: relative_error=5.94%  mape=5.94%  (n=14)
 --- Aggregate Results (7 experiments) ---
 Average signed relative_error: 8.29%
 Average MAPE: 8.29%
+
+=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ===
+Experiment 1: wape=15.61%  (n=14)
+Experiment 2: wape=7.89%  (n=14)
+Experiment 3: wape=15.46%  (n=14)
+Experiment 4: wape=6.06%  (n=14)
+Experiment 5: wape=6.13%  (n=14)
+Experiment 6: wape=7.53%  (n=14)
+Experiment 7: wape=7.53%  (n=14)
+
+--- Aggregate Results (7 experiments) ---
+WAPE (grand total): 9.63%
+WAPE (average per-experiment): 9.46%
