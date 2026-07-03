@@ -64,6 +64,12 @@ noise-reduction setup and cgroup freeze.
 `extract` is useful when iterating on the matching logic or IQR parameters
 without re-running the entire experiment pipeline.
 
+After all tags complete, `./utility/validate-report.py` is run against
+`data/{SYSTEM}/` and the output is saved to `data/{SYSTEM}/summary`. The
+`validation.sh` script is also copied to `data/{SYSTEM}/validation.sh` so
+each run's exact script version is preserved alongside its data. Both are
+automatically archived on the next run by `_archive_all_existing`.
+
 ---
 
 ## Noise Reduction
@@ -141,6 +147,13 @@ After plotting, `_report_metrics` writes to `results/metrics`:
    the stress window using the same IQR robust mean. Both signed relative_error
    and absolute (MAPE) are reported. This mirrors METRION's error metric.
 
+3. **WAPE** — `report_error.py --metric wape` computes
+   `sum(|reference - field|) / sum(|reference|) * 100` across all
+   matched records. Unlike MAPE (which averages per-record ratios and
+   can be sensitive to very small reference values), WAPE weights each
+   record by its reference magnitude, making it more robust to outliers.
+   Samples with `reference <= 0` are excluded from both MAPE and WAPE.
+
 ---
 
 ## Data Directory Structure
@@ -160,8 +173,12 @@ validation/data/{SYSTEM}/{tag}/
 ├── cores_sum/{N}.json          Sum-of-cores validation
 └── old/                        Archived previous runs
 
+validation/data/{SYSTEM}/
+├── summary                     Per-tag per-experiment metrics + cross-experiment aggregates
+├── validation.sh               Copy of validation.sh saved after the run
+
 validation/results/{SYSTEM}/{tag}/
-├── metrics                     Attribution ratio + relative error
+├── metrics                     Attribution ratio + relative error + WAPE
 ├── consumption_*.png           Curated plots
 └── consumption_core_idle_*.png Idle core consumption plot
 ```
