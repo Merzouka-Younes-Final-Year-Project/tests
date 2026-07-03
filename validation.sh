@@ -189,7 +189,7 @@ print(robust_mean(vals))
 
 _apply_validation_power_policy() {
     echo "Applying stable validation CPU policy before measurement..."
-    echo "  Governor=userspace, frequency range=${HW_FREQ_MIN_MHZ}-${HW_FREQ_MIN_MHZ}MHz, C-states disabled"
+    echo "  Governor=userspace, frequency range=${HW_FREQ_MIN_MHZ}-${HW_FREQ_MIN_MHZ}MHz, C-states enabled"
     cpupower frequency-set -g userspace \
         -d "${HW_FREQ_MIN_MHZ}MHz" \
         -u "${HW_FREQ_MIN_MHZ}MHz" || true
@@ -311,6 +311,7 @@ _run_experiment() {
 
 _extract_validation_consumers() {
     local data_dir="${1:-./data}"
+    local tag="${2:-}"
     echo "Extracting validation consumer-to-power matches..."
 
     mkdir -p "$data_dir/validation/old"
@@ -318,15 +319,24 @@ _extract_validation_consumers() {
         mv "$data_dir/validation"/*.json "$data_dir/validation/old/" 2>/dev/null || true
     fi
 
-    # Determine total field: prefer core_domain_consumption, fall back to socket consumption
-    local total_field="consumption"
-    local sample_socket
-    # sample_socket=$(ls "$data_dir/socket"/*.json 2>/dev/null | head -1)
-    # if [[ -n "$sample_socket" ]]; then
-    #     if jq -e 'any(.core_domain_consumption != null)' "$sample_socket" > /dev/null 2>&1; then
-    #         total_field="core_domain_consumption"
-    #     fi
-    # fi
+    # Select source folder and field based on tag
+    local source_dir total_field
+    if [[ "$tag" == "v1" ]]; then
+        source_dir="host"
+        total_field="consumption"
+        echo "  Reference: host-level power (host/${total_field}) for tag=v1"
+    else
+        source_dir="socket"
+        # Prefer core_domain_consumption, fallback to consumption
+        local sample_file
+        sample_file=$(ls "$data_dir/socket"/*.json 2>/dev/null | head -1)
+        if [[ -n "$sample_file" ]] && jq -e 'any(.core_domain_consumption != null)' "$sample_file" > /dev/null 2>&1; then
+            total_field="core_domain_consumption"
+        else
+            total_field="consumption"
+        fi
+        echo "  Reference: socket-level power (socket/${total_field}) for tag=${tag}"
+    fi
 
     # Read timestamps: start, stress_start, stress_stop
     local start_ts=() stress_start_ts=() stress_stop_ts=()
@@ -340,9 +350,9 @@ _extract_validation_consumers() {
     local n=${#stress_start_ts[@]}
     [[ $n -eq 0 ]] && return
 
-    # Get sorted experiment numbers from socket output
+    # Get sorted experiment numbers from source output
     local sorted_exps=()
-    for f in "$data_dir/socket"/*.json; do
+    for f in "$data_dir/$source_dir"/*.json; do
         [[ -f "$f" ]] || continue
         local num
         num=$(basename "$f" .json)
@@ -359,45 +369,55 @@ _extract_validation_consumers() {
         local s_stop="${stress_stop_ts[$i]}"
 
         [[ -f "$data_dir/consumer/${exp_num}.json" ]] || continue
-        [[ -f "$data_dir/socket/${exp_num}.json" ]] || continue
+        [[ -f "$data_dir/${source_dir}/${exp_num}.json" ]] || continue
 
-        # Compute idle baselines from the same idle window as the active-delta
-        # reference. Each diagnostic field gets its own baseline.
-        local idle_mean idle_socket_mean idle_core_mean
-        idle_mean=$(_robust_field_mean "$data_dir/socket/${exp_num}.json" "$total_field" "$t_start" "$s_start")
-        idle_socket_mean=$(_robust_field_mean "$data_dir/socket/${exp_num}.json" "consumption" "$t_start" "$s_start")
-        idle_core_mean=$(_robust_field_mean "$data_dir/socket/${exp_num}.json" "core_domain_consumption" "$t_start" "$s_start")
+        # Compute idle baseline from selected source
+        local idle_mean
+        idle_mean=$(_robust_field_mean "$data_dir/${source_dir}/${exp_num}.json" "$total_field" "$t_start" "$s_start")
 
-        # Join consumer and socket records by timestamp within [stress_start, stress_stop),
+        # Compute diagnostic idle baselines for other power domains
+        local idle_socket_mean idle_host_mean
+        if [[ -f "$data_dir/socket/${exp_num}.json" ]]; then
+            idle_socket_mean=$(_robust_field_mean "$data_dir/socket/${exp_num}.json" "consumption" "$t_start" "$s_start")
+        else
+            idle_socket_mean=0
+        fi
+        if [[ -f "$data_dir/host/${exp_num}.json" ]]; then
+            idle_host_mean=$(_robust_field_mean "$data_dir/host/${exp_num}.json" "consumption" "$t_start" "$s_start")
+        else
+            idle_host_mean=0
+        fi
+
+        # Join consumer and source records by timestamp within [stress_start, stress_stop),
         # subtract idle baseline from consumption to get workload-only power delta
         jq -s \
             --argjson s "$s_start" \
             --argjson e "$s_stop" \
             --argjson idle "$idle_mean" \
             --argjson idle_socket "$idle_socket_mean" \
-            --argjson idle_core "$idle_core_mean" \
+            --argjson idle_host "$idle_host_mean" \
             --arg total "$total_field" \
         '
         .[0] as $consumers |
-        .[1] as $sockets |
+        .[1] as $records |
         $consumers |
         map(select(.timestamp >= $s and .timestamp < $e)) |
         group_by(.timestamp / 2 | floor) |
         map(
             (.[0].timestamp / 2 | floor * 2) as $bucket |
-            (first($sockets[] | select((.timestamp / 2 | floor * 2) == $bucket)) // null) as $sock |
-            ($sock // {}) as $s |
+            (first($records[] | select((.timestamp / 2 | floor * 2) == $bucket)) // null) as $rec |
+            ($rec // {}) as $r |
             {
                 timestamp: $bucket,
                 consumer_consumption: (map(.consumption) | add),
-                consumption: (($s[$total] // 0) - $idle),
-                consumption_core: (if $s.core_domain_consumption == null then null else $s.core_domain_consumption - $idle_core end),
-                consumption_socket: (if $s.consumption == null then null else $s.consumption - $idle_socket end)
+                consumption: (($r[$total] // 0) - $idle),
+                consumption_socket: (if $r.consumption == null then null else $r.consumption - $idle_socket end),
+                consumption_host: (if $r.consumption == null then null else $r.consumption - $idle_host end)
             }
         )
         ' \
         "$data_dir/consumer/${exp_num}.json" \
-        "$data_dir/socket/${exp_num}.json" \
+        "$data_dir/${source_dir}/${exp_num}.json" \
         > "$data_dir/validation/${exp_num}.json" || true
 
         local count
@@ -621,7 +641,7 @@ if [[ "${1:-}" == "extract" ]]; then
             continue
         fi
         echo "=== Re-extracting validation for $tag ==="
-        _extract_validation_consumers "$d"
+        _extract_validation_consumers "$d" "$tag"
         _report_metrics "$tag"
     done
     exit 0
@@ -706,7 +726,7 @@ for tag in "${TAGS[@]}"; do
     echo "Extracting..."
     ./extract.sh
 
-    _extract_validation_consumers "./data"
+    _extract_validation_consumers "./data" "$tag"
     _diagnose_workload_core_coefficients "./data"
 
     local_data="validation/data/${SYSTEM}/${tag}"
