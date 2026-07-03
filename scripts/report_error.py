@@ -96,7 +96,7 @@ def main():
             for item in data:
                 f1 = item.get(args.field)
                 f2 = item.get(args.reference)
-                if f1 is None or f2 is None or f2 == 0:
+                if f1 is None or f2 is None or f2 <= 0:
                     continue
                 rel_err = (float(f2) - float(f1)) / float(f2) * 100
                 errors.append(rel_err)
@@ -143,7 +143,7 @@ def main():
             for item in data:
                 f1 = item.get(args.field)
                 f2 = item.get(args.reference)
-                if f1 is None or f2 is None or f2 == 0:
+                if f1 is None or f2 is None or f2 <= 0:
                     continue
                 sum_abs_diff += abs(float(f2) - float(f1))
                 sum_ref_abs += abs(float(f2))
