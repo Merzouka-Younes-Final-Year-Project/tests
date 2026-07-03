@@ -201,7 +201,7 @@ flowchart LR
 ```
 *Figure 8. Contention experiment timeline (AMD system).*
 
-Two metric reports are produced by comparing the workload's attributed power across transitions: one compares the workload-alone baseline against the contention window, and the other compares the contention window against the post-target-stop recovery. Both are reported as average MAPE and average power difference (in µW).
+Two metric reports are produced by comparing the workload's attributed power across transitions: one compares the workload-alone baseline against the contention window, and the other compares the contention window against the post-target-stop recovery. Both are reported as average relative change and average power difference (in µW).
 
 ### Expectation
 
@@ -216,12 +216,12 @@ The graph below shows the power consumption of the core used to run the noisy co
 ![Contention co-runner core power](./contention/v_test/contribution_contention_corunner_core_power.png)
 *Figure 9. Power consumption of the core hosting the noisy co-runner across the contention timeline (AMD system).*
 
-Using average MAPE as the metric, the old version of Scaphandre was clearly affected by co-runner contention. When the target workload started, the workload's attributed power jumped by an average of **+598,908 µW** with an average MAPE of **16.21%** across experiments. When the target stopped and the core activity lowered, the workload's attributed power dipped significantly, with an average MAPE of **8.00%** and an average power difference of **−334,345 µW**.
+Using average relative change as the metric, the old version of Scaphandre was clearly affected by co-runner contention. When the target workload started, the workload's attributed power jumped by an average of **+598,908 µW** with an average relative change of **16.21%** across experiments. When the target stopped and the core activity lowered, the workload's attributed power dipped significantly, with an average relative change of **8.00%** and an average power difference of **−334,345 µW**.
 
 ![Old Scaphandre contention attribution](./contention/v1/contribution_contetion_old_experiment_results.png)
 *Figure 10. Old Scaphandre — workload and target attributed power across the contention timeline (AMD system).*
 
-Our approach is markedly more stable. When the target started, the workload's attributed power changed by an average of only **−1,605 µW** with an average MAPE of **3.24%** across experiments. When the target stopped, the workload's attributed power changed by an average of **+3,326 µW** with an average MAPE of **3.45%** — i.e. both transitions stay within a few percent, in stark contrast with the old version's double-digit swings.
+Our approach is markedly more stable. When the target started, the workload's attributed power changed by an average of only **−1,605 µW** with an average relative change of **3.24%** across experiments. When the target stopped, the workload's attributed power changed by an average of **+3,326 µW** with an average relative change of **3.45%** — i.e. both transitions stay within a few percent, in stark contrast with the old version's double-digit swings.
 
 ![New (our approach) contention attribution](./contention/v_test/contribution_contetion_new_experiment_results.png)
 *Figure 11. Our approach — workload and target attributed power across the contention timeline (AMD system).*

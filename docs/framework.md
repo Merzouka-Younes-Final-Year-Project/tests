@@ -313,7 +313,7 @@ flowchart LR
 
 Two metric reports compare the workload's attributed power across transitions: one against
 the contention window and one against the post-target-stop recovery. Both are reported as
-average MAPE and average power difference (in µW).
+average relative change and average power difference (in µW).
 
 See `./contention.md` and `../contention.sh`.
 
@@ -343,15 +343,15 @@ starting and after stopping the target).
 
 Old Scaphandre was clearly affected by co-runner contention. When the target workload
 started, the workload's attributed power jumped by an average of **+598,908 µW** with an
-average MAPE of **16.21%** across experiments. When the target stopped, the workload's
-attributed power dipped significantly, with an average MAPE of **8.00%** and an average
+average relative change of **16.21%** across experiments. When the target stopped, the workload's
+attributed power dipped significantly, with an average relative change of **8.00%** and an average
 power difference of **−334,345 µW**.
 
 ![Old Scaphandre contention attribution](./contention/v1/contribution_contetion_old_experiment_results.png)
 
 Our approach is markedly more stable. When the target started, the workload's attributed
-power changed by an average of only **−1,605 µW** with an average MAPE of **3.24%**. When
-the target stopped, it changed by an average of **+3,326 µW** with an average MAPE of
+power changed by an average of only **−1,605 µW** with an average relative change of **3.24%**. When
+the target stopped, it changed by an average of **+3,326 µW** with an average relative change of
 **3.45%** — both transitions stay within a few percent, in contrast with the old version's
 double-digit swings.
 
