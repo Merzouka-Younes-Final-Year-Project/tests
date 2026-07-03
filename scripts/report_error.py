@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compute error metrics (MAPE, diff) and Welch's t-test between pre- and post-C-state-enable phases.
+"""Compute error metrics (relative_change, diff) and Welch's t-test between pre- and post-C-state-enable phases.
 
 For each experiment JSON file, samples are split at the 'enabled' elapsed timestamp.
 The mean consumption before and after are computed, and requested metrics are reported.
@@ -63,8 +63,8 @@ def main():
                    help="JSON field name for power consumption values (default: consumption)")
     p.add_argument("--reference", default=None,
                    help="JSON field name for the reference (ground truth) in relative_error (default: same as --field)")
-    p.add_argument("--metric", choices=["mape", "diff", "welch", "all", "relative_error", "wape"], default="mape",
-                   help="mape: Mean Absolute Percentage Error; diff: after - before; welch: Welch's t-test; all: reports MAPE, diff, and Welch's t-test; relative_error: (reference - field) / reference * 100 averaged across all records, also reports MAPE (absolute value); wape: Weighted Absolute Percentage Error = sum(|ref - field|) / sum(|ref|) * 100")
+    p.add_argument("--metric", choices=["relative_change", "diff", "welch", "all", "relative_error", "wape"], default="relative_change",
+                   help="relative_change: |after_mean - before_mean| / before_mean * 100; diff: after - before; welch: Welch's t-test; all: reports relative_change, diff, and Welch's t-test; relative_error: (reference - field) / reference * 100 averaged across all records, also reports MAPE (absolute value); wape: Weighted Absolute Percentage Error = sum(|ref - field|) / sum(|ref|) * 100")
     args = p.parse_args()
 
     if args.reference is None:
@@ -185,7 +185,7 @@ def main():
     if not json_files:
         raise SystemExit(f"No numeric JSON files found in {input_dir}")
 
-    mapes: list[float] = []
+    relative_changes: list[float] = []
     diffs: list[float] = []
 
     for ts_idx, json_file in enumerate(json_files):
@@ -235,10 +235,10 @@ def main():
         diff_val = after_mean - before_mean
         diffs.append(diff_val)
 
-        mape_val = None
+        relative_change_val = None
         if before_mean != 0:
-            mape_val = abs(diff_val) / before_mean * 100
-            mapes.append(mape_val)
+            relative_change_val = abs(diff_val) / before_mean * 100
+            relative_changes.append(relative_change_val)
 
         # scipy.stats.ttest_ind with equal_var=False strictly performs Welch's t-test
         t_stat, p_val = stats.ttest_ind(before, after, equal_var=False)
@@ -246,18 +246,18 @@ def main():
         # -- Formatting Output --
         base_str = f"Experiment {exp_num}: before={before_mean:.4f}  after={after_mean:.4f}"
 
-        if args.metric == "mape":
-            if mape_val is not None:
-                print(f"{base_str}  MAPE={mape_val:.2f}%")
+        if args.metric == "relative_change":
+            if relative_change_val is not None:
+                print(f"{base_str}  relative_change={relative_change_val:.2f}%")
             else:
-                print(f"{base_str}  MAPE=N/A (before_mean is 0)")
+                print(f"{base_str}  relative_change=N/A (before_mean is 0)")
         elif args.metric == "diff":
             print(f"{base_str}  diff={diff_val:+.4f}")
         elif args.metric == "welch":
             print(f"{base_str}  t-stat={t_stat:+.4f}  p-value={p_val:.4e}")
         elif args.metric == "all":
-            mape_str = f"{mape_val:.2f}%" if mape_val is not None else "N/A"
-            print(f"{base_str}  diff={diff_val:+.4f}  MAPE={mape_str}  t-stat={t_stat:+.4f}  p-value={p_val:.4e}")
+            relative_change_str = f"{relative_change_val:.2f}%" if relative_change_val is not None else "N/A"
+            print(f"{base_str}  diff={diff_val:+.4f}  relative_change={relative_change_str}  t-stat={t_stat:+.4f}  p-value={p_val:.4e}")
 
     if not diffs:
         raise SystemExit("No valid experiments to average.")
@@ -266,8 +266,8 @@ def main():
     print(f"\n--- Aggregate Results ({len(diffs)} experiments) ---")
     if args.metric in ("diff", "all"):
         print(f"Average diff: {statistics.mean(diffs):+.4f}")
-    if args.metric in ("mape", "all") and mapes:
-        print(f"Average MAPE: {statistics.mean(mapes):.2f}%")
+    if args.metric in ("relative_change", "all") and relative_changes:
+        print(f"Average relative_change: {statistics.mean(relative_changes):.2f}%")
     if args.metric == "welch":
         print("(p-values are per-experiment; averaging them is statistically invalid)")
     # Note: Averaging p-values is statistically invalid, so they are excluded from the aggregate block.
