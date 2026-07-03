@@ -1,0 +1,16 @@
+=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ===
+Experiment 1: overhead=92.76%  (n=14)
+Experiment 2: overhead=93.18%  (n=14)
+Experiment 3: overhead=96.01%  (n=14)
+
+--- Aggregate Results (3 experiments) ---
+Mean overhead: 93.98%
+
+=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ===
+Experiment 1: relative_error=7.24%  mape=7.24%  (n=14)
+Experiment 2: relative_error=6.82%  mape=7.26%  (n=14)
+Experiment 3: relative_error=3.99%  mape=4.19%  (n=14)
+
+--- Aggregate Results (3 experiments) ---
+Average signed relative_error: 6.02%
+Average MAPE: 6.02%
