@@ -12,17 +12,17 @@ Rather than setting the governor to `ondemand` globally (as METRION does), we
 further reduce noise by fixing all non-workload cores to a predictable power
 level:
 
-1. **All cores** are set to the `userspace` governor at the minimum hardware
-   frequency (`HW_FREQ_MIN_MHZ`), keeping background power at a minimal and
-   stable baseline.
+1. **All cores except the workload CPU** are set to the `userspace` governor
+   at the minimum hardware frequency (`HW_FREQ_MIN_MHZ`), keeping background
+   power at a minimal and stable baseline.
 2. **C-states are enabled** globally, allowing idle cores to enter deeper
    sleep states.
 3. **Turbo boost is enabled**, so that our model's handling of dynamic
    frequency scaling can be validated — consistent with METRION's methodology.
-4. **The workload core and its SMT sibling** are set to the `ondemand`
-   governor with the full hardware frequency range
-   (`HW_FREQ_MIN_MHZ`–`HW_FREQ_MAX_MHZ`), allowing the workload to scale
-   freely.
+4. **The workload core** is set to the `ondemand` governor with the full
+   hardware frequency range (`HW_FREQ_MIN_MHZ`–`HW_FREQ_MAX_MHZ`), allowing
+   it to scale freely. Its SMT sibling remains at `userspace` with the minimum
+   frequency, matching the other non-workload cores.
 
 The reference (ground-truth) domain differs between the two versions being
 tested. For our approach (`v_test`), we use **socket-level
@@ -49,7 +49,7 @@ visibly more variable for our approach compared with old Scaphandre.
 *Figure 15. Old Scaphandre — attributed power versus reference power over the stress window (AMD system).*
 
 We attribute this variability to the scheduler competing for resources on the
-IRQ-dedicated core. To reduce the variance, we pin our power meter to a
+IRQ-dedicated system core. To reduce the variance, we pin our power meter to a
 dedicated **observer core** (`VALIDATION_OBSERVER_CPU`) via `taskset`,
 isolating it from both the workload and system interrupt handling. This
 pinning is applied only to our approach; we chose not to pin the old version

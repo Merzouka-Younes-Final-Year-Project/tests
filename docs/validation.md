@@ -97,14 +97,16 @@ changes.
 After the general noise-reduction measures (`_reduce_noise`), the validation
 pipeline applies a three-step CPU policy before Scaphandre starts:
 
-1. **All cores** are set to the `userspace` governor at the hardware minimum
-   frequency (`HW_FREQ_MIN_MHZ`). This keeps background power at a predictable,
-   minimal level and prevents unrelated cores from ramping up.
+1. **All cores except the workload CPU** are set to the `userspace` governor
+   at the hardware minimum frequency (`HW_FREQ_MIN_MHZ`). This keeps background
+   power at a predictable, minimal level and prevents unrelated cores from
+   ramping up.
 2. **Turbo boost is enabled** globally, so the workload core can reach its full
    dynamic range under the `ondemand` governor.
-3. **Workload CPU and its SMT sibling** are set to the `ondemand` governor with
-   the full hardware frequency range (`HW_FREQ_MIN_MHZ` – `HW_FREQ_MAX_MHZ`).
-   C-states are enabled on all cores throughout.
+3. **The workload CPU** is set to the `ondemand` governor with the full
+   hardware frequency range (`HW_FREQ_MIN_MHZ` – `HW_FREQ_MAX_MHZ`). Its SMT
+   sibling remains at `userspace` with the minimum frequency, matching the
+   other non-workload cores. C-states are enabled on all cores throughout.
 
 A `VALIDATION_POLICY_SETTLE`-second pause follows before Scaphandre starts, to
 let the system stabilise after the frequency transitions.
