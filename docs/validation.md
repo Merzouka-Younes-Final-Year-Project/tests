@@ -47,6 +47,8 @@ noise-reduction setup and cgroup freeze.
 | `VALIDATION_PRE_STRESS` | Idle settle before stress and recovery after stress (default: 60) |
 | `VALIDATION_OBSERVATION` | Stress observation window (default: 60) |
 | `VALIDATION_POLICY_SETTLE` | Settle time after applying the stable validation CPU policy before Scaphandre starts (default: 10) |
+| `VALIDATION_OBSERVER_CPU` | CPU to pin the power meter to for v_validation (defaults to `$TARGET_CPU` from `.env`) |
+| `VALIDATION_MASK` | CPU mask for workqueue pinning, restricts background kworkers to housekeeping CPUs (default: `11` = CPUs 0 and 4) |
 | `ESSENTIAL_CGROUPS` | Cgroups excluded from freezing (default: `init.scope system.slice user.slice`) |
 
 ---
@@ -92,26 +94,66 @@ changes.
 
 ### Validation-Specific CPU Policy
 
-After `_reduce_noise`, the validation pipeline applies one stable CPU policy
-before Scaphandre starts: the `ondemand` governor, full hardware frequency
-range (`HW_FREQ_MIN_MHZ` – `HW_FREQ_MAX_MHZ`), and C-states enabled on all CPUs.
-This policy remains unchanged during the idle baseline, stress window, and idle
-recovery.
+After the general noise-reduction measures (`_reduce_noise`), the validation
+pipeline applies a three-step CPU policy before Scaphandre starts:
+
+1. **All cores** are set to the `userspace` governor at the hardware minimum
+   frequency (`HW_FREQ_MIN_MHZ`). This keeps background power at a predictable,
+   minimal level and prevents unrelated cores from ramping up.
+2. **Turbo boost is enabled** globally, so the workload core can reach its full
+   dynamic range under the `ondemand` governor.
+3. **Workload CPU and its SMT sibling** are set to the `ondemand` governor with
+   the full hardware frequency range (`HW_FREQ_MIN_MHZ` – `HW_FREQ_MAX_MHZ`).
+   C-states are enabled on all cores throughout.
+
+A `VALIDATION_POLICY_SETTLE`-second pause follows before Scaphandre starts, to
+let the system stabilise after the frequency transitions.
 
 The validation stressor runs on `VALIDATION_WORKLOAD_CPU`. Its auto-detected
-SMT sibling is recorded for diagnostics, but it is not taken offline. On AMD
-Zen 2, offlining one SMT sibling can make APERF/MPERF stop advancing for the
-whole physical core, which invalidates workload-core coefficient readings.
+SMT sibling (`VALIDATION_WORKLOAD_ADJACENT`) is recorded for diagnostics but
+is not taken offline: on AMD Zen 2, offlining one SMT sibling can stop
+APERF/MPERF from advancing for the whole physical core, which invalidates
+workload-core coefficient readings.
+
+### Observer CPU Pinning
+
+During early experiments we found that our eBPF-based power meter's own
+overhead caused measurable variability in the power readings: Scaphandre ran
+on the same IRQ-dedicated core as system processes, competing for CPU time and
+perturbing the measurement. To reduce this variance, the pipeline includes an
+**observer CPU pinning** step for the `v_validation` tag:
+
+- **`v_validation`** — Scaphandre is pinned to `VALIDATION_OBSERVER_CPU` (a
+  dedicated housekeeping core) via `taskset`, isolating it from the workload
+  and from system IRQ handling.
+- **`v1` (old Scaphandre)** — Scaphandre runs unbound, matching its original
+  deployment pattern.
+
+The observer CPU defaults to `$TARGET_CPU` from the `.env` file and can be
+overridden via `VALIDATION_OBSERVER_CPU`. This pinning is not applied to `v1`
+because it was found to impact the old version's results differently
+(unbinding produced more favourable accuracy for `v1`).
 
 ---
 
 ## Consumer-to-Power Matching & Idle Baseline
 
+The reference (ground truth) field differs between tags:
+
+- **`v1` (old Scaphandre)** uses **host-level `consumption`** — old Scaphandre
+  only supports the package-level RAPL domain. On AMD systems (which lack
+  `psys`), host-level consumption defaults to package power, so this matches
+  what old Scaphandre "sees".
+- **`v_validation` (our approach)** uses **socket-level
+  `core_domain_consumption`** when available, falling back to socket
+  `consumption`. The core power domain is the most relevant reference for a
+  CPU-bound workload, and our model operates on that domain.
+
 For each experiment `{N}`:
 
 1. Read the idle window `[start, stress_start)` from `timestamps.csv`.
 2. Compute `idle_mean` = **robust mean (IQR-based)** of the selected reference
-   field across socket records in that window. Outliers beyond Q1 − 1.5×IQR and
+   field across socket/host records in that window. Outliers beyond Q1 − 1.5×IQR and
    Q3 + 1.5×IQR (Tukey's fences) are removed before averaging, preventing
    transient power spikes from skewing the baseline.
 3. Read consumer and socket records in `[stress_start, stress_stop)`.
@@ -128,6 +170,19 @@ value, since it is the only significant consumer beyond the idle baseline.
 If the stress-window reference delta is non-positive, the script warns that MAPE
 is invalid for that run. The value is not clamped because a negative delta means
 the hardware/configuration did not produce a usable ground-truth reference.
+
+### Coefficient Diagnostics
+
+After extraction, `_diagnose_workload_core_coefficients` checks that the
+workload CPU's RAPL coefficient does not collapse during the stress window.
+The mean and minimum coefficient during idle and stress phases are computed;
+if the stress-phase coefficient (or its minimum) drops below 20% of the idle
+mean, a warning is raised. A collapsed coefficient indicates that the CPU is
+not ramping as expected — e.g. because of thermal throttling, a misconfigured
+governor, or an SMT-sibling offline issue on Zen 2.
+
+The sibling's stress-phase mean is also reported for reference. This
+diagnostic runs silently on healthy data.
 
 ---
 
@@ -153,6 +208,32 @@ After plotting, `_report_metrics` writes to `results/metrics`:
    can be sensitive to very small reference values), WAPE weights each
    record by its reference magnitude, making it more robust to outliers.
    Samples with `reference <= 0` are excluded from both MAPE and WAPE.
+
+---
+
+## Results
+
+The table below summarises the validation results from 20 experiments per tag
+on the AMD system (workload CPU 5, SMT sibling 1). The **pinned** configuration
+uses the observer CPU pinning described above; the **unpinned** configuration
+runs without it.
+
+| Configuration | Metric | Our approach (v_test) | Old Scaphandre (v1) |
+|---|---|---|---|
+| Pinned | Attribution ratio | **97.13%** | 89.90% |
+| Pinned | Relative error (signed) | +2.87% | +10.10% |
+| Pinned | MAPE | **9.10%** | 10.14% |
+| Pinned | WAPE | **10.37%** | 11.46% |
+| Unpinned | MAPE | **17.45%** | 18.53% |
+| Unpinned | WAPE | **17.30%** | 21.31% |
+
+Our approach achieves near-perfect attribution (97.13% vs. 89.90%) and
+outperforms old Scaphandre on both MAPE and WAPE in both configurations. The
+improvement is most pronounced on WAPE in the unpinned configuration (17.30%
+vs. 21.31%), where the old version's systematic undershoot (attribution ratio
+81.23%) is more penalised.
+
+See `docs/thesis/validation.md` for the full per-experiment breakdown.
 
 ---
 

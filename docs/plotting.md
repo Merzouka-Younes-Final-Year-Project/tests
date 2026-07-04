@@ -65,8 +65,9 @@ individual core subdirectories.
 | **DVFS** | `consumption_high_low.png` | `consumers/` via `plot.py` — metrics `high_frequency_consumption, low_frequency_consumption` | Direct comparison of the high-frequency and low-frequency stressor consumption over time |
 | **DVFS** | `experiment_results.png` | `dvfs_plot.py energy-diff` | Bar chart comparing total energy (power × time) at max frequency vs half frequency; generated only in energy-diff mode |
 | **SMT** | `experiment_results.png` | `consumers/` via `plot.py` — metrics `sum_adjacent, sum_separate, workload_consumption, adjacent_consumption, separate_1_consumption, separate_2_consumption` | Traces `sum_adjacent` and `sum_separate` plus all four individual consumption values over time — the gap between the two sums is the SMT-sharing validation signal |
+| **Validation** | `consumption_validation.png` | `validation/` via `plot.py` — metrics `consumer_consumption, consumption` | Matched consumer-vs-reference power delta over time; the gap between the two traces is the attribution error signal |
 
-Details for each experiment type's plots are in `docs/dvfs.md` and `docs/smt.md`.
+Details for each experiment type's plots are in `docs/dvfs.md`, `docs/smt.md`, and `docs/validation.md`.
 
 ---
 
@@ -76,20 +77,61 @@ Details for each experiment type's plots are in `docs/dvfs.md` and `docs/smt.md`
 
 The core plotting engine. It reads per-experiment JSON arrays from a given
 subdirectory, aligns them on a common time axis, and produces a time-series
-plot. Two modes of operation:
+plot.
 
-- **Aggregated mode** (default): Buckets data points by rounded elapsed time,
-  computes a summary statistic (mean, median, min, or max) and percentile bands
-  (5th, 25th, 75th, 95th). Plots the aggregation line with shaded IQR
-  (25th–75th) and full range (5th–95th) bands.
-- **Individual mode** (`--no-aggregate`): Overlays each experiment as a separate
-  line. Colors can be assigned by metric (default — each metric gets one color,
-  single legend entry) or by experiment (`--no-color-by-metric` — each experiment
-  gets its own color, each experiment-metric combo appears in the legend).
+#### Aggregated vs Individual Mode
 
-Vertical dashed lines from `timestamps.csv` column headers can be overlaid to
-mark experiment phase transitions. These can optionally be excluded from the
-legend (`--no-vertical-legend`).
+Two modes control whether multiple experiments are combined into a single
+trace or displayed separately:
+
+- **Aggregated mode** (default): Data points from all experiments are bucketed
+  by rounded elapsed time. For each bucket, a summary statistic and percentile
+  bands (5th, 25th, 75th, 95th) are computed. The plot shows the aggregation
+  line with shaded IQR (25th–75th) and full-range (5th–95th) bands. Use this
+  when the general trend is of interest and visual clutter from many
+  overlapping lines should be reduced. The aggregated plots are visually
+  identifiable by a single bold line with translucent shaded regions around it.
+
+- **Individual mode** (`--no-aggregate`): Each experiment is overlaid as its
+  own line on the same axes. Colors can be assigned by metric (default — each
+  metric gets one colour, single legend entry) or by experiment
+  (`--no-color-by-metric` — each experiment gets its own colour). Use this
+  when run-to-run variability or outlier experiments need to be visible.
+  These plots are visually identifiable by many overlapping lines of the
+  same colour (metric-coloured) or many colours (experiment-coloured).
+
+#### Aggregation Method
+
+When using aggregated mode, the `--agg` flag selects the summary statistic:
+
+| Value | Behaviour | When to use |
+|-------|-----------|-------------|
+| `mean` (default) | Arithmetic mean per bucket | General trend; can be pulled by outliers |
+| `median` | Median per bucket | Robust to outliers; used when outlier experiments would skew the mean away from the typical behaviour |
+| `min` / `max` | Minimum / maximum per bucket | Boundary analysis |
+
+The percentile bands (5th, 25th, 75th, 95th) always show the actual spread
+regardless of the chosen statistic, so the variability remains visible.
+
+#### CLI Flags
+
+| Flag | Effect |
+|------|--------|
+| `--data-dir <path>` | Directory containing `timestamps.csv` (default: `data`) |
+| `--input-dir <path>` | Directory with per-experiment JSON files (required) |
+| `--output <path>` | Output image path (default: `plots/consumption.png`) |
+| `--metrics <list>` | Comma-separated metric names (default: `consumption`) |
+| `--y-label <text>` | Y-axis label (defaults to metric name for single metric) |
+| `--start-column <name>` | Column in `timestamps.csv` used as time zero (default: `start`) |
+| `--no-aggregate` | Plot individual experiments instead of aggregating |
+| `--agg <method>` | Aggregation method: `mean`, `median`, `min`, `max` (default: `mean`) |
+| `--no-legend` | Suppress legend entirely |
+| `--min-legend` | Show a compact legend (metric colours and event lines only) |
+| `--no-vertical-legend` | Exclude vertical event lines from the legend |
+| `--no-color-by-metric` | With `--no-aggregate`, colour by experiment instead of by metric |
+| `--unfold` | Plot raw timestamps instead of elapsed time; skips time sliding and event lines |
+| `--remove-outliers` | Remove outlier experiments (Tukey's fences on mean of primary metric) before plotting |
+| `--experiments <range>` | Only include specific experiments, e.g. `1-5,8,10-12` |
 
 ### `scripts/dvfs_plot.py`
 
