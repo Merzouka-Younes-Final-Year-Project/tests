@@ -2,6 +2,8 @@
 
 ## Metrics Naming
 
+KEEP ALL MAPE REFERENCES AS IS NO NEED TO RENAME THEM, ALSO KEEP THE NAME FOR WAPE AS WAPE
+
 | Context | Old name | New name |
 |---------|----------|----------|
 | Contention — per-experiment metric reported by `report_error.py --metric all` | MAPE | Average relative change |
@@ -14,7 +16,9 @@
 | Validation — `robust_mean(|E|)` | MAPE | Mean absolute percentage error |
 | Validation — weighted sum ratio | WAPE | Weighted absolute percentage error |
 
-The raw result files (`docs/thesis/contention/v_test/start_error`, `stop_error`, `docs/thesis/contention/v1/start_error`, `stop_error`) print MAPE in their output; these are the source files used by the integrator and should be regenerated with the corrected label, or the label should be understood as "average relative change" when quoting in the thesis body.
+The raw result files (`docs/thesis/contention/v_test/start_error`, `stop_error`, `docs/thesis/contention/v1/start_error`, `stop_error`)
+print MAPE in their output; these are the source files used by the integrator and should be regenerated with the corrected label,
+or the label should be understood as "average relative change" when quoting in the thesis body.
 
 ## Document Integration
 
@@ -34,14 +38,16 @@ The raw result files (`docs/thesis/contention/v_test/start_error`, `stop_error`,
 
 ### `docs/thesis/plotting.md`
 
-Add a part for it under experimental setup
+Add a part for it under experimental setup make it general do not scope it per experiment
 
 ### `docs/thesis/metric.md`
 
-Add a part for it under experimental setup
+Add a part for it under experimental setup make it general do not scope it per experiment, I just need 
+an explanation of what the metrics mean so that the reader can reason about results
 
 ## Other Pending Fixes
 
-- **`validation.sh` line `_apply_validation_power_policy` loop**: uses `${VALIDATION_WORKLOAD_CPU}` instead of `$c` — needs user fix.
-- **`docs/thesis/framework.md` line 248**: "The baseline is computed as an IQR-based robust mean" — validation now uses arithmetic means for overhead/contention; robust mean is validation-only.
-- **Figure numbering**: `docs/thesis/validation.md` uses figures 14–17 which may conflict with existing figures in `docs/thesis/framework.md` (14–15). Reconcile after merge.
+- **`docs/thesis/framework.md` line 248**: "The baseline is computed as an IQR-based robust mean" —
+validation now uses arithmetic means for overhead/contention; robust mean is validation-only.
+- **Figure numbering**: `docs/thesis/validation.md` uses figures 14–17 which may conflict with existing
+figures in `docs/thesis/framework.md` (14–15). Reconcile after merge.
