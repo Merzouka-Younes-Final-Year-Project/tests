@@ -45,7 +45,6 @@ ESSENTIAL_CGROUPS=(
 
 TAGS=(
     v_validation
-    v_tsc
     v1
 )
 
@@ -715,7 +714,7 @@ for tag in "${TAGS[@]}"; do
 
     timeout=$(_compute_timeout)
     echo "Starting energy measurement tool (timeout=${timeout}s)..."
-    taskset -c ${VALIDATION_OBSERVER_CPU} ./bin/scaphandre -vvvv json -t "${timeout}" \
+    ./bin/scaphandre -vvvv json -t "${timeout}" \
         --process-regex "^stress-ng.+|scaphandre" --file ./data/energy.json 2>tmp &
     scaphandre_pid=$!
     echo "Scaphandre PID ${scaphandre_pid}. Initializing 2s..."

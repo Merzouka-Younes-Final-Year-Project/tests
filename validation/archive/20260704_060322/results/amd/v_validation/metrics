@@ -1,0 +1,76 @@
+=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ===
+Experiment 1: overhead=101.74%  (n=11)
+Experiment 2: overhead=97.36%  (n=12)
+Experiment 3: overhead=97.94%  (n=11)
+Experiment 4: overhead=100.94%  (n=11)
+Experiment 5: overhead=101.48%  (n=11)
+Experiment 6: overhead=94.70%  (n=12)
+Experiment 7: overhead=96.93%  (n=12)
+Experiment 8: overhead=100.31%  (n=11)
+Experiment 9: overhead=104.32%  (n=11)
+Experiment 10: overhead=98.88%  (n=11)
+Experiment 11: overhead=77.46%  (n=12)
+Experiment 12: overhead=95.31%  (n=11)
+Experiment 13: overhead=97.33%  (n=12)
+Experiment 14: overhead=89.42%  (n=11)
+Experiment 15: overhead=96.84%  (n=12)
+Experiment 16: overhead=98.78%  (n=11)
+Experiment 17: overhead=95.73%  (n=12)
+Experiment 18: overhead=101.62%  (n=11)
+Experiment 19: overhead=97.35%  (n=11)
+Experiment 20: overhead=98.15%  (n=9)
+
+--- Aggregate Results (20 experiments) ---
+Mean overhead: 97.13%
+
+=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ===
+Experiment 1: relative_error=-1.74%  mape=13.49%  (n=10)
+Experiment 2: relative_error=2.64%  mape=7.29%  (n=12)
+Experiment 3: relative_error=2.06%  mape=5.89%  (n=11)
+Experiment 4: relative_error=-0.94%  mape=7.70%  (n=11)
+Experiment 5: relative_error=-1.48%  mape=9.02%  (n=10)
+Experiment 6: relative_error=5.30%  mape=9.27%  (n=12)
+Experiment 7: relative_error=3.07%  mape=9.67%  (n=12)
+Experiment 8: relative_error=-0.31%  mape=3.42%  (n=10)
+Experiment 9: relative_error=-4.32%  mape=11.93%  (n=11)
+Experiment 10: relative_error=1.12%  mape=9.83%  (n=11)
+Experiment 11: relative_error=22.54%  mape=22.54%  (n=12)
+Experiment 12: relative_error=4.69%  mape=6.44%  (n=11)
+Experiment 13: relative_error=2.67%  mape=7.54%  (n=11)
+Experiment 14: relative_error=10.58%  mape=11.53%  (n=10)
+Experiment 15: relative_error=3.16%  mape=8.09%  (n=12)
+Experiment 16: relative_error=1.22%  mape=7.09%  (n=11)
+Experiment 17: relative_error=4.27%  mape=10.06%  (n=11)
+Experiment 18: relative_error=-1.62%  mape=9.23%  (n=10)
+Experiment 19: relative_error=2.65%  mape=6.86%  (n=11)
+Experiment 20: relative_error=1.85%  mape=5.15%  (n=9)
+
+--- Aggregate Results (20 experiments) ---
+Average signed relative_error: 2.87%
+Average MAPE: 3.91%
+
+=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ===
+Experiment 1: wape=13.70%  (n=11)
+Experiment 2: wape=9.08%  (n=12)
+Experiment 3: wape=6.20%  (n=11)
+Experiment 4: wape=8.21%  (n=11)
+Experiment 5: wape=8.36%  (n=11)
+Experiment 6: wape=9.93%  (n=12)
+Experiment 7: wape=10.33%  (n=12)
+Experiment 8: wape=6.88%  (n=11)
+Experiment 9: wape=10.71%  (n=11)
+Experiment 10: wape=10.90%  (n=11)
+Experiment 11: wape=22.88%  (n=12)
+Experiment 12: wape=6.69%  (n=11)
+Experiment 13: wape=8.44%  (n=12)
+Experiment 14: wape=13.67%  (n=11)
+Experiment 15: wape=9.58%  (n=12)
+Experiment 16: wape=7.26%  (n=11)
+Experiment 17: wape=10.29%  (n=12)
+Experiment 18: wape=9.59%  (n=11)
+Experiment 19: wape=9.98%  (n=11)
+Experiment 20: wape=9.68%  (n=9)
+
+--- Aggregate Results (20 experiments) ---
+WAPE (grand total): 10.37%
+WAPE (average per-experiment): 10.12%
