@@ -44,7 +44,7 @@ ESSENTIAL_CGROUPS=(
 )
 
 TAGS=(
-    # v_validation
+    v_validation
     v1
 )
 
