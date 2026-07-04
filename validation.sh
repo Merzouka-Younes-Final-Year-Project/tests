@@ -561,7 +561,7 @@ _run_tag_plots() {
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$validation_dir" \
-            --metrics consumer_consumption,consumption \
+            --metrics consumption \
             --output "$data_dir/consumption_validation.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     fi
