@@ -35,4 +35,4 @@ experiments where outlier experiments pull the mean away from the typical
 behaviour, we may switch to a more robust statistic — such as the **median**
 — to keep the main trend legible. In all cases the percentile bands continue
 to show the actual spread of the data regardless of the chosen statistic, and
-the aggregation method is indicated in the plot title.
+the aggregation method is indicated in the plot.

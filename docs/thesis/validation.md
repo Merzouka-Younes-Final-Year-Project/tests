@@ -1,16 +1,15 @@
 ## Validation
 
-The end-to-end validation test follows the METRION framework: it quantifies the
-attribution error of a single workload pinned to a dedicated core against the
-workload-only power delta measured on the appropriate RAPL domain. We made
-modifications to the original METRION methodology to make it more predictable,
+The end-to-end validation test quantifies the attribution error of a single
+workload pinned to a dedicated core against the workload-only power delta
+measured on the appropriate RAPL domain. The methodology is based on a
+standard idle-baseline approach with modifications to make it more predictable,
 more robust, and to ensure repeatability.
 
 ### Methodology
 
-Rather than setting the governor to `ondemand` globally (as METRION does), we
-further reduce noise by fixing all non-workload cores to a predictable power
-level:
+Rather than setting the governor to `ondemand` globally, we further reduce
+noise by fixing all non-workload cores to a predictable power level:
 
 1. **All cores except the workload CPU** are set to the `userspace` governor
    at the minimum hardware frequency (`HW_FREQ_MIN_MHZ`), keeping background
@@ -18,7 +17,7 @@ level:
 2. **C-states are enabled** globally, allowing idle cores to enter deeper
    sleep states.
 3. **Turbo boost is enabled**, so that our model's handling of dynamic
-   frequency scaling can be validated — consistent with METRION's methodology.
+   frequency scaling can be validated.
 4. **The workload core** is set to the `ondemand` governor with the full
    hardware frequency range (`HW_FREQ_MIN_MHZ`–`HW_FREQ_MAX_MHZ`), allowing
    it to scale freely. Its SMT sibling remains at `userspace` with the minimum
@@ -48,7 +47,7 @@ visibly more variable for our approach compared with old Scaphandre.
 ![Old Scaphandre — overhead stability](./validation/v1/contribution_validation_old_overhead.png)
 *Figure 15. Old Scaphandre — attributed power versus reference power over the stress window (AMD system).*
 
-We attribute this variability to the scheduler competing for resources on the
+We attribute this variability to the power meter competing for resources on the
 IRQ-dedicated system core. To reduce the variance, we pin our power meter to a
 dedicated **observer core** (`VALIDATION_OBSERVER_CPU`) via `taskset`,
 isolating it from both the workload and system interrupt handling. This
@@ -61,8 +60,8 @@ After conducting the experiments, we observed that our approach tends to
 **overshoot** the reference power (attribution ratio > 100%), while the old
 Scaphandre consistently **undershoots** (attribution ratio < 100%). The mean
 absolute percentage error (MAPE) naturally penalises overshooting more than
-undershooting for the same absolute deviation, because the error is computed
-per record and then averaged. We argue that a direction-agnostic metric is
+undershooting for the same absolute deviation, because of the lower value of the denominator
+. We argue that a direction-agnostic metric is
 more appropriate for comparing attribution accuracy, since being above or
 below the target is equally undesirable. Therefore we report the **weighted
 absolute percentage error (WAPE)** alongside MAPE:
@@ -76,7 +75,9 @@ with very small reference values that would inflate MAPE.
 ### Results
 
 The table below summarises the validation results from 20 experiments per tag
-on the AMD system in the standard (observer-pinned) configuration.
+on the AMD system in the favourable configuration for each version — our
+approach with the power meter pinned to a dedicated observer core, and old
+Scaphandre in its natural unbound state.
 
 | Metric | Our approach (v_test) | Old Scaphandre (v1) |
 |--------|----------------------|---------------------|
@@ -98,12 +99,23 @@ the old version consistently attributes less power than the workload consumes.
 ![Old Scaphandre — attributed vs measured](./validation/v1/contribution_validation_old_attributed_vs_measured.png)
 *Figure 17. Old Scaphandre — attributed power versus measured added active power of the workload (AMD system).*
 
+For reference, we also measured the error of old Scaphandre with the power
+meter pinned to the same IRQ-dedicated core — its attribution ratio dropped
+further to 81.23%, with a MAPE of 18.53% and a WAPE of 21.31%. This
+degradation occurs because the old version's CPU-time-based model divides
+package power proportionally to each process's CPU time share. Adding the
+power meter as a contender on the shared core reduces the workload's time
+share, causing the model to attribute less power to it even though the
+workload's actual power consumption is unchanged. Our approach is immune
+to this effect because it attributes power at the core level via RAPL rather
+than by splitting time proportions across processes.
+
 #### Unfavourable Conditions
 
-To test robustness, we also measured the error without the observer-pinning
+To test robustness, we also measured our approach without the observer-pinning
 optimisation (the power meter runs unpinned, sharing the IRQ core with system
-processes). In this unfavourable configuration, the overhead variability
-increases both versions' errors, but our approach retains the advantage:
+processes). In this unfavourable configuration, both versions are stressed by
+the contender on the shared core:
 
 | Metric | Our approach (v_test) | Old Scaphandre (v1) |
 |--------|----------------------|---------------------|
@@ -111,6 +123,7 @@ increases both versions' errors, but our approach retains the advantage:
 | MAPE | **17.45%** | 18.53% |
 | WAPE | **17.30%** | **21.31%** |
 
-Even without pinning, our approach maintains lower MAPE and a substantially
-lower WAPE. The gap is particularly visible on WAPE (17.30% vs. 21.31%),
-where the old version's more severe undershoot is fully reflected.
+Our error with the observer unpinned was 17.45% MAPE (17.30% WAPE), still
+lower than old Scaphandre's 18.53% MAPE (21.31% WAPE) under the same
+stressed conditions — confirming the robustness of core-level attribution
+over CPU-time splitting.
