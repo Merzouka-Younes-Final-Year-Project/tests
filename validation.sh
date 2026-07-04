@@ -44,8 +44,8 @@ ESSENTIAL_CGROUPS=(
 )
 
 TAGS=(
-    # v_ebpf_vis
     v_validation
+    v_tsc
     v1
 )
 
