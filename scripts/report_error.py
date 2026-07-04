@@ -83,6 +83,7 @@ def main():
             raise SystemExit(f"No numeric JSON files found in {input_dir}")
 
         all_errors: list[float] = []
+        all_mapes: list[float] = []
         for json_file in json_files:
             exp_num = int(json_file.stem)
             try:
@@ -108,13 +109,14 @@ def main():
             mean_err = robust_mean(errors, args.iqr_factor)
             mean_mape = robust_mean([abs(e) for e in errors], args.iqr_factor)
             all_errors.append(mean_err)
+            all_mapes.append(mean_mape)
             print(f"Experiment {exp_num}: relative_error={mean_err:.2f}%  mape={mean_mape:.2f}%  (n={len(errors)})")
 
         if not all_errors:
             raise SystemExit("No valid experiments.")
         print(f"\n--- Aggregate Results ({len(all_errors)} experiments) ---")
         print(f"Average signed relative_error: {statistics.mean(all_errors):.2f}%")
-        print(f"Average MAPE: {statistics.mean(abs(e) for e in all_errors):.2f}%")
+        print(f"Average MAPE: {statistics.mean(all_mapes):.2f}%")
         return
 
     # wape does not use timestamp splitting
