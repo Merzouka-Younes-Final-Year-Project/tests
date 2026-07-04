@@ -196,16 +196,11 @@ _apply_validation_power_policy() {
     cpupower idle-set --enable-all || true
     echo "  Enabling Turbo Boost"
     _enable_turbo_boost
-    echo "  Governor=ondemand, frequency range=${HW_FREQ_MIN_MHZ}-${HW_FREQ_MAX_MHZ}MHz, C-states enabled for Cores=${VALIDATION_WORKLOAD_CPU},$VALIDATION_WORKLOAD_ADJACENT"
-    for c in $VALIDATION_WORKLOAD_CPU $VALIDATION_WORKLOAD_ADJACENT; do
-        if [[ -v c ]]; then
-            echo $c
-            cpupower -c ${VALIDATION_WORKLOAD_CPU} frequency-set -g ondemand \
-                -d "${HW_FREQ_MIN_MHZ}MHz" \
-                -u "${HW_FREQ_MAX_MHZ}MHz" || cpupower frequency-set -g ondemand
-            cpupower -c ${VALIDATION_WORKLOAD_CPU} idle-set --enable-all 2>/dev/null || true
-        fi
-    done
+    echo "  Governor=ondemand, frequency range=${HW_FREQ_MIN_MHZ}-${HW_FREQ_MAX_MHZ}MHz, C-states enabled for Cores=${VALIDATION_WORKLOAD_CPU}"
+    cpupower -c ${VALIDATION_WORKLOAD_CPU} frequency-set -g ondemand \
+        -d "${HW_FREQ_MIN_MHZ}MHz" \
+        -u "${HW_FREQ_MAX_MHZ}MHz" || cpupower frequency-set -g ondemand
+    cpupower -c ${VALIDATION_WORKLOAD_CPU} idle-set --enable-all 2>/dev/null || true
     echo "  Settling ${VALIDATION_POLICY_SETTLE}s before Scaphandre starts..."
     sleep "${VALIDATION_POLICY_SETTLE}"
 }
