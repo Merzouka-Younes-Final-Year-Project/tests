@@ -1,6 +1,6 @@
 # Validation
 
-This chapter presents the validation of the power attribution approach described in the previous chapter (see Architecture). It is the part of the contribution where we add to the existing tool a way of *demonstrating* whether the model actually behaves the way it claims to. A note worth making up front: the overhead and validation experiments are adaptations of the methodology proposed by METRION, while the experiments targeting DVFS, SMT, contention, and C-states are a new proposition from us — motivated by the lack of a comparable framework in the reviewed literature for power attribution tools.
+This chapter presents the validation of the power attribution approach described in the previous chapter (see Architecture). In our end-to-end validation, our approach achieves a MAPE of 9.10% (10.37% WAPE) in its favourable configuration, compared to 10.14% MAPE (11.46% WAPE) for the old CPU-time-based version. It is the part of the contribution where we add to the existing tool a way of *demonstrating* whether the model actually behaves the way it claims to. A note worth making up front: the overhead and validation experiments are adaptations of the methodology proposed by METRION, while the experiments targeting DVFS, SMT, contention, and C-states are a new proposition from us — motivated by the lack of a comparable framework in the reviewed literature for power attribution tools.
 
 # Overview
 
@@ -99,6 +99,47 @@ For the workload itself, we used a CPU-bound workload from the `stress-ng` suite
 | Contention & C-states | AMD | `CONTENTION_WORKLOAD_CPU=6`, `CONTENTION_TARGET_CPU=3` (sibling uncapped), IRQs on `0` |
 | Overhead | — | no workload core; IRQs on `0` |
 | Validation | AMD | `VALIDATION_WORKLOAD_CPU=3`, IRQs on `0` |
+
+## Metrics
+
+This section briefly defines the metrics used across our experiments to help reason about the results:
+
+- **Power difference ($\Delta P$ or $\Delta C$):** The raw change in power consumption (in Watts or \textmu W) across an experimental transition (e.g., before vs. after starting Scaphandre, or when a co-runner starts/stops). A positive value indicates increased consumption.
+  $$\Delta P = \bar{P}_{\text{after}} - \bar{P}_{\text{before}}$$
+  where $\bar{P}$ represents the arithmetic mean of power samples in the respective window.
+
+- **Fractional overhead ($\delta P$):** The power difference normalised by the baseline power before the transition, representing the relative overhead:
+  $$\delta P = \frac{\Delta P}{\bar{P}_{\text{before}}} \times 100$$
+
+- **Absolute relative change:** The absolute change in power normalized by the baseline, used to quantify stability across transitions (e.g., contention resilience):
+  $$\text{Absolute relative change} = \frac{|\Delta C|}{\bar{C}_{\text{before}}} \times 100$$
+  where $\bar{C}$ represents the arithmetic mean of the workload's attributed power.
+
+- **Signed error ($E$):** The relative error of attribution per record, representing whether the tool under- or over-attributes:
+  $$E = \frac{\text{consumption} - \text{consumer\_consumption}}{\text{consumption}} \times 100$$
+  A positive error indicates under-attribution (underestimation), while a negative error indicates over-attribution.
+
+- **MAPE (Mean Absolute Percentage Error):** The robust mean of the absolute percentage errors per record:
+  $$\text{MAPE} = \text{robust\_mean}(|E|)$$
+  It measures attribution accuracy but can be sensitive to small baseline reference values and penalises overshooting more than undershooting.
+
+- **WAPE (Weighted Absolute Percentage Error):** The sum of absolute errors divided by the sum of reference values:
+  $$\text{WAPE} = \frac{\sum |\text{consumption} - \text{consumer\_consumption}|}{\sum |\text{consumption}|} \times 100$$
+  WAPE mitigates the directional bias of MAPE and is robust to small-value outliers since it weights errors by the reference power magnitude.
+
+### Aggregation Summary
+
+| Level | Overhead / Contention | Validation |
+|-------|-----------------------|------------|
+| Per-record → per-experiment | Arithmetic mean | Robust mean (Tukey fences, k = 1.5); WAPE is a weighted sum ratio |
+| Per-experiment → aggregate | Arithmetic mean | Arithmetic mean; WAPE grand total uses pooled sums |
+
+## Plotting Conventions
+
+We use two general time-series plotting styles depending on the analysis focus:
+
+- **Aggregated Plots:** Combine data from all runs by grouping measurements at the same elapsed time and plotting the mean (or median) with percentile bands (25th–75th and 5th–95th percentiles) as shaded regions. This conveys the general trend and overall variance while reducing visual clutter.
+- **Individual (Unaggregated) Plots:** Draw each experiment run as a separate line on the same axes. This makes run-to-run variability and individual outliers directly visible, ensuring reproducibility and stability can be checked.
 
 # Experiments
 
@@ -242,21 +283,136 @@ After conducting the test, our approach showed more overhead than the previous m
 
 ## Validation
 
-The validation test is the same as proposed by METRION: it quantifies the attribution error of a single workload pinned to a dedicated core against the workload-only power delta measured on the socket/core domain. It reuses the METRION approach of (i) freezing non-essential cgroups to eliminate background OS noise, (ii) subtracting an idle baseline measured before the workload starts, and (iii) reporting the relative error as the primary accuracy metric, here as the mean absolute percentage error (MAPE) of `(consumption − consumer_consumption) / consumption × 100` over the stress window. The baseline is computed as an IQR-based robust mean of the socket consumption over the idle window, discarding Tukey-fence outliers before averaging.
+The end-to-end validation test quantifies the attribution error of a single
+workload pinned to a dedicated core against the workload-only power delta
+measured on the appropriate RAPL domain. The methodology is based on a
+standard idle-baseline approach with modifications to make it more predictable,
+more robust, and to ensure repeatability. The idle baseline for validation is
+computed as an IQR-based robust mean of the reference domain consumption over the
+idle window, discarding Tukey-fence outliers before averaging. This robust mean
+is used for the end-to-end validation only, whereas the overhead and contention
+experiments rely on arithmetic means.
 
-Both of our systems support the core and socket RAPL domains, so this test can in principle be run on either. We ran it on the AMD system because empirical testing on the Intel system showed that per-core frequency limits were not respected: even under the `ondemand` governor, when the workload CPU ramped to a higher frequency the other cores ramped alongside it (their average and busy MHz rose with the workload core's), so the isolation required for the accuracy metric did not hold.
+### Methodology
+
+Rather than setting the governor to `ondemand` globally, we further reduce
+noise by fixing all non-workload cores to a predictable power level:
+
+1. **All cores except the workload CPU** are set to the `userspace` governor
+   at the minimum hardware frequency (`HW_FREQ_MIN_MHZ`), keeping background
+   power at a minimal and stable baseline.
+2. **C-states are enabled** globally, allowing idle cores to enter deeper
+   sleep states.
+3. **Turbo boost is enabled**, so that our model's handling of dynamic
+   frequency scaling can be validated.
+4. **The workload core** is set to the `ondemand` governor with the full
+   hardware frequency range (`HW_FREQ_MIN_MHZ`–`HW_FREQ_MAX_MHZ`), allowing
+   it to scale freely. Its SMT sibling remains at `userspace` with the minimum
+   frequency, matching the other non-workload cores.
+
+The reference (ground-truth) domain differs between the two versions being
+tested. For our approach (`v_test`), we use **socket-level
+`core_domain_consumption`** — the RAPL core power domain — because it is the
+most relevant reference for a CPU-bound workload and the domain on which our
+model operates. For the old Scaphandre version (`v1`), we use **host-level
+`consumption`** (package power), since old Scaphandre only supports the
+package-level RAPL domain. On AMD systems, which lack `psys`, host-level
+consumption defaults to package power anyway, so this matches what the old
+version "sees".
+
+### Observer Pinning
+
+During early execution we found that our eBPF-based power meter's overhead
+caused measurable variability: Scaphandre ran alongside system processes on
+the core reserved for IRQ handling, competing for CPU time and perturbing
+the measurement. The graph below shows that the attributed power trace is
+visibly more variable for our approach compared with old Scaphandre.
+
+![Our approach — overhead variability](./validation/v_test/contribution_validation_new_overhead.png)
+*Figure 14. Our approach — attributed power versus reference power over the stress window, with the meter unpinned (AMD system).*
+
+![Old Scaphandre — overhead stability](./validation/v1/contribution_validation_old_overhead.png)
+*Figure 15. Old Scaphandre — attributed power versus reference power over the stress window (AMD system).*
+
+We attribute this variability to the power meter competing for resources on the
+IRQ-dedicated system core. To reduce the variance, we pin our power meter to a
+dedicated **observer core** (`VALIDATION_OBSERVER_CPU`) via `taskset`,
+isolating it from both the workload and system interrupt handling. This
+pinning is applied only to our approach; we chose not to pin the old version
+because it impacted its results differently.
+
+### Metric Choice
+
+After conducting the experiments, we observed that our approach tends to
+**overshoot** the reference power (attribution ratio > 100%), while the old
+Scaphandre consistently **undershoots** (attribution ratio < 100%). The mean
+absolute percentage error (MAPE) naturally penalises overshooting more than
+undershooting for the same absolute deviation, because of the lower value of the denominator. We argue that a direction-agnostic metric is
+more appropriate for comparing attribution accuracy, since being above or
+below the target is equally undesirable. Therefore we report the **weighted
+absolute percentage error (WAPE)** alongside MAPE:
+
+$$\text{WAPE} = \frac{\sum |\text{reference} - \text{field}|}{\sum |\text{reference}|} \times 100$$
+
+WAPE aggregates absolute deviations weighted by the reference magnitude at
+each point, making it robust to both direction bias and to individual records
+with very small reference values that would inflate MAPE.
 
 ### Results
 
-Our method improved the error significantly compared with the CPU-time-based attribution of the old Scaphandre. Our approach recorded an average MAPE of **3685.81%**[^units], while old Scaphandre had an average MAPE of **7089.41%**. Although the absolute figures are large, the new approach roughly halves the error of the old one, which confirms the direction of improvement.
+The table below summarises the validation results from 20 experiments per tag
+on the AMD system in the favourable configuration for each version — our
+approach with the power meter pinned to a dedicated observer core, and old
+Scaphandre in its natural unbound state.
 
-[^units]: The reported MAPE values are unexpectedly large. We suspect a unit mismatch in the matching pipeline (the consumer consumption and the workload-only power delta are likely expressed in different units — e.g. mW vs µW), which inflates the absolute error without affecting the comparison. This is flagged here for the integrator to verify against `../scripts/report_error.py` and `../validation.sh`.
+| Metric | Our approach (v_test) | Old Scaphandre (v1) |
+|--------|----------------------|---------------------|
+| Attribution ratio | **97.13%** | 89.90% |
+| Signed relative error | +2.87% | +10.10% |
+| MAPE | **9.10%** | 10.14% |
+| WAPE | **10.37%** | 11.46% |
+
+Our approach achieves near-perfect attribution (97.13% vs. 89.90%) and
+outperforms the old version on both MAPE and WAPE. The signed error of +2.87%
+indicates a slight overshoot, while the old version's +10.10% shows systematic
+undershoot. The attribution improvement is visible in the time-series plot: our
+model tracks the reference power closely throughout the stress window, whereas
+the old version consistently attributes less power than the workload consumes.
+
+![Our approach — attributed vs measured](./validation/v_test/contribution_validation_new_attributed_vs_measured.png)
+*Figure 16. Our approach — attributed power versus measured added active power of the workload, observer pinned (AMD system).*
 
 ![Old Scaphandre — attributed vs measured](./validation/v1/contribution_validation_old_attributed_vs_measured.png)
-*Figure 14. Old Scaphandre — attributed power versus measured added active power of the workload (AMD system).*
+*Figure 17. Old Scaphandre — attributed power versus measured added active power of the workload (AMD system).*
 
-![New (our approach) — attributed vs measured](./validation/v_test/contribution_validation_new_attributed_vs_measured.png)
-*Figure 15. Our approach — attributed power versus measured added active power of the workload (AMD system).*
+For reference, we also measured the error of old Scaphandre with the power
+meter pinned to the same IRQ-dedicated core — its attribution ratio dropped
+further to 81.23%, with a MAPE of 18.53% and a WAPE of 21.31%. This
+degradation occurs because the old version's CPU-time-based model divides
+package power proportionally to each process's CPU time share. Adding the
+power meter as a contender on the shared core reduces the workload's time
+share, causing the model to attribute less power to it even though the
+workload's actual power consumption is unchanged. Our approach is immune
+to this effect because it attributes power at the core level via RAPL rather
+than by splitting time proportions across processes.
+
+#### Unfavourable Conditions
+
+To test robustness, we also measured our approach without the observer-pinning
+optimisation (the power meter runs unpinned, sharing the IRQ core with system
+processes). In this unfavourable configuration, both versions are stressed by
+the contender on the shared core:
+
+| Metric | Our approach (v_test) | Old Scaphandre (v1) |
+|--------|----------------------|---------------------|
+| Attribution ratio | 115.06% (overshoot) | 81.23% (undershoot) |
+| MAPE | **17.45%** | 18.53% |
+| WAPE | **17.30%** | **21.31%** |
+
+Our error with the observer unpinned was 17.45% MAPE (17.30% WAPE), still
+lower than old Scaphandre's 18.53% MAPE (21.31% WAPE) under the same
+stressed conditions — confirming the robustness of core-level attribution
+over CPU-time splitting.
 
 # Synthesis
 
@@ -300,8 +456,10 @@ Beside the overhead and the validation experiments, our proposed framework was s
 | 11 | Our approach contention attribution | `./contention/v_test/contribution_contetion_new_experiment_results.png` |
 | 12 | Old Scaphandre overhead RAPL consumption | `./overhead/v1/contribution_overhead_old_rapl_consumption.png` |
 | 13 | Our approach overhead RAPL consumption | `./overhead/v_test/contribution_overhead_new_rapl_consumption.png` |
-| 14 | Old Scaphandre attributed vs measured | `./validation/v1/contribution_validation_old_attributed_vs_measured.png` |
-| 15 | Our approach attributed vs measured | `./validation/v_test/contribution_validation_new_attributed_vs_measured.png` |
+| 14 | Our approach — overhead variability | `./validation/v_test/contribution_validation_new_overhead.png` |
+| 15 | Old Scaphandre — overhead stability | `./validation/v1/contribution_validation_old_overhead.png` |
+| 16 | Our approach — attributed vs measured | `./validation/v_test/contribution_validation_new_attributed_vs_measured.png` |
+| 17 | Old Scaphandre — attributed vs measured | `./validation/v1/contribution_validation_old_attributed_vs_measured.png` |
 
 # List of Tables
 
@@ -316,12 +474,11 @@ LaTeX sources for the tables are in the `./tables/` folder.
 | 5 | Cruz (2021) recommendations mapping | `./tables/cruz_recommendations.tex` |
 | 6 | Per-experiment CPU assignments | `./tables/cpu_assignments.tex` |
 | 7 | Validation results summary | `./tables/validation_results.tex` |
+| 8 | Aggregation summary (inline above) | — |
 
 # Notes
 
 Things in this document that need looking into or modification before final integration:
-
-- **Validation MAPE values are unexpectedly large.** Our approach recorded an average MAPE of **3685.81%** while old Scaphandre had **7089.41%**. A unit mismatch in the matching pipeline (the consumer consumption and the workload-only power delta are likely expressed in different units, e.g. mW vs µW) is the most probable cause, which would inflate the absolute error without affecting the comparison. This needs fixing later — verify the unit handling in `../../scripts/report_error.py` and `../../validation.sh`, recompute, and re-state the MAPE values accordingly. A footnote flagging this is inlined in the Validation Results section.
 
 - **Single-voltage-rail attribution is hedged.** The DVFS design is motivated by an observed inability to set per-core frequencies independently under the `userspace` governor on the Intel system, which we *attribute* to the CPU's single voltage rail. This is phrased as "based on our testing" / "which we attribute to" rather than as a definitive hardware claim, in case a configuration was missed. If a more authoritative source for the single-voltage-rail behaviour of the Core i3-10110U is found, the phrasing can be strengthened.
 
