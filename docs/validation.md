@@ -235,7 +235,6 @@ improvement is most pronounced on WAPE in the unpinned configuration (17.30%
 vs. 21.31%), where the old version's systematic undershoot (attribution ratio
 81.23%) is more penalised.
 
-See `docs/thesis/validation.md` for the full per-experiment breakdown.
 
 ---
 
