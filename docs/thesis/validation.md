@@ -34,7 +34,7 @@ were you are coming from (bottom or up). Which is why we chose to also include W
 # Results
 Our model was able to track the power trends of the workload achieving a MAPE {insert metric}, and 
 a WAPE of {insert metric}, which is better than old Scaphandre's results even with favourable 
-settings {insert mape and wape}, and also better than metrion's reported error of 4.20% MAPE.
+settings {insert mape and wape}.
 
 our version
 [contribution_validation_new_attributed_vs_measured.png]
