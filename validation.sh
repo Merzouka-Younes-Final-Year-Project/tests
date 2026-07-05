@@ -521,6 +521,7 @@ _run_tag_plots() {
             --input-dir "$data_dir/$metric" \
             --metrics consumption,activation,idle,background \
             --output "$data_dir/consumption_${metric}.png" \
+            --y-label "Power (µW)" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
     venv/bin/python scripts/plot.py \
@@ -528,6 +529,7 @@ _run_tag_plots() {
         --input-dir "$data_dir/socket" \
         --metrics core_domain_consumption,core_domain_background \
         --output "$data_dir/consumption_core_domain.png" \
+        --y-label "Power (µW)" \
         "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
     for metric in consumer overhead; do
         venv/bin/python scripts/plot.py \
@@ -535,6 +537,7 @@ _run_tag_plots() {
             --input-dir "$data_dir/$metric" \
             --metrics consumption \
             --output "$data_dir/consumption_${metric}.png" \
+            --y-label "Power (µW)" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
     for core_dir in "$data_dir/cores/"/*/; do
@@ -544,6 +547,7 @@ _run_tag_plots() {
             --input-dir "$core_dir" \
             --metrics consumption \
             --output "$core_dir/consumption.png" \
+            --y-label "Power (µW)" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
     if [[ -d "$data_dir/cores_sum" ]]; then
@@ -552,6 +556,7 @@ _run_tag_plots() {
             --input-dir "$data_dir/cores_sum" \
             --metrics cores_sum,reference \
             --output "$data_dir/consumption_cores_sum.png" \
+            --y-label "Power (µW)" \
             "${extra_args[@]+"${extra_args[@]}"}" 2>/dev/null || true
     fi
 
@@ -563,6 +568,7 @@ _run_tag_plots() {
             --input-dir "$validation_dir" \
             --metrics consumption \
             --output "$data_dir/consumption_validation.png" \
+            --y-label "Power (µW)" \
             "${extra_args[@]+"${extra_args[@]}"}"
     fi
 }
