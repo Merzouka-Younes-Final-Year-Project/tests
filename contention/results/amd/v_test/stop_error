@@ -1,0 +1,24 @@
+Experiment 1: before=54704.3568  after=60356.2572  diff=+5651.9004  relative_change=10.33%  t-stat=-0.2480  p-value=8.0639e-01
+Experiment 2: before=104143.9255  after=106312.7271  diff=+2168.8016  relative_change=2.08%  t-stat=-0.9222  p-value=3.6438e-01
+Experiment 3: before=102376.2845  after=107709.7268  diff=+5333.4423  relative_change=5.21%  t-stat=-2.0851  p-value=4.6581e-02
+Experiment 4: before=104154.4369  after=107212.8178  diff=+3058.3809  relative_change=2.94%  t-stat=-1.4021  p-value=1.7268e-01
+Experiment 5: before=102484.2444  after=108091.3002  diff=+5607.0558  relative_change=5.47%  t-stat=-1.8301  p-value=7.7695e-02
+Experiment 6: before=105123.8882  after=107673.3268  diff=+2549.4387  relative_change=2.43%  t-stat=-1.2078  p-value=2.3830e-01
+Experiment 7: before=103775.8728  after=107958.6373  diff=+4182.7645  relative_change=4.03%  t-stat=-2.0137  p-value=5.3758e-02
+Experiment 8: before=104799.0909  after=106586.1227  diff=+1787.0318  relative_change=1.71%  t-stat=-0.7438  p-value=4.6413e-01
+Experiment 9: before=102477.1952  after=107892.4390  diff=+5415.2438  relative_change=5.28%  t-stat=-1.6355  p-value=1.1472e-01
+Experiment 10: before=105813.6147  after=108200.5547  diff=+2386.9399  relative_change=2.26%  t-stat=-1.2054  p-value=2.3828e-01
+Experiment 11: before=104106.8300  after=107198.4893  diff=+3091.6593  relative_change=2.97%  t-stat=-1.3840  p-value=1.7694e-01
+Experiment 12: before=105583.8891  after=105922.5366  diff=+338.6475  relative_change=0.32%  t-stat=-0.1626  p-value=8.7204e-01
+Experiment 13: before=105338.0926  after=108728.2247  diff=+3390.1321  relative_change=3.22%  t-stat=-1.6123  p-value=1.1820e-01
+Experiment 14: before=103675.3256  after=108015.5068  diff=+4340.1812  relative_change=4.19%  t-stat=-1.9354  p-value=6.4238e-02
+Experiment 15: before=104604.6779  after=107151.7151  diff=+2547.0371  relative_change=2.43%  t-stat=-1.1025  p-value=2.8071e-01
+Experiment 16: before=105466.3134  after=109444.8076  diff=+3978.4942  relative_change=3.77%  t-stat=-1.2618  p-value=2.1772e-01
+Experiment 17: before=104359.0517  after=108406.3744  diff=+4047.3227  relative_change=3.88%  t-stat=-2.1583  p-value=3.9625e-02
+Experiment 18: before=104158.8813  after=105746.3423  diff=+1587.4610  relative_change=1.52%  t-stat=-0.8344  p-value=4.1306e-01
+Experiment 19: before=102474.5353  after=109033.7390  diff=+6559.2038  relative_change=6.40%  t-stat=-1.8670  p-value=8.4522e-02
+Warning: experiment 20 lacks enough samples for statistical testing (before: 0, after: 0). Skipping.
+
+--- Aggregate Results (19 experiments) ---
+Average diff: +3580.0599
+Average relative_change: 3.71%
