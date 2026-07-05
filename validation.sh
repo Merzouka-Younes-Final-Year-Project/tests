@@ -566,7 +566,7 @@ _run_tag_plots() {
         venv/bin/python scripts/plot.py \
             --data-dir "$data_dir" \
             --input-dir "$validation_dir" \
-            --metrics consumption \
+            --metrics consumer_consumption,consumption \
             --output "$data_dir/consumption_validation.png" \
             --y-label "Power (µW)" \
             "${extra_args[@]+"${extra_args[@]}"}"
