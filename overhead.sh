@@ -207,7 +207,7 @@ _rapl_plot() {
         --input-dir "$data_dir/rapl" \
         --metrics power_w \
         --output "$data_dir/consumption_rapl.png" \
-        --y-label "Power (W)"
+        --y-label "Power (W)" \
         "${extra_args[@]+"${extra_args[@]}"}"
 }
 
