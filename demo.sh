@@ -20,7 +20,10 @@ set -euo pipefail
 # Required .env variables:
 #   WORKLOAD_CPU      — fallback default for DEMO_WORKLOAD_CPU
 #   TARGET_CPU        — fallback default for DEMO_TARGET_CPU
-#   FREQUENCY         — frequency (MHz) to lock demo CPUs to
+#   FREQUENCY         — required by shared .env validation but no longer
+#                       used to lock cores in this script (both phases
+#                       run on the system-wide min/max range set by
+#                       _reduce_noise / cpupower)
 #
 # Optional .env variables:
 #   DEMO_WORKLOAD_CPU — CPU for the primary stressor
@@ -32,11 +35,19 @@ set -euo pipefail
 #
 # Phase 1 (contention) topology mirrors contention.sh: workload CPU is
 # capped at HW_FREQ_MIN_MHZ (userspace, no boost), target CPU is granted
-# the full min→max range under ondemand so it can freely boost, the
-# target's SMT sibling is offlined, and system-wide C-states are
-# disabled except on the exempted target core. This frequency asymmetry
-# is the experimental signal — observe in turbostat how the workload
-# core stays at min while the target ramps to max under prime load.
+# the full min→max range under ondemand so it can freely boost, and
+# system-wide C-states are disabled except on the exempted target core.
+# This frequency asymmetry is the experimental signal — observe in
+# turbostat how the workload core stays at min while the target ramps
+# to max under prime load. Cores are never taken online/offline so the
+# measurement tool's sysfs CPU enumeration is not perturbed mid-run.
+#
+# Phase 2 (SMT) topology mirrors smt.sh: three cores (workload CPU, its
+# auto-detected SMT sibling, and the separate target CPU) run prime
+# stressors concurrently at the system-wide min frequency, so the SMT
+# pair contends for one physical core's execution resources while the
+# separate core runs unencumbered. C-states are toggled per core around
+# the stress window exactly like smt.sh.
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
@@ -197,7 +208,7 @@ _reduce_noise
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Demo: Contention → SMT"
 echo "  Workload CPU: ${DEMO_WORKLOAD_CPU}  |  Target CPU: ${DEMO_TARGET_CPU}  |  Adjacent CPU: ${DEMO_ADJACENT_CPU}"
-echo "  Lock frequency: ${FREQUENCY} MHz  |  Max frequency: ${HW_FREQ_MAX_MHZ} MHz"
+echo "  Frequency: ${FREQUENCY} MHz (unused)  |  Range: ${HW_FREQ_MIN_MHZ}–${HW_FREQ_MAX_MHZ} MHz"
 echo "  Phase: ${DEMO_PHASE}  |  Iterations: ${DEMO_ITERATIONS}  |  Duration: ${DEMO_PHASE_SECONDS}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
@@ -207,25 +218,13 @@ echo ""
 # Topology mirrors contention.sh: the workload CPU is held at min frequency
 # (capped, no boost), while the target CPU is granted the full min→max
 # range under the ondemand governor so it can freely boost when prime
-# spins up. The target's SMT sibling is offlined to give the target its
-# own physical core, and system-wide C-states are disabled except on the
-# exempted target core. This asymmetry is the experimental signal that
-# discriminates frequency-aware attribution (APERF² coefficients) from
-# plain CPU-time ratios.
+# spins up. System-wide C-states are disabled except on the exempted
+# target core. Cores are never taken online/offline so the measurement
+# tool's sysfs CPU enumeration is not perturbed mid-run. This asymmetry
+# is the experimental signal that discriminates frequency-aware
+# attribution (APERF² coefficients) from plain CPU-time ratios.
 if [[ "$DEMO_PHASE" == "all" || "$DEMO_PHASE" == "contention" ]]; then
     echo "=== Phase 1: Contention (${DEMO_ITERATIONS} iteration(s)) ==="
-
-    # Auto-detect SMT sibling of DEMO_TARGET_CPU (mirrors contention.sh's
-    # CONTENTION_TARGET_ADJACENT detection).
-    target_siblings=$(cat "/sys/devices/system/cpu/cpu${DEMO_TARGET_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
-    if [[ -z "$target_siblings" ]]; then
-        echo "ERROR: Cannot read thread_siblings_list for CPU ${DEMO_TARGET_CPU}."
-        exit 1
-    fi
-    DEMO_TARGET_ADJACENT=$(echo "$target_siblings" | tr ',' '\n' | grep -v "^${DEMO_TARGET_CPU}$" | head -1)
-    if [[ -z "$DEMO_TARGET_ADJACENT" ]]; then
-        DEMO_TARGET_ADJACENT="$DEMO_TARGET_CPU"
-    fi
 
     echo "  Configuring asymmetric contention topology..."
     echo "    Workload CPU ${DEMO_WORKLOAD_CPU} capped at ${HW_FREQ_MIN_MHZ} MHz (userspace)"
@@ -240,14 +239,6 @@ if [[ "$DEMO_PHASE" == "all" || "$DEMO_PHASE" == "contention" ]]; then
         -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
     cpupower -c "$DEMO_TARGET_CPU" idle-set --enable-all 0 2>/dev/null || true
 
-    if [[ "$DEMO_TARGET_ADJACENT" != "$DEMO_TARGET_CPU" ]]; then
-        echo "    Target SMT sibling ${DEMO_TARGET_ADJACENT} exempted, then offlined"
-        cpupower -c "$DEMO_TARGET_ADJACENT" frequency-set \
-            -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
-        cpupower -c "$DEMO_TARGET_ADJACENT" idle-set --enable-all 0 2>/dev/null || true
-        echo 0 | sudo tee "/sys/devices/system/cpu/cpu${DEMO_TARGET_ADJACENT}/online" >/dev/null 2>&1 || true
-    fi
-
     # Restrict device workqueues to the IRQ housekeeping CPU so kworkers do
     # not bleed onto the isolated cores during the trial.
     _demo_p1_scsi_mask=$(cat /sys/bus/workqueue/devices/scsi_tmf_*/cpumask 2>/dev/null || true)
@@ -261,9 +252,6 @@ if [[ "$DEMO_PHASE" == "all" || "$DEMO_PHASE" == "contention" ]]; then
     echo "  Topology summary:"
     echo "    ${DEMO_WORKLOAD_CPU}: pinned at ${HW_FREQ_MIN_MHZ} MHz — workload stressor"
     echo "    ${DEMO_TARGET_CPU}: free ${HW_FREQ_MIN_MHZ}–${HW_FREQ_MAX_MHZ} MHz — target burst stressor"
-    if [[ "$DEMO_TARGET_ADJACENT" != "$DEMO_TARGET_CPU" ]]; then
-        echo "    ${DEMO_TARGET_ADJACENT}: offlined (target's SMT sibling)"
-    fi
     echo ""
 
     for ((it=1; it<=DEMO_ITERATIONS; it++)); do
@@ -303,9 +291,6 @@ if [[ "$DEMO_PHASE" == "all" || "$DEMO_PHASE" == "contention" ]]; then
 
     # Tear down Phase 1 topology so Phase 2 (SMT) starts from a clean baseline.
     echo "  Restoring topology after Phase 1..."
-    if [[ "$DEMO_TARGET_ADJACENT" != "$DEMO_TARGET_CPU" ]]; then
-        echo 1 | sudo tee "/sys/devices/system/cpu/cpu${DEMO_TARGET_ADJACENT}/online" >/dev/null 2>&1 || true
-    fi
     cpupower idle-set --enable-all 2>/dev/null || true
     echo userspace | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
     cpupower frequency-set -g userspace \
@@ -322,69 +307,76 @@ if [[ "$DEMO_PHASE" == "all" || "$DEMO_PHASE" == "contention" ]]; then
     fi
 fi
 
-_lock_frequency "$DEMO_WORKLOAD_CPU" "${HW_FREQ_MIN_MHZ}"
 # ── Phase 2: SMT ──────────────────────────────────────────────────────────────
+#
+# Topology mirrors smt.sh: three cores run prime stressors concurrently —
+# the workload CPU and its auto-detected SMT sibling (which share one
+# physical core's execution resources) plus the separate target CPU on a
+# different physical core. The contrast between the contended SMT pair
+# and the unencumbered separate core is the experimental signal. All
+# three cores stay at the system-wide min frequency set by _reduce_noise
+# (no per-core locking), and C-states are toggled per core around the
+# stress window exactly like smt.sh. Cores are never taken
+# online/offline so the measurement tool is not perturbed.
 if [[ "$DEMO_PHASE" == "all" || "$DEMO_PHASE" == "smt" ]]; then
     echo "=== Phase 2: SMT (${DEMO_ITERATIONS} iteration(s)) ==="
+    echo "  Topology: ${DEMO_WORKLOAD_CPU}+${DEMO_ADJACENT_CPU} (SMT siblings) vs ${DEMO_TARGET_CPU} (separate core)"
+    echo "  All cores at ${HW_FREQ_MIN_MHZ} MHz (userspace, set by _reduce_noise)"
+    echo ""
 
     for ((it=1; it<=DEMO_ITERATIONS; it++)); do
         echo ""
         echo "[Phase 2 / iteration ${it}/${DEMO_ITERATIONS}]"
 
-        echo "  Locking workload and adjacent CPUs to ${FREQUENCY} MHz..."
-        _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
-        _lock_frequency "$DEMO_ADJACENT_CPU" "$FREQUENCY"
+        echo "  Enabling C-states on stressor cores for pre-stress idle..."
+        for cpu in "$DEMO_WORKLOAD_CPU" "$DEMO_ADJACENT_CPU" "$DEMO_TARGET_CPU"; do
+            cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
+        done
 
-        echo "  Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_ADJACENT_CPU} (SMT siblings)..."
+        echo "  Pre-stress idle (${DEMO_PHASE_SECONDS}s)..."
+        sleep "$DEMO_PHASE_SECONDS"
+
+        echo "  Disabling C-states on stressor cores..."
+        for cpu in "$DEMO_WORKLOAD_CPU" "$DEMO_ADJACENT_CPU" "$DEMO_TARGET_CPU"; do
+            cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
+        done
+
+        echo "  Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_ADJACENT_CPU} (SMT siblings) + ${DEMO_TARGET_CPU} (separate)..."
         taskset -c 0 ./stress-ng \
             -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
         WL_PARENT_PID=$!
         _record_stressor_pid "demo_workload_p2" "$DEMO_WORKLOAD_CPU"
         WL_PID=$(tail -n 1 "./data/demo_workload_p2.txt")
+
         taskset -c 0 ./stress-ng \
             -c 1 -t 3600 --taskset "$DEMO_ADJACENT_CPU" --cpu-method prime -q &
         ADJ_PARENT_PID=$!
         _record_stressor_pid "demo_adjacent_p2" "$DEMO_ADJACENT_CPU"
         ADJ_PID=$(tail -n 1 "./data/demo_adjacent_p2.txt")
-        echo "    child PIDs ${WL_PID}, ${ADJ_PID} (parents ${WL_PARENT_PID}, ${ADJ_PARENT_PID})"
 
-        echo "  Waiting ${DEMO_PHASE_SECONDS}s..."
-        sleep "$DEMO_PHASE_SECONDS"
-
-        echo "  Stopping SMT stressors..."
-        kill "$WL_PID" "$ADJ_PID"  || true
-        wait "$WL_PID" "$ADJ_PID"  || true
-        kill "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
-        wait "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
-
-        echo "  Resting ${DEMO_PHASE_SECONDS}s..."
-        sleep "$DEMO_PHASE_SECONDS"
-
-        echo "  Locking workload and target CPUs to ${FREQUENCY} MHz..."
-        _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
-        _lock_frequency "$DEMO_TARGET_CPU" "$FREQUENCY"
-
-        echo "  Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_TARGET_CPU} (separate cores)..."
-        taskset -c 0 ./stress-ng \
-            -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
-        WL_PARENT_PID=$!
-        _record_stressor_pid "demo_workload_p3" "$DEMO_WORKLOAD_CPU"
-        WL_PID=$(tail -n 1 "./data/demo_workload_p3.txt")
         taskset -c 0 ./stress-ng \
             -c 1 -t 3600 --taskset "$DEMO_TARGET_CPU" --cpu-method prime -q &
         TGT_PARENT_PID=$!
-        _record_stressor_pid "demo_target_p3" "$DEMO_TARGET_CPU"
-        TGT_PID=$(tail -n 1 "./data/demo_target_p3.txt")
-        echo "    child PIDs ${WL_PID}, ${TGT_PID} (parents ${WL_PARENT_PID}, ${TGT_PARENT_PID})"
+        _record_stressor_pid "demo_target_p2" "$DEMO_TARGET_CPU"
+        TGT_PID=$(tail -n 1 "./data/demo_target_p2.txt")
+        echo "    child PIDs ${WL_PID}, ${ADJ_PID}, ${TGT_PID} (parents ${WL_PARENT_PID}, ${ADJ_PARENT_PID}, ${TGT_PARENT_PID})"
 
-        echo "  Waiting ${DEMO_PHASE_SECONDS}s..."
+        echo "  Waiting ${DEMO_PHASE_SECONDS}s (concurrent stress: SMT pair vs separate core)..."
         sleep "$DEMO_PHASE_SECONDS"
 
-        echo "  Stopping all stressors..."
-        kill "$WL_PID" "$TGT_PID"  || true
-        wait "$WL_PID" "$TGT_PID"  || true
-        kill "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
-        wait "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
+        echo "  Stopping stressors..."
+        kill "$WL_PID" "$ADJ_PID" "$TGT_PID"  || true
+        wait "$WL_PID" "$ADJ_PID" "$TGT_PID"  || true
+        kill "$WL_PARENT_PID" "$ADJ_PARENT_PID" "$TGT_PARENT_PID"  || true
+        wait "$WL_PARENT_PID" "$ADJ_PARENT_PID" "$TGT_PARENT_PID"  || true
+
+        echo "  Re-enabling C-states on stressor cores..."
+        for cpu in "$DEMO_WORKLOAD_CPU" "$DEMO_ADJACENT_CPU" "$DEMO_TARGET_CPU"; do
+            cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
+        done
+
+        echo "  Post-stress idle (${DEMO_PHASE_SECONDS}s)..."
+        sleep "$DEMO_PHASE_SECONDS"
     done
 fi
 
