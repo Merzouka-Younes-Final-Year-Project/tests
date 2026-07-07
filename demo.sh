@@ -5,10 +5,9 @@ set -euo pipefail
 # demo.sh — Interactive contention + SMT demonstration
 #
 # Usage:
-#   ./demo.sh [REPEATS] [PHASE_SECONDS]
+#   ./demo.sh [N]
 #
-#   REPEATS       — number of times to repeat the full demo (default: 1)
-#   PHASE_SECONDS — how long each phase/wait/rest runs, in seconds (default: 60)
+#   N — number of iterations to run each main phase (default: 1)
 #
 # Required .env variables:
 #   WORKLOAD_CPU      — fallback default for DEMO_WORKLOAD_CPU
@@ -30,23 +29,13 @@ source "$(dirname "$0")/common.sh"
 DEMO_PHASE_SECONDS=60
 
 # ─── Command-line arguments ───────────────────────────────────────────────────
-DEMO_REPEATS="${1:-1}"
-[[ "$DEMO_REPEATS" =~ ^[0-9]+$ ]] || {
-    echo "ERROR: REPEATS must be a positive integer (got: '$DEMO_REPEATS')"
+DEMO_ITERATIONS="${1:-1}"
+[[ "$DEMO_ITERATIONS" =~ ^[0-9]+$ ]] || {
+    echo "ERROR: N must be a positive integer (got: '$DEMO_ITERATIONS')"
     exit 1
 }
-(( DEMO_REPEATS >= 1 )) || {
-    echo "ERROR: REPEATS must be >= 1"
-    exit 1
-}
-
-DEMO_PHASE_SECONDS="${2:-$DEMO_PHASE_SECONDS}"
-[[ "$DEMO_PHASE_SECONDS" =~ ^[0-9]+$ ]] || {
-    echo "ERROR: PHASE_SECONDS must be a positive integer (got: '$DEMO_PHASE_SECONDS')"
-    exit 1
-}
-(( DEMO_PHASE_SECONDS >= 1 )) || {
-    echo "ERROR: PHASE_SECONDS must be >= 1"
+(( DEMO_ITERATIONS >= 1 )) || {
+    echo "ERROR: N must be >= 1"
     exit 1
 }
 
@@ -127,9 +116,8 @@ _set_max_frequency() {
 }
 
 _wait_enter() {
-    local rep=$1
     echo ""
-    read -rp "[Run ${rep}/${DEMO_REPEATS}] Press Enter to continue to SMT phase..."
+    read -rp "Press Enter to continue to SMT phase..."
     echo ""
 }
 
@@ -178,22 +166,20 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  Demo: Contention → SMT"
 echo "  Workload CPU: ${DEMO_WORKLOAD_CPU}  |  Target CPU: ${DEMO_TARGET_CPU}  |  Adjacent CPU: ${DEMO_ADJACENT_CPU}"
 echo "  Lock frequency: ${FREQUENCY} MHz  |  Max frequency: ${HW_FREQ_MAX_MHZ} MHz"
-echo "  Repetitions: ${DEMO_REPEATS}  |  Phase duration: ${DEMO_PHASE_SECONDS}s"
+echo "  Iterations per phase: ${DEMO_ITERATIONS}  |  Phase duration: ${DEMO_PHASE_SECONDS}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
-for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
-    echo "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓"
-    echo "┃  Run ${rep}/${DEMO_REPEATS}"
-    echo "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛"
+# ── Phase 1: Contention ───────────────────────────────────────────────────────
+echo "=== Phase 1: Contention (${DEMO_ITERATIONS} iteration(s)) ==="
+
+_lock_frequency "$DEMO_WORKLOAD_CPU" "${HW_FREQ_MIN_MHZ}"
+
+for ((it=1; it<=DEMO_ITERATIONS; it++)); do
     echo ""
+    echo "[Phase 1 / iteration ${it}/${DEMO_ITERATIONS}]"
 
-    # ── Phase 1: Contention ───────────────────────────────────────────────────────
-    echo "=== Phase 1: Contention ==="
-
-    _lock_frequency "$DEMO_WORKLOAD_CPU" "${HW_FREQ_MIN_MHZ}"
-
-    echo "[1] Starting workload stressor on CPU ${DEMO_WORKLOAD_CPU} at 100% load..."
+    echo "  Starting workload stressor on CPU ${DEMO_WORKLOAD_CPU} at 100% load..."
     taskset -c 0 ./stress-ng \
         -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
     WL_PARENT_PID=$!
@@ -201,11 +187,11 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     WL_PID=$(tail -n 1 "./data/demo_workload_p1.txt")
     echo "    child PID ${WL_PID}, parent PID ${WL_PARENT_PID}"
 
-    echo "[2] Waiting ${DEMO_PHASE_SECONDS}s..."
+    echo "  Waiting ${DEMO_PHASE_SECONDS}s..."
     sleep "$DEMO_PHASE_SECONDS"
 
     _set_max_frequency "$DEMO_TARGET_CPU"
-    echo "[3] Starting target stressor on CPU ${DEMO_TARGET_CPU} at 100% load (max freq)..."
+    echo "  Starting target stressor on CPU ${DEMO_TARGET_CPU} at 100% load (max freq)..."
     taskset -c 0 ./stress-ng \
         -c 1 -t 3600 --taskset "$DEMO_TARGET_CPU" --cpu-method prime -q &
     TGT_PARENT_PID=$!
@@ -213,28 +199,32 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     TGT_PID=$(tail -n 1 "./data/demo_target_p1.txt")
     echo "    child PID ${TGT_PID}, parent PID ${TGT_PARENT_PID}"
 
-    echo "[4] Waiting ${DEMO_PHASE_SECONDS}s..."
+    echo "  Waiting ${DEMO_PHASE_SECONDS}s..."
     sleep "$DEMO_PHASE_SECONDS"
 
+    echo "  Stopping contention stressors..."
     kill $TGT_PID $WL_PID $TGT_PARENT_PID $WL_PARENT_PID  || true
     wait $WL_PARENT_PID $TGT_PARENT_PID  || true
-
-    _wait_enter "$rep"
-
-    # ── Phase 2: SMT ──────────────────────────────────────────────────────────────
-    echo "=== Phase 2: SMT ==="
-
-    echo "[5] Stopping contention stressors..."
     kill "$WL_PID" "$TGT_PID"  || true
     wait "$WL_PID" "$TGT_PID"  || true
     kill "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
     wait "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
+done
 
-    echo "[6] Locking workload and adjacent CPUs to ${FREQUENCY} MHz..."
+_wait_enter
+
+# ── Phase 2: SMT ──────────────────────────────────────────────────────────────
+echo "=== Phase 2: SMT (${DEMO_ITERATIONS} iteration(s)) ==="
+
+for ((it=1; it<=DEMO_ITERATIONS; it++)); do
+    echo ""
+    echo "[Phase 2 / iteration ${it}/${DEMO_ITERATIONS}]"
+
+    echo "  Locking workload and adjacent CPUs to ${FREQUENCY} MHz..."
     _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
     _lock_frequency "$DEMO_ADJACENT_CPU" "$FREQUENCY"
 
-    echo "[7] Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_ADJACENT_CPU} (SMT siblings)..."
+    echo "  Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_ADJACENT_CPU} (SMT siblings)..."
     taskset -c 0 ./stress-ng \
         -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
     WL_PARENT_PID=$!
@@ -247,23 +237,23 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     ADJ_PID=$(tail -n 1 "./data/demo_adjacent_p2.txt")
     echo "    child PIDs ${WL_PID}, ${ADJ_PID} (parents ${WL_PARENT_PID}, ${ADJ_PARENT_PID})"
 
-    echo "[8] Waiting ${DEMO_PHASE_SECONDS}s..."
+    echo "  Waiting ${DEMO_PHASE_SECONDS}s..."
     sleep "$DEMO_PHASE_SECONDS"
 
-    echo "[9] Stopping SMT stressors..."
+    echo "  Stopping SMT stressors..."
     kill "$WL_PID" "$ADJ_PID"  || true
     wait "$WL_PID" "$ADJ_PID"  || true
     kill "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
     wait "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
 
-    echo "[10] Resting ${DEMO_PHASE_SECONDS}s..."
+    echo "  Resting ${DEMO_PHASE_SECONDS}s..."
     sleep "$DEMO_PHASE_SECONDS"
 
-    echo "[11] Locking workload and target CPUs to ${FREQUENCY} MHz..."
+    echo "  Locking workload and target CPUs to ${FREQUENCY} MHz..."
     _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
     _lock_frequency "$DEMO_TARGET_CPU" "$FREQUENCY"
 
-    echo "[12] Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_TARGET_CPU} (separate cores)..."
+    echo "  Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_TARGET_CPU} (separate cores)..."
     taskset -c 0 ./stress-ng \
         -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
     WL_PARENT_PID=$!
@@ -276,21 +266,15 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     TGT_PID=$(tail -n 1 "./data/demo_target_p3.txt")
     echo "    child PIDs ${WL_PID}, ${TGT_PID} (parents ${WL_PARENT_PID}, ${TGT_PARENT_PID})"
 
-    echo "[13] Waiting ${DEMO_PHASE_SECONDS}s..."
+    echo "  Waiting ${DEMO_PHASE_SECONDS}s..."
     sleep "$DEMO_PHASE_SECONDS"
 
-    echo "[14] Stopping all stressors..."
+    echo "  Stopping all stressors..."
     kill "$WL_PID" "$TGT_PID"  || true
     wait "$WL_PID" "$TGT_PID"  || true
     kill "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
     wait "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
-
-    if (( rep < DEMO_REPEATS )); then
-        echo ""
-        echo "[Run ${rep}/${DEMO_REPEATS}] completed. Starting next run..."
-        echo ""
-    fi
 done
 
 echo ""
-echo "=== Demo complete (${DEMO_REPEATS} run(s)) ==="
+echo "=== Demo complete ==="
