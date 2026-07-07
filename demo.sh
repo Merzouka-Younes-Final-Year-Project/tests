@@ -23,8 +23,8 @@ set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
 # ── Demo defaults ────────────────────────────────────────────────────────────
-DEMO_SETTLE=30
-DEMO_REST=10
+DEMO_SETTLE=90
+DEMO_REST=90
 
 # ─── Load .env ────────────────────────────────────────────────────────────────
 
@@ -58,7 +58,7 @@ _load_env() {
 
     # Auto-detect adjacent SMT sibling
     local siblings
-    siblings=$(cat "/sys/devices/system/cpu/cpu${DEMO_WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
+    siblings=$(cat "/sys/devices/system/cpu/cpu${DEMO_WORKLOAD_CPU}/topology/thread_siblings_list"  || true)
     if [[ -z "$siblings" ]]; then
         echo "ERROR: Cannot read thread_siblings_list for CPU ${DEMO_WORKLOAD_CPU}."
         exit 1
@@ -81,13 +81,13 @@ _load_env() {
 _cleanup() {
     echo ""
     echo "=== Cleaning up ==="
-    pkill -f "stress-ng" 2>/dev/null || true
+    pkill -f "stress-ng"  || true
     sleep 1
 
     echo "Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
     cpupower frequency-set -g performance \
         -d "${HW_FREQ_MIN_MHZ}MHz" \
-        -u "${HW_FREQ_MAX_MHZ}MHz" 2>/dev/null || true
+        -u "${HW_FREQ_MAX_MHZ}MHz"  || true
 }
 
 _lock_frequency() {
@@ -102,18 +102,6 @@ _set_max_frequency() {
     cpupower -c "$cpu" frequency-set -g performance -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
 }
 
-_start_stressor() {
-    local cpu=$1 load=${2:-}
-    if [[ -n "$load" ]]; then
-        taskset -c 0 ./stress-ng \
-            -c 1 -t 3600 --taskset "$cpu" --cpu-method prime --cpu-load "$load" -q &
-    else
-        taskset -c 0 ./stress-ng \
-            -c 1 -t 3600 --taskset "$cpu" --cpu-method prime -q &
-    fi
-    echo $!
-}
-
 _wait_enter() {
     echo ""
     read -rp "Press Enter to continue to SMT phase..."
@@ -124,6 +112,7 @@ _wait_enter() {
 
 _load_env
 trap _cleanup EXIT
+mkdir -p ./data
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Demo: Contention → SMT"
@@ -138,16 +127,24 @@ echo "=== Phase 1: Contention ==="
 _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
 _set_max_frequency "$DEMO_TARGET_CPU"
 
-echo "[1] Starting workload stressor on CPU ${DEMO_WORKLOAD_CPU} at 40% load..."
-WL_PID=$(_start_stressor "$DEMO_WORKLOAD_CPU" 40)
-echo "    PID ${WL_PID}"
+echo "[1] Starting workload stressor on CPU ${DEMO_WORKLOAD_CPU} at 100% load..."
+taskset -c 0 ./stress-ng \
+    -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
+WL_PARENT_PID=$!
+_record_stressor_pid "demo_workload_p1" "$DEMO_WORKLOAD_CPU"
+WL_PID=$(tail -n 1 "./data/demo_workload_p1.txt")
+echo "    child PID ${WL_PID}, parent PID ${WL_PARENT_PID}"
 
 echo "[2] Waiting ${DEMO_SETTLE}s..."
 sleep "$DEMO_SETTLE"
 
 echo "[3] Starting target stressor on CPU ${DEMO_TARGET_CPU} at 100% load (max freq)..."
-TGT_PID=$(_start_stressor "$DEMO_TARGET_CPU")
-echo "    PID ${TGT_PID}"
+taskset -c 0 ./stress-ng \
+    -c 1 -t 3600 --taskset "$DEMO_TARGET_CPU" --cpu-method prime -q &
+TGT_PARENT_PID=$!
+_record_stressor_pid "demo_target_p1" "$DEMO_TARGET_CPU"
+TGT_PID=$(tail -n 1 "./data/demo_target_p1.txt")
+echo "    child PID ${TGT_PID}, parent PID ${TGT_PARENT_PID}"
 
 echo "[4] Waiting ${DEMO_SETTLE}s..."
 sleep "$DEMO_SETTLE"
@@ -158,24 +155,36 @@ _wait_enter
 echo "=== Phase 2: SMT ==="
 
 echo "[5] Stopping contention stressors..."
-kill "$WL_PID" "$TGT_PID" 2>/dev/null || true
-wait "$WL_PID" "$TGT_PID" 2>/dev/null || true
+kill "$WL_PID" "$TGT_PID"  || true
+wait "$WL_PID" "$TGT_PID"  || true
+kill "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
+wait "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
 
 echo "[6] Locking workload and adjacent CPUs to ${FREQUENCY} MHz..."
 _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
 _lock_frequency "$DEMO_ADJACENT_CPU" "$FREQUENCY"
 
 echo "[7] Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_ADJACENT_CPU} (SMT siblings)..."
-WL_PID=$(_start_stressor "$DEMO_WORKLOAD_CPU")
-ADJ_PID=$(_start_stressor "$DEMO_ADJACENT_CPU")
-echo "    PIDs ${WL_PID}, ${ADJ_PID}"
+taskset -c 0 ./stress-ng \
+    -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
+WL_PARENT_PID=$!
+_record_stressor_pid "demo_workload_p2" "$DEMO_WORKLOAD_CPU"
+WL_PID=$(tail -n 1 "./data/demo_workload_p2.txt")
+taskset -c 0 ./stress-ng \
+    -c 1 -t 3600 --taskset "$DEMO_ADJACENT_CPU" --cpu-method prime -q &
+ADJ_PARENT_PID=$!
+_record_stressor_pid "demo_adjacent_p2" "$DEMO_ADJACENT_CPU"
+ADJ_PID=$(tail -n 1 "./data/demo_adjacent_p2.txt")
+echo "    child PIDs ${WL_PID}, ${ADJ_PID} (parents ${WL_PARENT_PID}, ${ADJ_PARENT_PID})"
 
 echo "[8] Waiting ${DEMO_SETTLE}s..."
 sleep "$DEMO_SETTLE"
 
 echo "[9] Stopping SMT stressors..."
-kill "$WL_PID" "$ADJ_PID" 2>/dev/null || true
-wait "$WL_PID" "$ADJ_PID" 2>/dev/null || true
+kill "$WL_PID" "$ADJ_PID"  || true
+wait "$WL_PID" "$ADJ_PID"  || true
+kill "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
+wait "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
 
 echo "[10] Resting ${DEMO_REST}s..."
 sleep "$DEMO_REST"
@@ -185,16 +194,26 @@ _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
 _lock_frequency "$DEMO_TARGET_CPU" "$FREQUENCY"
 
 echo "[12] Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_TARGET_CPU} (separate cores)..."
-WL_PID=$(_start_stressor "$DEMO_WORKLOAD_CPU")
-TGT_PID=$(_start_stressor "$DEMO_TARGET_CPU")
-echo "    PIDs ${WL_PID}, ${TGT_PID}"
+taskset -c 0 ./stress-ng \
+    -c 1 -t 3600 --taskset "$DEMO_WORKLOAD_CPU" --cpu-method prime -q &
+WL_PARENT_PID=$!
+_record_stressor_pid "demo_workload_p3" "$DEMO_WORKLOAD_CPU"
+WL_PID=$(tail -n 1 "./data/demo_workload_p3.txt")
+taskset -c 0 ./stress-ng \
+    -c 1 -t 3600 --taskset "$DEMO_TARGET_CPU" --cpu-method prime -q &
+TGT_PARENT_PID=$!
+_record_stressor_pid "demo_target_p3" "$DEMO_TARGET_CPU"
+TGT_PID=$(tail -n 1 "./data/demo_target_p3.txt")
+echo "    child PIDs ${WL_PID}, ${TGT_PID} (parents ${WL_PARENT_PID}, ${TGT_PARENT_PID})"
 
 echo "[13] Waiting ${DEMO_SETTLE}s..."
 sleep "$DEMO_SETTLE"
 
 echo "[14] Stopping all stressors..."
-kill "$WL_PID" "$TGT_PID" 2>/dev/null || true
-wait "$WL_PID" "$TGT_PID" 2>/dev/null || true
+kill "$WL_PID" "$TGT_PID"  || true
+wait "$WL_PID" "$TGT_PID"  || true
+kill "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
+wait "$WL_PARENT_PID" "$TGT_PARENT_PID"  || true
 
 echo ""
 echo "=== Demo complete ==="
