@@ -161,7 +161,6 @@ echo ""
 echo "=== Phase 1: Contention ==="
 
 _lock_frequency "$DEMO_WORKLOAD_CPU" "${HW_FREQ_MIN_MHZ}"
-_set_max_frequency "$DEMO_TARGET_CPU"
 
 echo "[1] Starting workload stressor on CPU ${DEMO_WORKLOAD_CPU} at 100% load..."
 taskset -c 0 ./stress-ng \
@@ -174,6 +173,7 @@ echo "    child PID ${WL_PID}, parent PID ${WL_PARENT_PID}"
 echo "[2] Waiting ${DEMO_SETTLE}s..."
 sleep "$DEMO_SETTLE"
 
+_set_max_frequency "$DEMO_TARGET_CPU"
 echo "[3] Starting target stressor on CPU ${DEMO_TARGET_CPU} at 100% load (max freq)..."
 taskset -c 0 ./stress-ng \
     -c 1 -t 3600 --taskset "$DEMO_TARGET_CPU" --cpu-method prime -q &
