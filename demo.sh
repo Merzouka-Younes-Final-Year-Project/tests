@@ -15,6 +15,7 @@ set -euo pipefail
 # Optional .env variables:
 #   DEMO_WORKLOAD_CPU — CPU for the primary stressor
 #   DEMO_TARGET_CPU   — CPU for the contention / separate SMT stressor
+#   IRQ_CPU           — CPU to receive all pinned IRQs (defaults to 0)
 #
 # No measurements are recorded; this script only orchestrates stress-ng to
 # visualize contention and SMT effects in htop, turbostat, etc.
@@ -75,6 +76,10 @@ _load_env() {
         exit 1
     fi
 
+    IRQ_CPU="${IRQ_CPU:-0}"
+    [[ "$IRQ_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: IRQ_CPU must be a single integer"; exit 1; }
+    _compute_masks
+
     _read_hw_freq "$DEMO_WORKLOAD_CPU"
 }
 
@@ -83,11 +88,7 @@ _cleanup() {
     echo "=== Cleaning up ==="
     pkill -f "stress-ng"  || true
     sleep 1
-
-    echo "Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
-    cpupower frequency-set -g performance \
-        -d "${HW_FREQ_MIN_MHZ}MHz" \
-        -u "${HW_FREQ_MAX_MHZ}MHz"  || true
+    _restore_noise
 }
 
 _lock_frequency() {
@@ -99,7 +100,7 @@ _lock_frequency() {
 _set_max_frequency() {
     local cpu=$1
     echo "  Setting CPU ${cpu} to max frequency (${HW_FREQ_MAX_MHZ} MHz)"
-    cpupower -c "$cpu" frequency-set -g performance -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+    cpupower -c "$cpu" frequency-set -g userspace -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MAX_MHZ}MHz"
 }
 
 _wait_enter() {
@@ -108,11 +109,46 @@ _wait_enter() {
     echo ""
 }
 
+# ─── Demo-specific system noise reduction / restore ───────────────────────────
+
+_reduce_noise() {
+    echo "=== Reducing system noise ==="
+    _disable_turbo_boost
+    echo userspace | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null
+    for f in /proc/irq/*/smp_affinity; do
+        echo "$IRQ_AFFINITY_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
+    done
+    echo "  Locking all CPUs to ${HW_FREQ_MIN_MHZ} MHz"
+    cpupower frequency-set -g userspace -u "${HW_FREQ_MIN_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+    echo "System tuned. Settling 5s..."
+    sleep 5
+}
+
+_restore_noise() {
+    echo "=== Restoring system ==="
+    _enable_turbo_boost
+    cpupower idle-set --enable-all 2>/dev/null || true
+
+    # Ensure hardware limits are populated; read them if the caller hasn't already.
+    if [[ -z "${HW_FREQ_MIN_MHZ}" || -z "${HW_FREQ_MAX_MHZ}" ]]; then
+        _read_hw_freq "${DEMO_WORKLOAD_CPU:-0}"
+    fi
+    echo "  Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
+    cpupower frequency-set -g performance \
+        -d "${HW_FREQ_MIN_MHZ}MHz" \
+        -u "${HW_FREQ_MAX_MHZ}MHz" 2>/dev/null || true
+    for f in /proc/irq/*/smp_affinity; do
+        echo "$ALL_CPU_MASK" | sudo tee "$f" >/dev/null 2>/dev/null || true
+    done
+    echo "Restored."
+}
+
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
 _load_env
 trap _cleanup EXIT
 mkdir -p ./data
+_reduce_noise
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Demo: Contention → SMT"
@@ -124,7 +160,7 @@ echo ""
 # ── Phase 1: Contention ───────────────────────────────────────────────────────
 echo "=== Phase 1: Contention ==="
 
-_lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
+_lock_frequency "$DEMO_WORKLOAD_CPU" "${HW_FREQ_MIN_MHZ}"
 _set_max_frequency "$DEMO_TARGET_CPU"
 
 echo "[1] Starting workload stressor on CPU ${DEMO_WORKLOAD_CPU} at 100% load..."
@@ -148,6 +184,9 @@ echo "    child PID ${TGT_PID}, parent PID ${TGT_PARENT_PID}"
 
 echo "[4] Waiting ${DEMO_SETTLE}s..."
 sleep "$DEMO_SETTLE"
+
+kill $TGT_PID $WL_PID $TGT_PARENT_PID $WL_PARENT_PID
+wait $WL_PARENT_PID $TGT_PARENT_PID
 
 _wait_enter
 
