@@ -5,9 +5,10 @@ set -euo pipefail
 # demo.sh — Interactive contention + SMT demonstration
 #
 # Usage:
-#   ./demo.sh [N]
+#   ./demo.sh [REPEATS] [PHASE_SECONDS]
 #
-#   N — number of times to repeat the full demo (default: 1)
+#   REPEATS       — number of times to repeat the full demo (default: 1)
+#   PHASE_SECONDS — how long each phase/wait/rest runs, in seconds (default: 60)
 #
 # Required .env variables:
 #   WORKLOAD_CPU      — fallback default for DEMO_WORKLOAD_CPU
@@ -26,17 +27,26 @@ set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
 # ── Demo defaults ────────────────────────────────────────────────────────────
-DEMO_SETTLE=90
-DEMO_REST=90
+DEMO_PHASE_SECONDS=60
 
-# ─── Repetition count ─────────────────────────────────────────────────────────
+# ─── Command-line arguments ───────────────────────────────────────────────────
 DEMO_REPEATS="${1:-1}"
 [[ "$DEMO_REPEATS" =~ ^[0-9]+$ ]] || {
-    echo "ERROR: repetition count must be a positive integer (got: '$DEMO_REPEATS')"
+    echo "ERROR: REPEATS must be a positive integer (got: '$DEMO_REPEATS')"
     exit 1
 }
 (( DEMO_REPEATS >= 1 )) || {
-    echo "ERROR: repetition count must be >= 1"
+    echo "ERROR: REPEATS must be >= 1"
+    exit 1
+}
+
+DEMO_PHASE_SECONDS="${2:-$DEMO_PHASE_SECONDS}"
+[[ "$DEMO_PHASE_SECONDS" =~ ^[0-9]+$ ]] || {
+    echo "ERROR: PHASE_SECONDS must be a positive integer (got: '$DEMO_PHASE_SECONDS')"
+    exit 1
+}
+(( DEMO_PHASE_SECONDS >= 1 )) || {
+    echo "ERROR: PHASE_SECONDS must be >= 1"
     exit 1
 }
 
@@ -168,7 +178,7 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  Demo: Contention → SMT"
 echo "  Workload CPU: ${DEMO_WORKLOAD_CPU}  |  Target CPU: ${DEMO_TARGET_CPU}  |  Adjacent CPU: ${DEMO_ADJACENT_CPU}"
 echo "  Lock frequency: ${FREQUENCY} MHz  |  Max frequency: ${HW_FREQ_MAX_MHZ} MHz"
-echo "  Repetitions: ${DEMO_REPEATS}"
+echo "  Repetitions: ${DEMO_REPEATS}  |  Phase duration: ${DEMO_PHASE_SECONDS}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
@@ -191,8 +201,8 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     WL_PID=$(tail -n 1 "./data/demo_workload_p1.txt")
     echo "    child PID ${WL_PID}, parent PID ${WL_PARENT_PID}"
 
-    echo "[2] Waiting ${DEMO_SETTLE}s..."
-    sleep "$DEMO_SETTLE"
+    echo "[2] Waiting ${DEMO_PHASE_SECONDS}s..."
+    sleep "$DEMO_PHASE_SECONDS"
 
     _set_max_frequency "$DEMO_TARGET_CPU"
     echo "[3] Starting target stressor on CPU ${DEMO_TARGET_CPU} at 100% load (max freq)..."
@@ -203,8 +213,8 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     TGT_PID=$(tail -n 1 "./data/demo_target_p1.txt")
     echo "    child PID ${TGT_PID}, parent PID ${TGT_PARENT_PID}"
 
-    echo "[4] Waiting ${DEMO_SETTLE}s..."
-    sleep "$DEMO_SETTLE"
+    echo "[4] Waiting ${DEMO_PHASE_SECONDS}s..."
+    sleep "$DEMO_PHASE_SECONDS"
 
     kill $TGT_PID $WL_PID $TGT_PARENT_PID $WL_PARENT_PID  || true
     wait $WL_PARENT_PID $TGT_PARENT_PID  || true
@@ -237,8 +247,8 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     ADJ_PID=$(tail -n 1 "./data/demo_adjacent_p2.txt")
     echo "    child PIDs ${WL_PID}, ${ADJ_PID} (parents ${WL_PARENT_PID}, ${ADJ_PARENT_PID})"
 
-    echo "[8] Waiting ${DEMO_SETTLE}s..."
-    sleep "$DEMO_SETTLE"
+    echo "[8] Waiting ${DEMO_PHASE_SECONDS}s..."
+    sleep "$DEMO_PHASE_SECONDS"
 
     echo "[9] Stopping SMT stressors..."
     kill "$WL_PID" "$ADJ_PID"  || true
@@ -246,8 +256,8 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     kill "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
     wait "$WL_PARENT_PID" "$ADJ_PARENT_PID"  || true
 
-    echo "[10] Resting ${DEMO_REST}s..."
-    sleep "$DEMO_REST"
+    echo "[10] Resting ${DEMO_PHASE_SECONDS}s..."
+    sleep "$DEMO_PHASE_SECONDS"
 
     echo "[11] Locking workload and target CPUs to ${FREQUENCY} MHz..."
     _lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
@@ -266,8 +276,8 @@ for ((rep=1; rep<=DEMO_REPEATS; rep++)); do
     TGT_PID=$(tail -n 1 "./data/demo_target_p3.txt")
     echo "    child PIDs ${WL_PID}, ${TGT_PID} (parents ${WL_PARENT_PID}, ${TGT_PARENT_PID})"
 
-    echo "[13] Waiting ${DEMO_SETTLE}s..."
-    sleep "$DEMO_SETTLE"
+    echo "[13] Waiting ${DEMO_PHASE_SECONDS}s..."
+    sleep "$DEMO_PHASE_SECONDS"
 
     echo "[14] Stopping all stressors..."
     kill "$WL_PID" "$TGT_PID"  || true
