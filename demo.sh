@@ -1,0 +1,200 @@
+#!/bin/bash
+set -euo pipefail
+
+# ─────────────────────────────────────────────────────────────────────────────
+# demo.sh — Interactive contention + SMT demonstration
+#
+# Usage:
+#   ./demo.sh
+#
+# Required .env variables:
+#   WORKLOAD_CPU      — fallback default for DEMO_WORKLOAD_CPU
+#   TARGET_CPU        — fallback default for DEMO_TARGET_CPU
+#   FREQUENCY         — frequency (MHz) to lock demo CPUs to
+#
+# Optional .env variables:
+#   DEMO_WORKLOAD_CPU — CPU for the primary stressor
+#   DEMO_TARGET_CPU   — CPU for the contention / separate SMT stressor
+#
+# No measurements are recorded; this script only orchestrates stress-ng to
+# visualize contention and SMT effects in htop, turbostat, etc.
+# ─────────────────────────────────────────────────────────────────────────────
+
+source "$(dirname "$0")/common.sh"
+
+# ── Demo defaults ────────────────────────────────────────────────────────────
+DEMO_SETTLE=30
+DEMO_REST=10
+
+# ─── Load .env ────────────────────────────────────────────────────────────────
+
+_load_env() {
+    local env_file="${BASH_SOURCE[0]%/*}/.env"
+    [[ -f "$env_file" ]] || {
+        echo "ERROR: .env not found."
+        echo "  Copy .env.example to .env and configure for this system."
+        exit 1
+    }
+    source "$env_file"
+
+    for var in WORKLOAD_CPU TARGET_CPU FREQUENCY; do
+        [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
+    done
+
+    [[ "$WORKLOAD_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: WORKLOAD_CPU must be a single integer"; exit 1; }
+    [[ "$TARGET_CPU" =~ ^[0-9]+$ ]]   || { echo "ERROR: TARGET_CPU must be a single integer"; exit 1; }
+    [[ "$FREQUENCY" =~ ^[0-9]+$ ]]    || { echo "ERROR: FREQUENCY must be a positive integer (MHz)"; exit 1; }
+
+    DEMO_WORKLOAD_CPU="${DEMO_WORKLOAD_CPU:-$WORKLOAD_CPU}"
+    DEMO_TARGET_CPU="${DEMO_TARGET_CPU:-$TARGET_CPU}"
+
+    [[ "$DEMO_WORKLOAD_CPU" =~ ^[0-9]+$ ]] || { echo "ERROR: DEMO_WORKLOAD_CPU must be a single integer"; exit 1; }
+    [[ "$DEMO_TARGET_CPU" =~ ^[0-9]+$ ]]   || { echo "ERROR: DEMO_TARGET_CPU must be a single integer"; exit 1; }
+
+    if [[ "$DEMO_WORKLOAD_CPU" == "$DEMO_TARGET_CPU" ]]; then
+        echo "ERROR: DEMO_WORKLOAD_CPU and DEMO_TARGET_CPU must be different."
+        exit 1
+    fi
+
+    # Auto-detect adjacent SMT sibling
+    local siblings
+    siblings=$(cat "/sys/devices/system/cpu/cpu${DEMO_WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
+    if [[ -z "$siblings" ]]; then
+        echo "ERROR: Cannot read thread_siblings_list for CPU ${DEMO_WORKLOAD_CPU}."
+        exit 1
+    fi
+    DEMO_ADJACENT_CPU=$(echo "$siblings" | tr ',' '\n' | grep -v "^${DEMO_WORKLOAD_CPU}$" | head -1)
+    if [[ -z "$DEMO_ADJACENT_CPU" ]]; then
+        echo "ERROR: CPU ${DEMO_WORKLOAD_CPU} has no SMT sibling."
+        exit 1
+    fi
+
+    if [[ "$DEMO_TARGET_CPU" == "$DEMO_ADJACENT_CPU" ]]; then
+        echo "ERROR: DEMO_TARGET_CPU ($DEMO_TARGET_CPU) is the SMT sibling of DEMO_WORKLOAD_CPU."
+        echo "  Choose a different core for the separate SMT phase."
+        exit 1
+    fi
+
+    _read_hw_freq "$DEMO_WORKLOAD_CPU"
+}
+
+_cleanup() {
+    echo ""
+    echo "=== Cleaning up ==="
+    pkill -f "stress-ng" 2>/dev/null || true
+    sleep 1
+
+    echo "Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
+    cpupower frequency-set -g performance \
+        -d "${HW_FREQ_MIN_MHZ}MHz" \
+        -u "${HW_FREQ_MAX_MHZ}MHz" 2>/dev/null || true
+}
+
+_lock_frequency() {
+    local cpu=$1 freq=$2
+    echo "  Locking CPU ${cpu} to ${freq} MHz"
+    cpupower -c "$cpu" frequency-set -g userspace -u "${freq}MHz" -d "${freq}MHz"
+}
+
+_set_max_frequency() {
+    local cpu=$1
+    echo "  Setting CPU ${cpu} to max frequency (${HW_FREQ_MAX_MHZ} MHz)"
+    cpupower -c "$cpu" frequency-set -g performance -u "${HW_FREQ_MAX_MHZ}MHz" -d "${HW_FREQ_MIN_MHZ}MHz"
+}
+
+_start_stressor() {
+    local cpu=$1 load=${2:-}
+    if [[ -n "$load" ]]; then
+        taskset -c 0 ./stress-ng \
+            -c 1 -t 3600 --taskset "$cpu" --cpu-method prime --cpu-load "$load" -q &
+    else
+        taskset -c 0 ./stress-ng \
+            -c 1 -t 3600 --taskset "$cpu" --cpu-method prime -q &
+    fi
+    echo $!
+}
+
+_wait_enter() {
+    echo ""
+    read -rp "Press Enter to continue to SMT phase..."
+    echo ""
+}
+
+# ─── Entry point ──────────────────────────────────────────────────────────────
+
+_load_env
+trap _cleanup EXIT
+
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "  Demo: Contention → SMT"
+echo "  Workload CPU: ${DEMO_WORKLOAD_CPU}  |  Target CPU: ${DEMO_TARGET_CPU}  |  Adjacent CPU: ${DEMO_ADJACENT_CPU}"
+echo "  Lock frequency: ${FREQUENCY} MHz  |  Max frequency: ${HW_FREQ_MAX_MHZ} MHz"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+
+# ── Phase 1: Contention ───────────────────────────────────────────────────────
+echo "=== Phase 1: Contention ==="
+
+_lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
+_set_max_frequency "$DEMO_TARGET_CPU"
+
+echo "[1] Starting workload stressor on CPU ${DEMO_WORKLOAD_CPU} at 40% load..."
+WL_PID=$(_start_stressor "$DEMO_WORKLOAD_CPU" 40)
+echo "    PID ${WL_PID}"
+
+echo "[2] Waiting ${DEMO_SETTLE}s..."
+sleep "$DEMO_SETTLE"
+
+echo "[3] Starting target stressor on CPU ${DEMO_TARGET_CPU} at 100% load (max freq)..."
+TGT_PID=$(_start_stressor "$DEMO_TARGET_CPU")
+echo "    PID ${TGT_PID}"
+
+echo "[4] Waiting ${DEMO_SETTLE}s..."
+sleep "$DEMO_SETTLE"
+
+_wait_enter
+
+# ── Phase 2: SMT ──────────────────────────────────────────────────────────────
+echo "=== Phase 2: SMT ==="
+
+echo "[5] Stopping contention stressors..."
+kill "$WL_PID" "$TGT_PID" 2>/dev/null || true
+wait "$WL_PID" "$TGT_PID" 2>/dev/null || true
+
+echo "[6] Locking workload and adjacent CPUs to ${FREQUENCY} MHz..."
+_lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
+_lock_frequency "$DEMO_ADJACENT_CPU" "$FREQUENCY"
+
+echo "[7] Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_ADJACENT_CPU} (SMT siblings)..."
+WL_PID=$(_start_stressor "$DEMO_WORKLOAD_CPU")
+ADJ_PID=$(_start_stressor "$DEMO_ADJACENT_CPU")
+echo "    PIDs ${WL_PID}, ${ADJ_PID}"
+
+echo "[8] Waiting ${DEMO_SETTLE}s..."
+sleep "$DEMO_SETTLE"
+
+echo "[9] Stopping SMT stressors..."
+kill "$WL_PID" "$ADJ_PID" 2>/dev/null || true
+wait "$WL_PID" "$ADJ_PID" 2>/dev/null || true
+
+echo "[10] Resting ${DEMO_REST}s..."
+sleep "$DEMO_REST"
+
+echo "[11] Locking workload and target CPUs to ${FREQUENCY} MHz..."
+_lock_frequency "$DEMO_WORKLOAD_CPU" "$FREQUENCY"
+_lock_frequency "$DEMO_TARGET_CPU" "$FREQUENCY"
+
+echo "[12] Starting stressors on CPU ${DEMO_WORKLOAD_CPU} + ${DEMO_TARGET_CPU} (separate cores)..."
+WL_PID=$(_start_stressor "$DEMO_WORKLOAD_CPU")
+TGT_PID=$(_start_stressor "$DEMO_TARGET_CPU")
+echo "    PIDs ${WL_PID}, ${TGT_PID}"
+
+echo "[13] Waiting ${DEMO_SETTLE}s..."
+sleep "$DEMO_SETTLE"
+
+echo "[14] Stopping all stressors..."
+kill "$WL_PID" "$TGT_PID" 2>/dev/null || true
+wait "$WL_PID" "$TGT_PID" 2>/dev/null || true
+
+echo ""
+echo "=== Demo complete ==="
