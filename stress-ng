@@ -1,3 +1,3 @@
 #!/bin/bash
 
-docker run --rm ghcr.io/colinianking/stress-ng $@
+docker run --name stress-ng --cgroup-parent=stress-ng.slice --rm ghcr.io/colinianking/stress-ng $@
