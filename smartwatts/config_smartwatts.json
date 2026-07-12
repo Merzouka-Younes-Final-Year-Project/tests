@@ -1,0 +1,24 @@
+{
+  "verbose": true,
+  "stream": true,
+  "input": {
+    "puller": {
+      "model": "HWPCReport",
+      "type": "mongodb",
+      "uri": "mongodb://127.0.0.1",
+      "db": "power_reports",
+      "collection": "hwpc_reports"
+    }
+  },
+  "output": {
+    "pusher_power": {
+      "model": "PowerReport",
+      "type": "csv",
+      "directory": "/data"
+    }
+  },
+  "cpu-base-freq": 2100,
+  "cpu-error-threshold": 2.0,
+  "disable-dram-formula": true,
+  "sensor-reports-frequency": 1000
+}
