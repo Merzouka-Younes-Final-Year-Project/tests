@@ -51,13 +51,13 @@ _estimate_minutes() {
 
 _start_smartwatts() {
     echo "Starting SmartWatts stack..."
-    docker-compose -f "$SCRIPT_DIR/docker-compose.yaml" up -d 2>/dev/null
+    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" up -d
     sleep 20
 }
 
 _stop_smartwatts() {
     echo "Stopping SmartWatts stack..."
-    docker-compose -f "$SCRIPT_DIR/docker-compose.yaml" down 2>/dev/null || true
+    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" down || true
 }
 
 _clean_smartwatts_data() {
@@ -85,7 +85,7 @@ _run_tag_plots() {
 
     for metric_dir in host consumer; do
         [[ -d "$extracted/$metric_dir" ]] || continue
-        venv/bin/python scripts/plot.py \
+        "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/plot.py" \
             --data-dir "$data_dir" \
             --input-dir "$extracted/$metric_dir" \
             --metrics consumption \

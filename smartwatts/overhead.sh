@@ -31,16 +31,13 @@ TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$TOP_DIR/common.sh"
 
 # ── Overhead-specific defaults ───────────────────────────────────────────────
-PRE_SCAPHANDRE=120
-POST_SCAPHANDRE=120
-
-ESSENTIAL_CGROUPS=(
+readonly ESSENTIAL_CGROUPS=(
     init.scope
     system.slice
     user.slice
 )
 
-TAGS=(
+readonly TAGS=(
     smartwatts
 )
 
@@ -77,17 +74,18 @@ _estimate_minutes() {
 
 _start_smartwatts() {
     echo "Starting SmartWatts stack..."
-    docker-compose -f "$SCRIPT_DIR/docker-compose.yaml" up -d 2>/dev/null
+    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" up -d
     sleep 15
 }
 
 _stop_smartwatts() {
     echo "Stopping SmartWatts stack..."
-    docker-compose -f "$SCRIPT_DIR/docker-compose.yaml" down 2>/dev/null || true
+    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" down || true
 }
 
 _clean_smartwatts_data() {
-    "$SCRIPT_DIR/cleanup.sh"
+    echo "Cleaning SmartWatts sensor data..."
+    rm -rf ./data/sensor-* 2>/dev/null || true
 }
 
 # ── Cgroup noise reduction ────────────────────────────────────────────────────
@@ -114,6 +112,9 @@ _thaw_cgroups() {
 # ── Overhead-specific init ────────────────────────────────────────────────────
 
 _init_dirs() {
+    mkdir -p ./data
+    chmod 777 ./data
+    echo "start,enable,end" > ./data/timestamps.csv
     mkdir -p ./data/rapl
     rm -f ./data/rapl_raw.json ./data/rapl/*.json 2>/dev/null || true
 }
@@ -159,7 +160,7 @@ _rapl_plot() {
     local data_dir="$SCRIPT_DIR/overhead/data/${SYSTEM}/${tag}"
     [[ -d "$data_dir/rapl" ]] || { echo "  No RAPL data for $tag, skipping plot."; return; }
     echo "  Plotting RAPL power for $tag..."
-    venv/bin/python scripts/plot.py \
+    "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/plot.py" \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/rapl" \
         --metrics power_w \
@@ -184,7 +185,7 @@ _report_metrics() {
     mkdir -p "$results_dir"
 
     echo "  Computing overhead metrics..."
-    venv/bin/python scripts/report_overhead.py \
+    "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/report_overhead.py" \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/rapl" \
         --split-column enable \
@@ -209,103 +210,105 @@ if [[ "${1:-}" == "plot" ]]; then
     exit 0
 fi
 
-N=${1:-1}
-if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
-    echo "Usage: $0 <N>  or  $0 plot [plot-args]"
-    exit 1
-fi
+_main() {
+    local N=${1:-1}
+    if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
+        echo "Usage: $0 <N>  or  $0 plot [plot-args]"
+        exit 1
+    fi
 
-echo "Archiving existing data and results..."
-_archive_all_existing "$SCRIPT_DIR/overhead"
+    echo "Archiving existing data and results..."
+    _archive_all_existing "$SCRIPT_DIR/overhead"
 
-_check_governor
-_check_isolcpus
+    _check_governor
+    _check_isolcpus
 
-ESTIMATED=$(_estimate_minutes "$N")
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  Overhead Measurement (SmartWatts) — ${N} experiment(s), ${#TAGS[@]} tag(s)"
-printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
-echo "  Timings: PRE_SCAPHANDRE=${PRE_SCAPHANDRE}s  POST_SCAPHANDRE=${POST_SCAPHANDRE}s"
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-sleep 3
+    local ESTIMATED=$(_estimate_minutes "$N")
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "  Overhead Measurement (SmartWatts) — ${N} experiment(s), ${#TAGS[@]} tag(s)"
+    printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
+    echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
+    echo "  Timings: PRE_SCAPHANDRE=${PRE_SCAPHANDRE}s  POST_SCAPHANDRE=${POST_SCAPHANDRE}s"
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    sleep 3
 
-for tag in "${TAGS[@]}"; do
-    echo "════════════════════════════════════════════════════"
-    echo "  TAG: $tag"
-    echo "════════════════════════════════════════════════════"
+    local tag i rapl_pid
+    for tag in "${TAGS[@]}"; do
+        echo "════════════════════════════════════════════════════"
+        echo "  TAG: $tag"
+        echo "════════════════════════════════════════════════════"
 
-    sudo -v
-    _reduce_noise
-    _freeze_cgroups
-    _init_dirs
+        sudo -v
+        _reduce_noise
+        _freeze_cgroups
+        _init_dirs
 
-    mkdir -p ./data/rapl
+        echo "Starting RAPL recorder..."
+        "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/record_rapl.py" ./data/rapl_raw.json &
+        rapl_pid=$!
 
-    echo "start,enable,end" > ./data/timestamps.csv
+        for i in $(seq 1 "$N"); do
+            _run_experiment "$i"
+        done
 
-    echo "Starting RAPL recorder..."
-    venv/bin/python scripts/record_rapl.py ./data/rapl_raw.json &
-    rapl_pid=$!
+        echo "Stopping RAPL recorder..."
+        kill -TERM "$rapl_pid" 2>/dev/null || true
+        wait "$rapl_pid" 2>/dev/null || true
 
-    for i in $(seq 1 "$N"); do
-        _run_experiment "$i"
-    done
+        echo "Extracting RAPL data per experiment..."
+        local -a _start_ts=()
+        local _ts _i _exp _cur _nxt
+        while IFS= read -r _ts; do
+            [[ -n "$_ts" ]] && _start_ts+=("$_ts")
+        done < <(awk -F, 'NR>1 {print $1}' ./data/timestamps.csv)
 
-    echo "Stopping RAPL recorder..."
-    kill -TERM "$rapl_pid" 2>/dev/null || true
-    wait "$rapl_pid" 2>/dev/null || true
+        for _i in "${!_start_ts[@]}"; do
+            _exp=$(( _i + 1 ))
+            _cur=${_start_ts[$_i]}
+            if (( _i + 1 < ${#_start_ts[@]} )); then
+                _nxt=${_start_ts[$(( _i + 1 ))]}
+            else
+                _nxt=9999999999
+            fi
+            jq --argjson start "$_cur" --argjson end "$_nxt" \
+              '[.[] | select(.timestamp >= $start and .timestamp < $end)]' \
+              ./data/rapl_raw.json > "./data/rapl/$_exp.json" 2>/dev/null || echo "[]" > "./data/rapl/$_exp.json"
+            echo "  Experiment $_exp: $_cur → $_nxt"
+        done
 
-    echo "Extracting RAPL data per experiment..."
-    declare -a _start_ts
-    while IFS= read -r _ts; do
-        [[ -n "$_ts" ]] && _start_ts+=("$_ts")
-    done < <(awk -F, 'NR>1 {print $1}' ./data/timestamps.csv)
-
-    for _i in "${!_start_ts[@]}"; do
-        _exp=$(( _i + 1 ))
-        _cur=${_start_ts[$_i]}
-        if (( _i + 1 < ${#_start_ts[@]} )); then
-            _nxt=${_start_ts[$(( _i + 1 ))]}
-        else
-            _nxt=9999999999
+        # Extract SmartWatts data for reference
+        if [[ -d "$SCRIPT_DIR/data" ]] && find "$SCRIPT_DIR/data" -name "PowerReport.csv" 2>/dev/null | head -1 &>/dev/null; then
+            echo "Extracting SmartWatts CSV data..."
+            "$SCRIPT_DIR/extract.sh"
         fi
-        jq --argjson start "$_cur" --argjson end "$_nxt" \
-          '[.[] | select(.timestamp >= $start and .timestamp < $end)]' \
-          ./data/rapl_raw.json > "./data/rapl/$_exp.json" 2>/dev/null || echo "[]" > "./data/rapl/$_exp.json"
-        echo "  Experiment $_exp: $_cur → $_nxt"
+
+        local local_data="$SCRIPT_DIR/overhead/data/${SYSTEM}/${tag}"
+        mkdir -p "$local_data"
+        cp -r ./data/. "$local_data/"
+        if [[ -d ./extracted ]]; then
+            cp -r ./extracted "$local_data/extracted"
+        fi
+        "$TOP_DIR/cleanup.sh"
+
+        [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
+
+        _thaw_cgroups
+        _restore_noise
+
+        _rapl_plot "$tag"
+        _curate_rapl "$tag"
+        _report_metrics "$tag"
+
+        echo "  → Results saved to $local_data"
+        echo "  → Curated results in $SCRIPT_DIR/overhead/results/${SYSTEM}/${tag}/"
     done
 
-    # Extract SmartWatts data for reference
-    if [[ -d "$SCRIPT_DIR/data" ]] && find "$SCRIPT_DIR/data" -name "PowerReport.csv" 2>/dev/null | head -1 &>/dev/null; then
-        echo "Extracting SmartWatts CSV data..."
-        "$SCRIPT_DIR/extract.sh"
-    fi
+    [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
+        chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCRIPT_DIR/overhead/"
 
-    local_data="$SCRIPT_DIR/overhead/data/${SYSTEM}/${tag}"
-    mkdir -p "$local_data"
-    cp -r ./data/. "$local_data/"
-    if [[ -d ./extracted ]]; then
-        cp -r ./extracted "$local_data/extracted"
-    fi
-    "$TOP_DIR/cleanup.sh"
+    echo ""
+    echo "Done. All tags evaluated."
+    echo "Re-plot anytime:  ./smartwatts/overhead.sh plot [extra-args]"
+}
 
-    [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
-
-    _thaw_cgroups
-    _restore_noise
-
-    _rapl_plot "$tag"
-    _curate_rapl "$tag"
-    _report_metrics "$tag"
-
-    echo "  → Results saved to $local_data"
-    echo "  → Curated results in $SCRIPT_DIR/overhead/results/${SYSTEM}/${tag}/"
-done
-
-[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
-    chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCRIPT_DIR/overhead/"
-
-echo ""
-echo "Done. All tags evaluated."
-echo "Re-plot anytime:  ./smartwatts/overhead.sh plot [extra-args]"
+_main "$@"

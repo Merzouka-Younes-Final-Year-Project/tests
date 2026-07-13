@@ -5,7 +5,7 @@ set -euo pipefail
 # cleanup.sh — Remove all SmartWatts CSV output data
 #
 # Deletes the entire smartwatts/data/ directory so the next experiment starts
-# with a clean slate. Call before docker-compose up.
+# with a clean slate. Call before docker compose up.
 # ─────────────────────────────────────────────────────────────────────────────
 
 SMARTWATTS_DATA_DIR="$(cd "$(dirname "$0")" && pwd)/data"

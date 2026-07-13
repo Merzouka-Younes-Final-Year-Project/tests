@@ -60,14 +60,14 @@ _load_env() {
 
 _start_smartwatts() {
     echo "Starting SmartWatts stack..."
-    docker-compose -f "$SCRIPT_DIR/docker-compose.yaml" up -d 2>/dev/null
+    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" up -d
     echo "Waiting for SmartWatts to initialize (20s)..."
     sleep 20
 }
 
 _stop_smartwatts() {
     echo "Stopping SmartWatts stack..."
-    docker-compose -f "$SCRIPT_DIR/docker-compose.yaml" down 2>/dev/null || true
+    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" down || true
 }
 
 _clean_smartwatts_data() {
@@ -86,6 +86,7 @@ _estimate_minutes() {
 
 _init_dirs() {
     mkdir -p ./data
+    chmod 777 ./data
     printf 'start,stressor,disabled,enabled,stopped,post_stop\n' > ./data/timestamps.csv
     rm -rf ./extracted
 }
@@ -153,7 +154,7 @@ _run_plots() {
 
     for metric_dir in host consumer; do
         [[ -d "$extracted/$metric_dir" ]] || continue
-        venv/bin/python scripts/plot.py \
+        "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/plot.py" \
             --data-dir ./data --input-dir "$extracted/$metric_dir" \
             --metrics consumption \
             --output "$extracted/consumption_${metric_dir}.png" \
@@ -194,11 +195,10 @@ _check_isolcpus
 _check_governor
 _reduce_noise
 
-_init_dirs
-
-_warmup
+_warmup  # disabled for now
 
 _clean_smartwatts_data
+_init_dirs
 _start_smartwatts
 
 for i in $(seq 1 "$N"); do

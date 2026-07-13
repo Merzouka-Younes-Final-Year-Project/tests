@@ -1,5 +1,3 @@
-version: "3.8"
-
 # hwpc-sensor --(writes HWPCReports)--> mongo --(reads HWPCReports)--> smartwatts-formula --(writes CSV)--> ./data
 #
 # Everything runs on host networking because hwpc-sensor REQUIRES --net=host

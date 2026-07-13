@@ -103,7 +103,6 @@ echo "Found $num_exp experiment(s)"
 
 # Archive old extracted data
 if ls "$OUTPUT_DIR"/*/*.json 2>/dev/null | head -1 &>/dev/null; then
-    local ts
     ts=$(date +%Y%m%d_%H%M%S)
     mkdir -p "$OUTPUT_DIR/old/$ts"
     for d in host rapl consumer; do
@@ -114,23 +113,39 @@ fi
 
 mkdir -p "$OUTPUT_DIR"/{host,rapl,consumer}
 
-# Locate SmartWatts CSV files
+# ── Locate SmartWatts CSV files ──────────────────────────────────────────────
+
+# Global and RAPL are single well-known paths
 GLOBAL_CSV="$SMARTWATTS_DATA_DIR/sensor-global/PowerReport.csv"
 RAPL_CSV="$SMARTWATTS_DATA_DIR/sensor-rapl/PowerReport.csv"
 
-STRESS_CSV=""
-for candidate in "$SMARTWATTS_DATA_DIR/sensor-/stress.slice/stress-ng.slice/"*/PowerReport.csv; do
-    [[ -f "$candidate" ]] && { STRESS_CSV="$candidate"; break; }
-done
-[[ -z "$STRESS_CSV" ]] && [[ -f "$SMARTWATTS_DATA_DIR/sensor-/stress.slice/stress-ng.slice/PowerReport.csv" ]] && \
-    STRESS_CSV="$SMARTWATTS_DATA_DIR/sensor-/stress.slice/stress-ng.slice/PowerReport.csv"
+# Stress-ng: multiple cgroup scope dirs can accumulate (e.g. docker-<hash>.scope).
+# Collect ALL matching files and concatenate them so no data is missed.
+STRESS_CSV_FILES=()
+while IFS= read -r -d '' f; do
+    STRESS_CSV_FILES+=("$f")
+done < <(find "$SMARTWATTS_DATA_DIR" -path "*/stress.slice/stress-ng.slice/*/PowerReport.csv" -print0 2>/dev/null)
 
-echo "  Global: ${GLOBAL_CSV:-not found}"
-echo "  RAPL:   ${RAPL_CSV:-not found}"
-echo "  Stress: ${STRESS_CSV:-not found}"
+STRESS_CSV=""
+if [[ ${#STRESS_CSV_FILES[@]} -gt 0 ]]; then
+    STRESS_CSV=$(mktemp)
+    # Header from the first file only
+    head -n 1 "${STRESS_CSV_FILES[0]}" > "$STRESS_CSV"
+    # Data rows from all files (skip their individual headers)
+    for f in "${STRESS_CSV_FILES[@]}"; do
+        tail -n +2 "$f" >> "$STRESS_CSV"
+    done
+    trap "rm -f '$STRESS_CSV'" EXIT
+    echo "  Stress: ${#STRESS_CSV_FILES[@]} file(s) concatenated"
+else
+    echo "  Stress: not found"
+fi
+
+echo "  Global: ${GLOBAL_CSV:-(not found)}"
+echo "  RAPL:   ${RAPL_CSV:-(not found)}"
 
 _extract "$GLOBAL_CSV" "host" "consumption"
 _extract "$RAPL_CSV" "rapl" "power_w"
-_extract "$STRESS_CSV" "consumer" "consumption"
+[[ -n "$STRESS_CSV" ]] && _extract "$STRESS_CSV" "consumer" "consumption"
 
 echo "Done. Extracted data in $OUTPUT_DIR/"
