@@ -163,7 +163,7 @@ _rapl_plot() {
     "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/plot.py" \
         --data-dir "$data_dir" \
         --input-dir "$data_dir/rapl" \
-        --metrics power_w \
+        --metrics consumption \
         --output "$data_dir/consumption_rapl.png" \
         --y-label "Power (W)" \
         "${extra_args[@]+"${extra_args[@]}"}"
@@ -191,7 +191,7 @@ _report_metrics() {
         --split-column enable \
         --before-column start \
         --after-column end \
-        --field power_w \
+        --field consumption \
         --metrics diff,relative > "$results_dir/metrics" 2>&1 || true
     echo "  → Metrics saved to $results_dir/metrics"
 }
