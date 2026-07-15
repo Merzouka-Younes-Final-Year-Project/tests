@@ -212,6 +212,9 @@ echo "Extracting SmartWatts data..."
 
 _restore_noise
 
+[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
+    chown -R "${OWNER_USER}:${OWNER_GROUP}" ./data ./extracted 2>/dev/null || true
+
 echo ""
 echo "Done. Data in ./data/ and ./extracted/"
 echo "Run plotting via formula.sh or directly: ./smartwatts/test.sh plot"
