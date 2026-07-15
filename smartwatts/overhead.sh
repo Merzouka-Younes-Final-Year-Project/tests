@@ -74,13 +74,13 @@ _estimate_minutes() {
 
 _start_smartwatts() {
     echo "Starting SmartWatts stack..."
-    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" up -d
+    docker compose -f "$SCRIPT_DIR/docker-compose-${SYSTEM}.yaml" up -d
     sleep 15
 }
 
 _stop_smartwatts() {
     echo "Stopping SmartWatts stack..."
-    docker compose -f "$SCRIPT_DIR/docker-compose.yaml" down || true
+    docker compose -f "$SCRIPT_DIR/docker-compose-${SYSTEM}.yaml" down || true
 }
 
 _clean_smartwatts_data() {
