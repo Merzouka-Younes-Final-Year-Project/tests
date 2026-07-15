@@ -495,6 +495,7 @@ for tag in "${TAGS[@]}"; do
     cp -r ./data/. "$local_data/"
     if [[ -d ./extracted ]]; then
         cp -r ./extracted "$local_data/extracted"
+        rm -rf ./extracted
     fi
     "$TOP_DIR/cleanup.sh"
 

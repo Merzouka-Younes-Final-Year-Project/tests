@@ -285,9 +285,6 @@ _main() {
         local local_data="$SCRIPT_DIR/overhead/data/${SYSTEM}/${tag}"
         mkdir -p "$local_data"
         cp -r ./data/. "$local_data/"
-        if [[ -d ./extracted ]]; then
-            cp -r ./extracted "$local_data/extracted"
-        fi
         "$TOP_DIR/cleanup.sh"
 
         [[ -f ./tmp ]] && mv ./tmp "$local_data/log"

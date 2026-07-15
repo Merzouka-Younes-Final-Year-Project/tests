@@ -100,16 +100,6 @@ done < <(awk -F, 'NR>1 {print $1}' "$TIMESTAMPS_CSV")
 num_exp=${#_start_ts[@]}
 echo "Found $num_exp experiment(s)"
 
-# Archive old extracted data
-if ls "$OUTPUT_DIR"/*/*.json 2>/dev/null | head -1 &>/dev/null; then
-    ts=$(date +%Y%m%d_%H%M%S)
-    mkdir -p "$OUTPUT_DIR/old/$ts"
-    for d in host rapl consumer; do
-        [[ -d "$OUTPUT_DIR/$d" ]] && mv "$OUTPUT_DIR/$d"/*.json "$OUTPUT_DIR/old/$ts/" 2>/dev/null || true
-    done
-    echo "Archived old data → $OUTPUT_DIR/old/$ts/"
-fi
-
 mkdir -p "$OUTPUT_DIR"/{host,rapl,consumer}
 
 # ── Locate SmartWatts CSV files ──────────────────────────────────────────────
