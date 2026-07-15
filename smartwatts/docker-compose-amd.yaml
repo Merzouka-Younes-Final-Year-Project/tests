@@ -1,0 +1,90 @@
+# hwpc-sensor --(writes HWPCReports)--> mongo --(reads HWPCReports)--> smartwatts-formula --(writes CSV)--> ./data
+#
+# Everything runs on host networking because hwpc-sensor REQUIRES --net=host
+# (it needs direct access to /sys and perf counters on the real machine, not
+# a VM/bridge network). Putting mongo on host networking too means every
+# service can just talk to 127.0.0.1, no service-discovery needed.
+#
+# Usage:
+#   mkdir -p data reporting
+#   chmod 777 data
+#   docker compose up -d      # start the whole pipeline
+#   docker compose down       # stop everything (mongo data persists in the volume)
+#   docker compose logs -f    # watch it work
+#   ls data/                  # see the CSV file(s) land
+
+services:
+  mongo:
+    image: mongo:4.4
+    container_name: sw-mongo
+    network_mode: host
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+
+  smartwatts:
+    image: powerapi/smartwatts-formula
+    container_name: sw-formula
+    network_mode: host
+    depends_on:
+      - mongo
+    volumes:
+      - ./config_smartwatts.json:/config_smartwatts.json:ro
+      - ./data:/data:Z
+    command: ["--config-file", "/config_smartwatts.json"]
+    restart: unless-stopped
+
+  hwpc-sensor:
+    image: powerapi/hwpc-sensor
+    container_name: sw-hwpc-sensor
+    network_mode: host
+    privileged: true
+    pid: host
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    depends_on:
+      - mongo
+    volumes:
+      - /sys:/sys
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./reporting:/reporting
+    # Comet Lake core events (i3-10110U) — different from Skylake/Coffee Lake.
+    # No RAPL_ENERGY_DRAM: that domain isn't exposed on this client CPU.
+    command:
+      - "-n"
+      - "sensor"
+      - "-r"
+      - "mongodb"
+      - "-U"
+      - "mongodb://127.0.0.1"
+      - "-D"
+      - "power_reports"
+      - "-C"
+      - "hwpc_reports"
+      - "-s"
+      - "rapl"
+      - "-o"
+      - "-e"
+      - "RAPL_ENERGY_PKG"
+      - "-s"
+      - "msr"
+      - "-e"
+      - "TSC"
+      - "-e"
+      - "APERF"
+      - "-e"
+      - "MPERF"
+      - "-c"
+      - "core"
+      - "-e"
+      - "CYCLES_NOT_IN_HALT"
+      - "-e"
+      - "RETIRED_INSTRUCTIONS"
+      - "-e"
+      - "RETIRED_UOPS"
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

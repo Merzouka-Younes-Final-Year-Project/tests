@@ -27,7 +27,6 @@ set -euo pipefail
 #   SMT_PRE_STRESS    — idle before/after stress (default: 30)
 #   SMT_POST_STRESS   — idle after stress (default: 30)
 #   SETTLE            — concurrent stress duration (default: 60)
-#   WARMUP_DURATION   — warm-up before experiments (default: 300)
 #
 # ADJACENT_CPU is auto-detected from thread_siblings_list of SMT_WORKLOAD_CPU.
 # Both separate cores must be on distinct physical cores and differ from
@@ -123,7 +122,7 @@ _load_env() {
 _estimate_minutes() {
     local n=$1 num_tags=${#TAGS[@]}
     local per_experiment=$(( SMT_PRE_STRESS + SETTLE + SMT_POST_STRESS ))
-    local per_tag=$(( WARMUP_DURATION + n * per_experiment ))
+    local per_tag=$(( n * per_experiment ))
     echo $(( num_tags * per_tag / 60 ))
 }
 
@@ -462,7 +461,7 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  SMT Validation (SmartWatts) — ${N} experiment(s), ${#TAGS[@]} tag(s)"
 printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
 echo "  System: ${SYSTEM}  |  Workload: ${SMT_WORKLOAD_CPU}  |  Adjacent: ${ADJACENT_CPU}  |  Separate 1: ${SMT_SEPARATE_CPU_1}  |  Separate 2: ${SMT_SEPARATE_CPU_2}"
-echo "  Timings: PRE_STRESS=${SMT_PRE_STRESS}s  SETTLE=${SETTLE}s  POST_STRESS=${SMT_POST_STRESS}s  WARMUP=${WARMUP_DURATION}s"
+echo "  Timings: PRE_STRESS=${SMT_PRE_STRESS}s  SETTLE=${SETTLE}s  POST_STRESS=${SMT_POST_STRESS}s"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 sleep 3
 
