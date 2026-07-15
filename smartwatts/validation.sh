@@ -62,8 +62,8 @@ _stop_smartwatts() {
 }
 
 _clean_smartwatts_data() {
-    echo "Cleaning previous SmartWatts data..."
-    "$SCRIPT_DIR/cleanup.sh"
+    echo "Cleaning SmartWatts sensor data..."
+    rm -rf ./data/sensor-* 2>/dev/null || true
 }
 
 # ─── Load .env ────────────────────────────────────────────────────────────────
@@ -119,6 +119,7 @@ _estimate_minutes() {
 
 _init_dirs() {
     mkdir -p ./data
+    echo "Changing data dir permissions..."
     chmod 777 ./data
     echo "Cleaning timestamp files and extracted data..."
     > ./data/timestamps.csv
@@ -502,6 +503,7 @@ for tag in "${TAGS[@]}"; do
     _clean_smartwatts_data
     _start_smartwatts
 
+    pwd
     echo "start,stress_start,stress_stop,end" > ./data/timestamps.csv
 
     for i in $(seq 1 "$N"); do
