@@ -10,8 +10,7 @@
 #   ./smartwatts/extract.sh
 #
 # Expects:
-#   - $SCRIPT_DIR/data/sensor-global/PowerReport.csv
-#   - $SCRIPT_DIR/data/sensor-rapl/PowerReport.csv
+#   - $SCRIPT_DIR/data/sensor-rapl/PowerReport.csv  (used for host reference)
 #   - $SCRIPT_DIR/data/sensor-/stress.slice/stress-ng.slice/*/PowerReport.csv
 #   - ./data/timestamps.csv
 # ─────────────────────────────────────────────────────────────────────────────
@@ -115,8 +114,7 @@ mkdir -p "$OUTPUT_DIR"/{host,rapl,consumer}
 
 # ── Locate SmartWatts CSV files ──────────────────────────────────────────────
 
-# Global and RAPL are single well-known paths
-GLOBAL_CSV="$SMARTWATTS_DATA_DIR/sensor-global/PowerReport.csv"
+# RAPL package power is the reference (used for host extraction)
 RAPL_CSV="$SMARTWATTS_DATA_DIR/sensor-rapl/PowerReport.csv"
 
 # Stress-ng: multiple cgroup scope dirs can accumulate (e.g. docker-<hash>.scope).
@@ -141,10 +139,9 @@ else
     echo "  Stress: not found"
 fi
 
-echo "  Global: ${GLOBAL_CSV:-(not found)}"
-echo "  RAPL:   ${RAPL_CSV:-(not found)}"
+echo "  Host (RAPL): ${RAPL_CSV:-(not found)}"
 
-_extract "$GLOBAL_CSV" "host" "consumption"
+_extract "$RAPL_CSV" "host" "consumption"
 _extract "$RAPL_CSV" "rapl" "power_w"
 [[ -n "$STRESS_CSV" ]] && _extract "$STRESS_CSV" "consumer" "consumption"
 
