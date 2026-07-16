@@ -89,9 +89,20 @@ _run_tag_plots() {
             --data-dir "$data_dir" \
             --input-dir "$extracted/$metric_dir" \
             --metrics consumption \
+            --y-label "Power (W)" \
             --output "$extracted/consumption_${metric_dir}.png" \
             "${extra_args[@]+"${extra_args[@]}"}"
     done
+    
+    if [[ -d "$extracted/rapl" ]]; then
+        "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/plot.py" \
+            --data-dir "$data_dir" \
+            --input-dir "$extracted/rapl" \
+            --metrics power_w \
+            --y-label "Power (W)" \
+            --output "$extracted/consumption_rapl.png" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    fi
 }
 
 _curate_graphs() {
@@ -99,7 +110,7 @@ _curate_graphs() {
     local src="$SCRIPT_DIR/formula/data/${SYSTEM}/${tag}"
     local dst="$SCRIPT_DIR/formula/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
-    for f in consumption_host.png consumption_consumer.png; do
+    for f in consumption_host.png consumption_consumer.png consumption_rapl.png; do
         [[ -f "$src/extracted/$f" ]] && cp "$src/extracted/$f" "$dst/$f"
     done
 }
