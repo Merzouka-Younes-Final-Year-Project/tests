@@ -248,7 +248,7 @@ _robust_field_mean() {
 
     python3 -c '
 import json, sys
-sys.path.insert(0, "scripts")
+sys.path.insert(0, "'"$TOP_DIR"'/scripts")
 from stats_utils import robust_mean
 path, field, start_ts, stop_ts = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 with open(path) as f:
@@ -382,6 +382,15 @@ _run_tag_plots() {
             --y-label "Power (W)" \
             "${extra_args[@]+"${extra_args[@]}"}"
     fi
+    if [[ -d "$extracted/rapl" ]]; then
+        "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/plot.py" \
+            --data-dir "$data_dir" \
+            --input-dir "$extracted/rapl" \
+            --metrics power_w \
+            --output "$data_dir/consumption_rapl.png" \
+            --y-label "Power (W)" \
+            "${extra_args[@]+"${extra_args[@]}"}"
+    fi
 
     # Matched consumer-vs-total plot
     local validation_dir="$data_dir/validation"
@@ -401,7 +410,7 @@ _curate_graphs() {
     local src="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
     local dst="$SCRIPT_DIR/validation/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
-    for f in consumption_host.png consumption_consumer.png consumption_validation.png; do
+    for f in consumption_host.png consumption_consumer.png consumption_rapl.png consumption_validation.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
     done
 }
