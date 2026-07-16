@@ -171,6 +171,10 @@ _init_dirs() {
     chmod 777 ./data
 
     > ./data/timestamps.csv
+    > ./data/workload_pids.txt
+    > ./data/adjacent_pids.txt
+    > ./data/separate_1_pids.txt
+    > ./data/separate_2_pids.txt
     > ./data/workload_cgroup.txt
     > ./data/adjacent_cgroup.txt
     > ./data/separate_1_cgroup.txt
@@ -231,30 +235,42 @@ _run_experiment() {
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_WORKLOAD_CPU}" --cpu-method prime -q &
-    local workload_pid=$!
+    local workload_ppid=$!
     sleep 0.5
-    _record_stressor_cgroup "workload_cgroup.txt" "$workload_pid"
+    _record_stressor_cgroup "workload_cgroup.txt" "$workload_ppid"
+    _record_stressor_pid "workload_pids" "$SMT_WORKLOAD_CPU"
+    local workload_pid
+    workload_pid=$(tail -1 "./data/workload_pids.txt")
 
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${ADJACENT_CPU}" --cpu-method prime -q &
-    local adjacent_pid=$!
+    local adjacent_ppid=$!
     sleep 0.3
-    _record_stressor_cgroup "adjacent_cgroup.txt" "$adjacent_pid"
+    _record_stressor_cgroup "adjacent_cgroup.txt" "$adjacent_ppid"
+    _record_stressor_pid "adjacent_pids" "$ADJACENT_CPU"
+    local adjacent_pid
+    adjacent_pid=$(tail -1 "./data/adjacent_pids.txt")
 
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU_1}" --cpu-method prime -q &
-    local separate_1_pid=$!
+    local separate_1_ppid=$!
     sleep 0.3
-    _record_stressor_cgroup "separate_1_cgroup.txt" "$separate_1_pid"
+    _record_stressor_cgroup "separate_1_cgroup.txt" "$separate_1_ppid"
+    _record_stressor_pid "separate_1_pids" "$SMT_SEPARATE_CPU_1"
+    local separate_1_pid
+    separate_1_pid=$(tail -1 "./data/separate_1_pids.txt")
 
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( SETTLE ))s" --taskset "${SMT_SEPARATE_CPU_2}" --cpu-method prime -q &
-    local separate_2_pid=$!
+    local separate_2_ppid=$!
     sleep 0.3
-    _record_stressor_cgroup "separate_2_cgroup.txt" "$separate_2_pid"
+    _record_stressor_cgroup "separate_2_cgroup.txt" "$separate_2_ppid"
+    _record_stressor_pid "separate_2_pids" "$SMT_SEPARATE_CPU_2"
+    local separate_2_pid
+    separate_2_pid=$(tail -1 "./data/separate_2_pids.txt")
 
     local TS_STRESSOR_START
     TS_STRESSOR_START=$(date +%s)
@@ -262,8 +278,14 @@ _run_experiment() {
     sleep "$(( SETTLE ))"
 
     echo "  [3] Stopping stressors..."
-    kill "$workload_pid" "$adjacent_pid" "$separate_1_pid" "$separate_2_pid" 2>/dev/null || true
-    wait "$workload_pid" "$adjacent_pid" "$separate_1_pid" "$separate_2_pid" 2>/dev/null || true
+    kill "$workload_pid" "$workload_ppid" \
+         "$adjacent_pid" "$adjacent_ppid" \
+         "$separate_1_pid" "$separate_1_ppid" \
+         "$separate_2_pid" "$separate_2_ppid" 2>/dev/null || true
+    wait "$workload_pid" "$workload_ppid" \
+         "$adjacent_pid" "$adjacent_ppid" \
+         "$separate_1_pid" "$separate_1_ppid" \
+         "$separate_2_pid" "$separate_2_ppid" 2>/dev/null || true
     for cpu in "$SMT_WORKLOAD_CPU" "$ADJACENT_CPU" "$SMT_SEPARATE_CPU_1" "$SMT_SEPARATE_CPU_2"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
     done

@@ -88,6 +88,7 @@ _init_dirs() {
     mkdir -p ./data
     chmod 777 ./data
     printf 'start,stressor,disabled,enabled,stopped,post_stop\n' > ./data/timestamps.csv
+    > ./data/tmp_pid.txt
     rm -rf ./extracted
 }
 
@@ -109,7 +110,10 @@ _run_experiment() {
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "${STRESS_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid=$!
+    local stress_ppid=$!
+    _record_stressor_pid "tmp_pid" "${WORKLOAD_CPU}"
+    local stress_pid
+    stress_pid=$(tail -1 "./data/tmp_pid.txt")
     sleep "${OBSERVATION}"
 
     # Window 2: C-states disabled on idle cores
@@ -132,8 +136,9 @@ _run_experiment() {
 
     # Kill stressor, observe return to idle
     echo "  [5/5] Stopping stressor, observing post-stress idle (${PRE_STRESS}s)..."
-    kill "$stress_pid" 2>/dev/null || true
+    kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
     wait "$stress_pid" 2>/dev/null || true
+    wait "$stress_ppid" 2>/dev/null || true
     local TS_STOPPED
     TS_STOPPED=$(date +%s)
     sleep "${PRE_STRESS}"

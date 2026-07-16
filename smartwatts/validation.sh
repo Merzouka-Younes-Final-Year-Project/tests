@@ -123,6 +123,7 @@ _init_dirs() {
     chmod 777 ./data
     echo "Cleaning timestamp files and extracted data..."
     > ./data/timestamps.csv
+    > ./data/tmp_pid.txt
     rm -rf ./extracted ./data/validation  || true
     mkdir -p ./extracted
 }
@@ -220,12 +221,16 @@ _run_experiment() {
     taskset -c 0 \
         ./stress-ng \
         -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${VALIDATION_WORKLOAD_CPU}" --cpu-method prime -q &
-    local stress_pid=$!
+    local stress_ppid=$!
+    _record_stressor_pid "tmp_pid" "${VALIDATION_WORKLOAD_CPU}"
+    local stress_pid
+    stress_pid=$(tail -1 "./data/tmp_pid.txt")
 
     sleep "${VALIDATION_OBSERVATION}"
 
-    kill "$stress_pid"  || true
-    wait "$stress_pid"  || true
+    kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
+    wait "$stress_pid" 2>/dev/null || true
+    wait "$stress_ppid" 2>/dev/null || true
     local TS_STRESS_STOP
     TS_STRESS_STOP=$(date +%s)
 
