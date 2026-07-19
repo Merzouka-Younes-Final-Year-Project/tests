@@ -222,11 +222,15 @@ _run_experiment() {
         ./stress-ng \
         -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${VALIDATION_WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_ppid=$!
+    echo "Retreiving PID..."
     _record_stressor_pid "tmp_pid" "${VALIDATION_WORKLOAD_CPU}"
     local stress_pid
+    echo "Retreived PID..."
     stress_pid=$(tail -1 "./data/tmp_pid.txt")
 
+    echo "Wait Started..."
     sleep "${VALIDATION_OBSERVATION}"
+    echo "Wait Done..."
 
     kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
     wait "$stress_pid" 2>/dev/null || true

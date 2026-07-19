@@ -385,9 +385,11 @@ _record_stressor_pid() {
 
     if [[ -n "$cpu" ]]; then
         while [[ -z "$pid" ]]; do
+            echo $(pgrep -f "stress-ng-cpu" 2>/dev/null)
             for _candidate in $(pgrep -f "stress-ng-cpu" 2>/dev/null); do
                 local _ppid
                 _ppid=$(awk '{print $4}' "/proc/$_candidate/stat" 2>/dev/null) || continue
+                echo $(awk '{print $4}' "/proc/$_candidate/stat" 2>/dev/null)
                 
                 # Optimized lookups
                 if tr '\0' ' ' < "/proc/$_ppid/cmdline" 2>/dev/null | grep -q "taskset ${cpu}"; then
