@@ -11,6 +11,7 @@ set -euo pipefail
 # Usage:
 #   ./smartwatts/validation.sh <N>          Run N experiments per tag
 #   ./smartwatts/validation.sh plot [ARGS]  Re-generate + curate plots only
+#   ./smartwatts/validation.sh extract      Re-run validation extraction on saved data
 #
 # Required .env variables:
 #   SYSTEM            — hardware identifier, used in output paths
@@ -342,7 +343,7 @@ _extract_validation_consumers() {
             ($rec // {}) as $r |
             {
                 timestamp: $bucket,
-                consumer_consumption: (map(.consumption) | add),
+                consumer_consumption: (map(.consumption) | add / length),
                 consumption: (($r[$total] // 0) - $idle)
             }
         )
@@ -414,6 +415,16 @@ _run_tag_plots() {
     fi
 }
 
+# ── Re-extraction ─────────────────────────────────────────────────────────────
+
+_run_tag_extract() {
+    local tag=$1
+    local data_dir="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
+    [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping extraction."; return; }
+    echo "  Extracting validation data for $tag..."
+    _extract_validation_consumers "$data_dir" "$data_dir/extracted"
+}
+
 _curate_graphs() {
     local tag=$1
     local src="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
@@ -476,9 +487,17 @@ if [[ "${1:-}" == "plot" ]]; then
     exit 0
 fi
 
+if [[ "${1:-}" == "extract" ]]; then
+    shift
+    for tag in "${TAGS[@]}"; do
+        _run_tag_extract "$tag"
+    done
+    exit 0
+fi
+
 N=${1:-1}
 if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
-    echo "Usage: $0 <N>  or  $0 plot [plot-args]"
+    echo "Usage: $0 <N>  or  $0 plot [plot-args]  or  $0 extract"
     exit 1
 fi
 
