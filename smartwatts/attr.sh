@@ -196,7 +196,7 @@ _run_experiment() {
     sleep "${OBSERVATION}"
 
     # Stop stressor
-    kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
+    # kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
     wait "$stress_pid" 2>/dev/null || true
     wait "$stress_ppid" 2>/dev/null || true
     _reset_irqs
