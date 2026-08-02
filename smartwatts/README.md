@@ -1,58 +1,143 @@
-# SmartWatts stack — no databases, socket transport, CSV output
+# SmartWatts Validation Stack
 
-Two containers only:
+A PowerAPI-based validation stack for evaluating per-process power
+attribution accuracy in **SmartWatts**, the same experiment families as the
+Scaphandre framework: **C-states**, **attribution**, **SMT**, **overhead**,
+and **end-to-end validation** — plus a **multi-variant runner**.
 
-`hwpc-sensor` (reads RAPL + perf counters, pushes HWPCReports over a raw TCP
-socket) → `smartwatts-formula` (listens on that socket, computes per-process
-power estimates, appends each PowerReport as a row to CSV files in
-`./data`).
+The stack is:
 
-No MongoDB, no InfluxDB — that's the whole point of the socket transport.
-
-## Why smartwatts starts first
-
-For the Formula, `socket` is a **source**, meaning smartwatts binds/listens
-on the port. hwpc-sensor is the one that connects out to it as a client
-(`-U 127.0.0.1 -P 9876`). `depends_on` plus `restart: unless-stopped` on the
-sensor means: if it starts before smartwatts is actually listening, it'll
-just retry until the connection succeeds.
-
-## First-time setup
-
-```bash
-mkdir -p data reporting
+```
+hwpc-sensor ──(HWPCReports)──> MongoDB ──(HWPCReports)──> smartwatts-formula ──(PowerReports)──> ./data/*.csv
 ```
 
-That's it — no database init step needed.
+`hwpc-sensor` samples RAPL + perf counters and pushes reports into MongoDB;
+`smartwatts-formula` pulls them, computes per-process power estimates, and
+appends each result as a CSV row — one file per process scope (cgroup
+hierarchy) under `smartwatts/data/`.
 
-## Daily use
+## Requirements
+
+- **Linux on real hardware** — RAPL and perf counters don't work in a VM.
+- **Docker + docker compose** — `sudo` likely required (`hwpc-sensor` runs
+  `--privileged --pid=host`).
+- **`tests/.env`** configured (`SYSTEM`, `WORKLOAD_CPU`, `IDLE_CPUS`,
+  `IRQ_CPU`, ...) — all scripts source `tests/common.sh`.
+- `stress-ng` in `./stress-ng` (bundled or built), `cpupower`, `jq`, and the
+  Python venv from the parent `tests/` repo.
+- Kernel boot parameters (`isolcpus`, `nohz_full`) and `userspace` governor
+  support for the experiment scripts, as for the Scaphandre framework.
+
+## Quick Start
 
 ```bash
-docker compose up -d      # start the whole pipeline
-docker compose down       # stop everything
-docker compose logs -f    # watch it work
-ls data/                  # see the CSV file(s) land
+# 1. One-time directory setup
+mkdir -p smartwatts/data smartwatts/reporting
+chmod 777 smartwatts/data
+
+# 2. Start the stack manually (or let an experiment script do it)
+docker compose -f smartwatts/docker-compose-${SYSTEM}.yaml up -d
+
+# 3. Watch CSVs land
+ls smartwatts/data/
+tail -f smartwatts/data/sensor-rapl/PowerReport.csv
+
+# 4. Stop
+docker compose -f smartwatts/docker-compose-${SYSTEM}.yaml down
 ```
 
-`sudo` may be required since `hwpc-sensor` runs `--privileged --pid=host`.
+Experiment scripts start and stop the stack themselves; the manual flow is
+for inspection only.
 
-## About the CSV filename
+## Configuration
 
-The `csv` destination only takes a `directory` parameter — PowerAPI names
-the file(s) itself internally (one per report/target grouping), it isn't
-something you can pin to an exact name like `energy.json`. Once the stack
-is running, check `ls data/` for the actual filename(s) it produces; from
-there you can `tail -f` whichever one holds the PowerReport rows you want,
-or point a downstream script at it. If you need a single, exactly-named
-JSON snapshot instead, `filedb` (`{"type": "filedb", "filename":
-"/data/energy.json"}`) does support a fixed filename, but only ever holds
-the latest report (overwritten each cycle, no history) — that's the
-trade-off between the two options.
+| File | Purpose |
+|---|---|
+| `docker-compose-intel.yaml` | Intel compose stack (Comet Lake core events) |
+| `docker-compose-amd.yaml` | AMD compose stack (AMD core events) |
+| `config_smartwatts.json` | Formula config, 1 kHz sensor sampling |
+| `config_smartwatts_dvfs.json` | Formula config, 240 kHz sampling for short DVFS-style phases |
 
-## Notes
+`$SYSTEM` in `tests/.env` selects which compose file every script uses.
+All configuration details, the CSV naming behaviour, and the `filedb`
+alternative are documented in `docs/stack.md`.
 
-- RAPL/perf require real hardware — won't work inside a VM.
-- Comet Lake (your i3-10110U) uses `CPU_CLK_UNHALTED:*` core events, not
-  the `CPU_CLK_THREAD_UNHALTED:*` ones used by Skylake/Coffee Lake — already
-  set correctly in the compose command.
-- `cpu-base-freq` is set to 2100 (the i3-10110U's base clock).
+## Experiment Scripts
+
+Every script shares the same shape: `./smartwatts/<script>.sh <N>` runs N
+experiments (noise reduction → stack up → stress/observe → stack down →
+extraction → plots/metrics), and `./smartwatts/<script>.sh plot` regenerates
+plots and metrics from existing data. Results land in
+`<script>/data/{SYSTEM}/{tag}/` (full dataset) and
+`<script>/results/{SYSTEM}/{tag}/` (curated plots + metrics).
+
+| Script | What it tests | Timeline timestamps |
+|---|---|---|
+| `test.sh` | Core C-state experiment: stressor on `WORKLOAD_CPU`, C-states toggled on `IDLE_CPUS` | `start, stressor, disabled, enabled, stopped, post_stop` |
+| `formula.sh` | Multi-variant runner: full `test.sh` pipeline per config tag | (as `test.sh`) |
+| `attr.sh` | Attribution accuracy: all cores low → high → low frequency while workload core stays at min | `start, low1, high, low2, end` |
+| `smt.sh` | SMT validation: 4 concurrent stressors (SMT pair vs 2 separate cores), cgroup-scope matched | `start, stressor_start, stressor_stop, end` |
+| `overhead.sh` | SmartWatts' own power: RAPL recorder before/after stack start, cgroups frozen | `start, enable, end` |
+| `validation.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired, idle baseline) | `start, stress_start, stress_stop, end` |
+
+### Quick reference
+
+```bash
+./smartwatts/test.sh 30          # 30 C-state experiments
+./smartwatts/formula.sh 30       # 30 experiments per formula tag
+./smartwatts/attr.sh 30          # 30 attribution experiments
+./smartwatts/smt.sh 30           # 30 SMT experiments
+./smartwatts/overhead.sh 10      # 10 overhead measurements
+./smartwatts/validation.sh 20    # 20 validation experiments
+./smartwatts/validation.sh extract   # re-match consumers to power from saved data
+./smartwatts/<script>.sh plot    # regenerate plots/metrics for any script
+```
+
+Run scripts from the repo root (as `formula.sh` does) or from
+`smartwatts/` — the working directory receives `data/` and `extracted/`.
+
+## .env Variables
+
+Shared (required by all scripts):
+
+| Variable | Purpose |
+|---|---|
+| `SYSTEM` | Hardware identifier (`amd`/`intel`) selecting the compose file |
+| `WORKLOAD_CPU` | Logical CPU for the stressor |
+| `IDLE_CPUS` | Idle CPUs (C-state targets) |
+| `IRQ_CPU` | CPU pinned for all hardware IRQs |
+| `FREQUENCY` | Locked frequency for the workload core (MHz) |
+| `PRE_STRESS`, `OBSERVATION`, `WARMUP_DURATION` | Timing (s) |
+
+Experiment-specific (see each script's header or `docs/`):
+
+| Variable | Used by | Default |
+|---|---|---|
+| `SMT_WORKLOAD_CPU`, `SMT_SEPARATE_CPU_1`, `SMT_SEPARATE_CPU_2` | `smt.sh` | `WORKLOAD_CPU`, `TARGET_CPU`, — |
+| `SMT_PRE_STRESS`, `SMT_POST_STRESS`, `SETTLE` | `smt.sh` | 30, 30, 60 |
+| `PRE_SCAPHANDRE`, `POST_SCAPHANDRE` | `overhead.sh` | 120, 120 |
+| `ESSENTIAL_CGROUPS` | `overhead.sh`, `smt.sh`, `validation.sh` | `init.scope system.slice user.slice` |
+| `VALIDATION_WORKLOAD_CPU`, `VALIDATION_OBSERVER_CPU`, `VALIDATION_MASK` | `validation.sh` | `WORKLOAD_CPU`, `TARGET_CPU`, `11` |
+| `VALIDATION_PRE_STRESS`, `VALIDATION_OBSERVATION`, `VALIDATION_POLICY_SETTLE` | `validation.sh` | 60, 60, 10 |
+| `OWNER_USER`, `OWNER_GROUP` | all | — |
+
+## Utility Scripts
+
+| Script | Purpose |
+|---|---|
+| `extract.sh` | Window SmartWatts CSVs into per-experiment JSONs (`host/`, `rapl/`, `consumer/`) compatible with the shared `plot.py`/`report_*.py` pipeline |
+| `cleanup.sh` | Delete `smartwatts/data/` for a clean slate |
+
+## Documentation
+
+| File | Covers |
+|---|---|
+| `docs/stack.md` | Pipeline architecture, compose/config variants, CSV behaviour, extraction |
+| `docs/test.md` | Core C-state experiment: flow, timestamps, data layout |
+| `docs/formula.md` | Multi-tag runner: archive, curation, metrics |
+| `docs/attr.md` | Attribution experiment: low/high/low frequency phases |
+| `docs/smt.md` | SMT validation: stressors, cgroup-scope matching, sums |
+| `docs/overhead.md` | Overhead measurement: RAPL recorder, cgroup freezing, metrics |
+| `docs/validation.md` | End-to-end validation: idle baseline, matching, metrics |
+
+See also `docs/framework.md` in the parent repo for the overall methodology.

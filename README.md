@@ -1,6 +1,6 @@
-# Scaphandre Power Attribution Validation Framework
+# Power Attribution Validation Framework
 
-A validation framework for evaluating per-process power attribution accuracy in [Scaphandre](https://github.com/hubblo-org/scaphandre). It tests how different Scaphandre versions handle **DVFS**, **SMT**, **contention**, **C-states**, **overhead**, and **end-to-end attribution**.
+A validation framework for evaluating per-process power attribution accuracy in [Scaphandre](https://github.com/hubblo-org/scaphandre) and [SmartWatts](https://github.com/powerapi-ng) (PowerAPI). The Scaphandre suite (this document) tests how different Scaphandre versions handle **DVFS**, **SMT**, **contention**, **C-states**, **overhead**, and **end-to-end attribution**; the `smartwatts/` directory runs the same experiment families against the SmartWatts formula stack — see [SmartWatts Experiments](#smartwatts-experiments).
 
 ## Quick Start
 
@@ -139,6 +139,29 @@ Quantifies attribution error by comparing Scaphandre's per-process attribution t
 
 **Output:** `validation/data/{SYSTEM}/{tag}/`; `validation/results/{SYSTEM}/{tag}/metrics`.
 
+## SmartWatts Experiments
+
+The [`smartwatts/`](smartwatts/) directory is a parallel validation stack based on PowerAPI SmartWatts: `hwpc-sensor` (RAPL + perf counters) → MongoDB → `smartwatts-formula` (per-process power models) → CSV PowerReports. It reuses the same shared infrastructure (`tests/.env`, `common.sh`, `scripts/plot.py`, `report_*.py`).
+
+| Script | Tests |
+|--------|-------|
+| `smartwatts/test.sh` | Core C-state experiment (stressor + C-state toggling on idle cores) |
+| `smartwatts/formula.sh` | Multi-variant runner: full pipeline per formula config tag |
+| `smartwatts/attr.sh` | Attribution accuracy: other cores low → high → low frequency, workload core pinned |
+| `smartwatts/smt.sh` | SMT validation: 4 concurrent stressors, cgroup-scope matched |
+| `smartwatts/overhead.sh` | SmartWatts' own power consumption via independent RAPL recorder |
+| `smartwatts/validation.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired) |
+
+```bash
+./smartwatts/test.sh 30           # 30 experiments (same pattern for the others)
+./smartwatts/validation.sh extract  # re-match consumers to power from saved data
+./smartwatts/<script>.sh plot     # regenerate plots/metrics
+```
+
+**Output:** each script archives into `smartwatts/<script>/data/{SYSTEM}/{tag}/` (full dataset) and `smartwatts/<script>/results/{SYSTEM}/{tag}/` (curated plots + metrics).
+
+Configuration (compose files, formula configs, `.env` variables) and per-experiment design are documented in `smartwatts/README.md` and `smartwatts/docs/`.
+
 ## Noise Reduction
 
 Before each experiment run, `common.sh`'s `_reduce_noise` applies:
@@ -257,6 +280,10 @@ Detailed documentation for each experiment type and design decisions is in `docs
 | `docs/overhead.md` | Overhead measurement design and data layout |
 | `docs/validation.md` | Validation experiment design, matching, and metrics |
 
+SmartWatts experiments are documented in `smartwatts/README.md` (orientation)
+and `smartwatts/docs/` (one page per script: stack, test, formula, attr, smt,
+overhead, validation).
+
 ## Repository Structure
 
 ```
@@ -280,6 +307,13 @@ Detailed documentation for each experiment type and design decisions is in `docs
 ├── versions/               Comparison results
 ├── dvfs/    smt/    contention/    overhead/    validation/
 │                          Experiment-specific data and results
+├── smartwatts/             SmartWatts (PowerAPI) validation stack
+│   ├── test.sh  formula.sh  attr.sh  smt.sh  overhead.sh  validation.sh
+│   ├── docker-compose-{amd,intel}.yaml    config_smartwatts*.json
+│   ├── docs/               SmartWatts-specific documentation
+│   ├── data/               Stack CSV output (sensor PowerReports)
+│   └── formula/  overhead/  validation/
+│                          Experiment-specific data/results (attr/, smt/ on first run)
 ├── plots/                  Generated plots
 └── venv/                   Python virtual environment
 ```
