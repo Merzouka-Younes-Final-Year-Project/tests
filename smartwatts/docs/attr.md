@@ -1,6 +1,6 @@
-# Attribution Accuracy (attr.sh)
+# Attribution Accuracy (stable-mean-diff-freq.sh)
 
-`attr.sh` tests whether SmartWatts attributes power changes to the right
+`stable-mean-diff-freq.sh` tests whether SmartWatts attributes power changes to the right
 process when the *other* cores change their power consumption.
 
 ## Test Scenario
@@ -63,15 +63,15 @@ Timestamps written to `./data/timestamps.csv`:
 ### Usage
 
 ```bash
-./smartwatts/attr.sh 30     # 30 experiments
-./smartwatts/attr.sh plot   # regenerate plots + metrics
+./smartwatts/validation/stable-mean-diff-freq.sh 30     # 30 experiments
+./smartwatts/validation/stable-mean-diff-freq.sh plot   # regenerate plots + metrics
 ```
 
 ### Data Layout
 
 ```
-attr/data/{SYSTEM}/{tag}/        full dataset (timestamps, extracted/, log)
-attr/results/{SYSTEM}/{tag}/     curated plots + metrics
+validation/stable-mean-diff-freq/data/{SYSTEM}/{tag}/   full dataset (timestamps, extracted/, log)
+validation/stable-mean-diff-freq/results/{SYSTEM}/{tag}/   curated plots + metrics
 ├── consumption_host.png
 ├── consumption_consumer.png
 ├── consumption_rapl.png

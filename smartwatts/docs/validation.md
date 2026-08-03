@@ -1,6 +1,6 @@
-# Attribution Validation (validation.sh)
+# Attribution Validation (general.sh)
 
-`validation.sh` quantifies SmartWatts' per-process attribution error by
+`general.sh` quantifies SmartWatts' per-process attribution error by
 comparing the attributed consumption of a single controlled workload against
 the measured RAPL package power delta.
 
@@ -74,21 +74,21 @@ that MAPE is invalid for that run.
 ### Usage
 
 ```bash
-./smartwatts/validation.sh 20     # 20 experiments
-./smartwatts/validation.sh plot   # regenerate plots + metrics
-./smartwatts/validation.sh extract  # re-run matching on saved data
+./smartwatts/validation/general.sh 20     # 20 experiments
+./smartwatts/validation/general.sh plot   # regenerate plots + metrics
+./smartwatts/validation/general.sh extract  # re-run matching on saved data
 ```
 
 ### Data Layout
 
 ```
-validation/data/{SYSTEM}/{tag}/
+validation/general/data/{SYSTEM}/{tag}/
 ├── timestamps.csv
 ├── run_metadata.env
 ├── extracted/{host,rapl,consumer}/{N}.json
 ├── validation/{N}.json               matched consumer-vs-total records
 ├── consumption_{host,consumer,rapl,validation}.png
-validation/results/{SYSTEM}/{tag}/
+validation/general/results/{SYSTEM}/{tag}/
 ├── consumption_{host,consumer,rapl,validation}.png
 └── metrics
 ```

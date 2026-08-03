@@ -75,21 +75,21 @@ plots and metrics from existing data. Results land in
 |---|---|---|
 | `test.sh` | Core C-state experiment: stressor on `WORKLOAD_CPU`, C-states toggled on `IDLE_CPUS` | `start, stressor, disabled, enabled, stopped, post_stop` |
 | `formula.sh` | Multi-variant runner: full `test.sh` pipeline per config tag | (as `test.sh`) |
-| `attr.sh` | Attribution accuracy: all cores low → high → low frequency while workload core stays at min | `start, low1, high, low2, end` |
+| `validation/stable-mean-diff-freq.sh` | Attribution accuracy: all cores low → high → low frequency while workload core stays at min | `start, low1, high, low2, end` |
 | `smt.sh` | SMT validation: 4 concurrent stressors (SMT pair vs 2 separate cores), cgroup-scope matched | `start, stressor_start, stressor_stop, end` |
 | `overhead.sh` | SmartWatts' own power: RAPL recorder before/after stack start, cgroups frozen | `start, enable, end` |
-| `validation.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired, idle baseline) | `start, stress_start, stress_stop, end` |
+| `validation/general.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired, idle baseline) | `start, stress_start, stress_stop, end` |
 
 ### Quick reference
 
 ```bash
 ./smartwatts/test.sh 30          # 30 C-state experiments
 ./smartwatts/formula.sh 30       # 30 experiments per formula tag
-./smartwatts/attr.sh 30          # 30 attribution experiments
+./smartwatts/validation/stable-mean-diff-freq.sh 30   # 30 attribution experiments
 ./smartwatts/smt.sh 30           # 30 SMT experiments
 ./smartwatts/overhead.sh 10      # 10 overhead measurements
-./smartwatts/validation.sh 20    # 20 validation experiments
-./smartwatts/validation.sh extract   # re-match consumers to power from saved data
+./smartwatts/validation/general.sh 20    # 20 validation experiments
+./smartwatts/validation/general.sh extract   # re-match consumers to power from saved data
 ./smartwatts/<script>.sh plot    # regenerate plots/metrics for any script
 ```
 
@@ -116,9 +116,9 @@ Experiment-specific (see each script's header or `docs/`):
 | `SMT_WORKLOAD_CPU`, `SMT_SEPARATE_CPU_1`, `SMT_SEPARATE_CPU_2` | `smt.sh` | `WORKLOAD_CPU`, `TARGET_CPU`, — |
 | `SMT_PRE_STRESS`, `SMT_POST_STRESS`, `SETTLE` | `smt.sh` | 30, 30, 60 |
 | `PRE_SCAPHANDRE`, `POST_SCAPHANDRE` | `overhead.sh` | 120, 120 |
-| `ESSENTIAL_CGROUPS` | `overhead.sh`, `smt.sh`, `validation.sh` | `init.scope system.slice user.slice` |
-| `VALIDATION_WORKLOAD_CPU`, `VALIDATION_OBSERVER_CPU`, `VALIDATION_MASK` | `validation.sh` | `WORKLOAD_CPU`, `TARGET_CPU`, `11` |
-| `VALIDATION_PRE_STRESS`, `VALIDATION_OBSERVATION`, `VALIDATION_POLICY_SETTLE` | `validation.sh` | 60, 60, 10 |
+| `ESSENTIAL_CGROUPS` | `overhead.sh`, `smt.sh`, `validation/general.sh` | `init.scope system.slice user.slice` |
+| `VALIDATION_WORKLOAD_CPU`, `VALIDATION_OBSERVER_CPU`, `VALIDATION_MASK` | `validation/general.sh` | `WORKLOAD_CPU`, `TARGET_CPU`, `11` |
+| `VALIDATION_PRE_STRESS`, `VALIDATION_OBSERVATION`, `VALIDATION_POLICY_SETTLE` | `validation/general.sh` | 60, 60, 10 |
 | `OWNER_USER`, `OWNER_GROUP` | all | — |
 
 ## Utility Scripts

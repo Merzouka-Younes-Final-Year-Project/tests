@@ -44,7 +44,7 @@ automatically from `$SYSTEM` in `tests/.env`.
 
 | File | `sensor-reports-frequency` | Used by |
 |---|---|---|
-| `config_smartwatts.json` | 1000 Hz | `test.sh`, `formula.sh`, `attr.sh`, `smt.sh`, `overhead.sh`, `validation.sh` |
+| `config_smartwatts.json` | 1000 Hz | `test.sh`, `formula.sh`, `validation/stable-mean-diff-freq.sh`, `smt.sh`, `overhead.sh`, `validation/general.sh` |
 | `config_smartwatts_dvfs.json` | 240000 Hz | DVFS-style runs where phases are short enough that a 1 kHz sample rate cannot span both phases |
 
 Both share the same structure: MongoDB input (`power_reports.hwpc_reports`),

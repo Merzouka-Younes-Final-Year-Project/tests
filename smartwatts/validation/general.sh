@@ -2,16 +2,16 @@
 set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
-# validation.sh — SmartWatts attribution validation (METRION-inspired)
+# general.sh — SmartWatts attribution validation (METRION-inspired)
 #
 # Measures SmartWatts' per-process power attribution accuracy by comparing
 # per-cgroup attributed consumption to total RAPL package power during a
 # controlled workload. Non-essential cgroups are frozen to reduce noise.
 #
 # Usage:
-#   ./smartwatts/validation.sh <N>          Run N experiments per tag
-#   ./smartwatts/validation.sh plot [ARGS]  Re-generate + curate plots only
-#   ./smartwatts/validation.sh extract      Re-run validation extraction on saved data
+#   ./smartwatts/validation/general.sh <N>          Run N experiments per tag
+#   ./smartwatts/validation/general.sh plot [ARGS]  Re-generate + curate plots only
+#   ./smartwatts/validation/general.sh extract      Re-run validation extraction on saved data
 #
 # Required .env variables:
 #   SYSTEM            — hardware identifier, used in output paths
@@ -28,8 +28,9 @@ set -euo pipefail
 #                             default: init.scope system.slice user.slice
 # ─────────────────────────────────────────────────────────────────────────────
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+SCENARIO_DIR="$SCENARIO_DIR/general"
 
 source "$TOP_DIR/common.sh"
 
@@ -369,7 +370,7 @@ _run_tag_plots() {
     local tag=$1
     shift
     local extra_args=("$@")
-    local data_dir="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
+    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
     [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping plots."; return; }
     echo "  Plotting $tag..."
 
@@ -419,7 +420,7 @@ _run_tag_plots() {
 
 _run_tag_extract() {
     local tag=$1
-    local data_dir="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
+    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
     [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping extraction."; return; }
     echo "  Extracting validation data for $tag..."
     _extract_validation_consumers "$data_dir" "$data_dir/extracted"
@@ -427,8 +428,8 @@ _run_tag_extract() {
 
 _curate_graphs() {
     local tag=$1
-    local src="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
-    local dst="$SCRIPT_DIR/validation/results/${SYSTEM}/${tag}"
+    local src="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
+    local dst="$SCENARIO_DIR/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
     for f in consumption_host.png consumption_consumer.png consumption_rapl.png consumption_validation.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
@@ -437,8 +438,8 @@ _curate_graphs() {
 
 _report_metrics() {
     local tag=$1
-    local data_dir="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
-    local results_dir="$SCRIPT_DIR/validation/results/${SYSTEM}/${tag}"
+    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
+    local results_dir="$SCENARIO_DIR/results/${SYSTEM}/${tag}"
     local validation_dir="$data_dir/validation"
     [[ -d "$validation_dir" ]] || return 0
     mkdir -p "$results_dir"
@@ -502,7 +503,7 @@ if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
 fi
 
 echo "Archiving existing data and results..."
-_archive_all_existing "$SCRIPT_DIR/validation"
+_archive_all_existing "$SCENARIO_DIR"
 
 _check_governor
 _check_isolcpus "$VALIDATION_WORKLOAD_CPU"
@@ -554,7 +555,7 @@ for tag in "${TAGS[@]}"; do
 
     _extract_validation_consumers "./data" "./extracted"
 
-    local_data="$SCRIPT_DIR/validation/data/${SYSTEM}/${tag}"
+    local_data="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
     cp -r ./data/. "$local_data/"
     if [[ -d ./extracted ]]; then
@@ -573,12 +574,12 @@ for tag in "${TAGS[@]}"; do
     _report_metrics "$tag"
 
     echo "  → Results saved to $local_data"
-    echo "  → Curated results in $SCRIPT_DIR/validation/results/${SYSTEM}/${tag}/"
+    echo "  → Curated results in $SCENARIO_DIR/results/${SYSTEM}/${tag}/"
 done
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
-    chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCRIPT_DIR/validation/"
+    chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCENARIO_DIR/"
 
 echo ""
 echo "Done. All tags evaluated."
-echo "Re-plot anytime:  ./smartwatts/validation.sh plot [extra-args]"
+echo "Re-plot anytime:  ./smartwatts/validation/general.sh plot [extra-args]"

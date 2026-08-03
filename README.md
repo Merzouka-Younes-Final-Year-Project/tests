@@ -147,14 +147,14 @@ The [`smartwatts/`](smartwatts/) directory is a parallel validation stack based 
 |--------|-------|
 | `smartwatts/test.sh` | Core C-state experiment (stressor + C-state toggling on idle cores) |
 | `smartwatts/formula.sh` | Multi-variant runner: full pipeline per formula config tag |
-| `smartwatts/attr.sh` | Attribution accuracy: other cores low → high → low frequency, workload core pinned |
+| `smartwatts/validation/stable-mean-diff-freq.sh` | Attribution accuracy: other cores low → high → low frequency, workload core pinned |
 | `smartwatts/smt.sh` | SMT validation: 4 concurrent stressors, cgroup-scope matched |
 | `smartwatts/overhead.sh` | SmartWatts' own power consumption via independent RAPL recorder |
-| `smartwatts/validation.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired) |
+| `smartwatts/validation/general.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired) |
 
 ```bash
 ./smartwatts/test.sh 30           # 30 experiments (same pattern for the others)
-./smartwatts/validation.sh extract  # re-match consumers to power from saved data
+./smartwatts/validation/general.sh extract  # re-match consumers to power from saved data
 ./smartwatts/<script>.sh plot     # regenerate plots/metrics
 ```
 
@@ -308,12 +308,15 @@ overhead, validation).
 ├── dvfs/    smt/    contention/    overhead/    validation/
 │                          Experiment-specific data and results
 ├── smartwatts/             SmartWatts (PowerAPI) validation stack
-│   ├── test.sh  formula.sh  attr.sh  smt.sh  overhead.sh  validation.sh
+│   ├── test.sh  formula.sh  smt.sh  overhead.sh
 │   ├── docker-compose-{amd,intel}.yaml    config_smartwatts*.json
 │   ├── docs/               SmartWatts-specific documentation
 │   ├── data/               Stack CSV output (sensor PowerReports)
-│   └── formula/  overhead/  validation/
-│                          Experiment-specific data/results (attr/, smt/ on first run)
+│   ├── validation/         Validation scenarios
+│   │   ├── general.sh  stable-mean-diff-freq.sh
+│   │   └── general/  stable-mean-diff-freq/
+│   │                      Scenario-specific data/results (smt/ on first run)
+│   └── formula/  overhead/
 ├── plots/                  Generated plots
 └── venv/                   Python virtual environment
 ```

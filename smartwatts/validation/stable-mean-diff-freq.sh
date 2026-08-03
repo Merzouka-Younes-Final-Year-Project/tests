@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+SCENARIO_DIR="$SCRIPT_DIR/validation/stable-mean-diff-freq"
 
 source "$TOP_DIR/common.sh"
 
@@ -216,7 +217,7 @@ _run_tag_plots() {
     local tag=$1
     shift
     local extra_args=("$@")
-    local data_dir="$SCRIPT_DIR/attr/data/${SYSTEM}/${tag}"
+    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
     [[ -d "$data_dir/extracted" ]] || { echo "  No extracted data for $tag, skipping plots."; return; }
     local extracted="$data_dir/extracted"
 
@@ -246,8 +247,8 @@ _run_tag_plots() {
 
 _curate_graphs() {
     local tag=$1
-    local src="$SCRIPT_DIR/attr/data/${SYSTEM}/${tag}"
-    local dst="$SCRIPT_DIR/attr/results/${SYSTEM}/${tag}"
+    local src="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
+    local dst="$SCENARIO_DIR/results/${SYSTEM}/${tag}"
     mkdir -p "$dst"
     for f in consumption_host.png consumption_consumer.png consumption_rapl.png; do
         [[ -f "$src/extracted/$f" ]] && cp "$src/extracted/$f" "$dst/$f"
@@ -256,11 +257,11 @@ _curate_graphs() {
 
 _report_metrics() {
     local tag=$1
-    local data_dir="$SCRIPT_DIR/attr/data/${SYSTEM}/${tag}"
+    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
     local extracted="$data_dir/extracted"
-    local metrics_file="$SCRIPT_DIR/attr/results/${SYSTEM}/${tag}/metrics"
+    local metrics_file="$SCENARIO_DIR/results/${SYSTEM}/${tag}/metrics"
     [[ -d "$extracted/consumer" ]] || return 0
-    mkdir -p "$SCRIPT_DIR/attr/results/${SYSTEM}/${tag}"
+    mkdir -p "$SCENARIO_DIR/results/${SYSTEM}/${tag}"
 
     echo "  Computing per-experiment statistics..."
     {
@@ -306,7 +307,7 @@ if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
 fi
 
 echo "Archiving existing data and results..."
-_archive_all_existing "$SCRIPT_DIR/attr"
+_archive_all_existing "$SCENARIO_DIR"
 
 ESTIMATED=$(_estimate_minutes "$N")
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -348,7 +349,7 @@ for tag in "${TAGS[@]}"; do
 
     _restore_noise
 
-    local_data="$SCRIPT_DIR/attr/data/${SYSTEM}/${tag}"
+    local_data="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
     cp -r ./data/. "$local_data/"
     if [[ -d ./extracted ]]; then
@@ -363,12 +364,12 @@ for tag in "${TAGS[@]}"; do
     _report_metrics "$tag"
 
     echo "  → Results saved to $local_data"
-    echo "  → Curated results in $SCRIPT_DIR/attr/results/${SYSTEM}/${tag}/"
+    echo "  → Curated results in $SCENARIO_DIR/results/${SYSTEM}/${tag}/"
 done
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
-    chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCRIPT_DIR/attr/"
+    chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCENARIO_DIR/"
 
 echo ""
 echo "Done. All tags evaluated."
-echo "Re-plot anytime:  ./smartwatts/attr.sh plot [extra-args]"
+echo "Re-plot anytime:  ./smartwatts/validation/stable-mean-diff-freq.sh plot [extra-args]"
