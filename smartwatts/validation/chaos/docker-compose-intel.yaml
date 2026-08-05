@@ -1,0 +1,89 @@
+# chaos — SmartWatts CSV-only stack (Intel)
+#
+# hwpc-sensor writes HWPCReports as local CSVs into ./data/sensor-csv/
+# (rapl.csv, msr.csv, core.csv). The formula service is NOT started by chaos.sh
+# (data collection only): it sits under the "replay" profile because the
+# formula's CSV puller is non-streaming and needs the input files to already
+# exist — replay happens post-hoc via extract-error.sh:
+#
+#   docker compose --profile replay -f docker-compose-intel.yaml up formula-csv
+#
+# NOTE: the sensor refuses to overwrite existing CSVs (O_EXCL), so sensor-csv/
+# must be cleaned before each capture (chaos.sh does this). The data/
+# subdirectories are created with 777 permissions by chaos.sh before `up -d`;
+# docker must not recreate them (host permission setup).
+#
+# Core event group: maximum set that still schedules with the NMI watchdog
+# holding one GP counter — 3 GP + 3 fixed (see ../docs/issues.md, option 2):
+#   UNHALTED_REFERENCE_CYCLES      fixed 2
+#   CPU_CLK_THREAD_UNHALTED:THREAD_P  fixed 1
+#   INSTRUCTIONS_RETIRED           fixed 0
+#   LLC_MISSES                     GP
+#   UOPS_RETIRED:ALL               GP
+#   L2_RQSTS:MISS                  GP
+# (keep in sync with CHAOS_CORE_EVENTS in chaos.sh)
+
+services:
+  sensor-csv:
+    image: powerapi/hwpc-sensor
+    container_name: sw-chaos-sensor-csv
+    network_mode: host
+    privileged: true
+    pid: host
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - /sys:/sys
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./data/sensor-csv:/data
+    command:
+      - "-n"
+      - "sensor"
+      - "-v"
+      - "-f"
+      - "1000"
+      - "-r"
+      - "csv"
+      - "-U"
+      - "/data"
+      - "-s"
+      - "rapl"
+      - "-o"
+      - "-e"
+      - "RAPL_ENERGY_PKG"
+      - "-s"
+      - "msr"
+      - "-e"
+      - "TSC"
+      - "-e"
+      - "APERF"
+      - "-e"
+      - "MPERF"
+      - "-c"
+      - "core"
+      - "-e"
+      - "UNHALTED_REFERENCE_CYCLES"
+      - "-e"
+      - "CPU_CLK_THREAD_UNHALTED:THREAD_P"
+      - "-e"
+      - "INSTRUCTIONS_RETIRED"
+      - "-e"
+      - "LLC_MISSES"
+      - "-e"
+      - "UOPS_RETIRED:ALL"
+      - "-e"
+      - "L2_RQSTS:MISS"
+    restart: unless-stopped
+
+  formula-csv:
+    image: ${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-powerapi/smartwatts-formula}
+    container_name: sw-chaos-formula-csv
+    profiles: ["replay"]
+    network_mode: host
+    volumes:
+      - ./config_smartwatts_csv.json:/config_smartwatts_csv.json:ro
+      - ./data/sensor-csv:/data/input:ro
+      - ./data/formula-output:/data/output
+    command: ["--config-file", "/config_smartwatts_csv.json"]
