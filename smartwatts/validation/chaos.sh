@@ -46,9 +46,16 @@ CHAOS_PHASE_LEN="${SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN:-30}"
 CHAOS_VALIDATION_INTERVAL="${SMARTWATTS_VALIDATION_CHAOS_VALIDATION_INTERVAL:-3}"
 CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-powerapi/smartwatts-formula}"
 # Max core event set that still schedules with the NMI watchdog holding 1 GP
-# counter (3 GP + 3 fixed, see docs/issues.md). Keep in sync with
-# docker-compose-${SYSTEM}.yaml.
-CHAOS_CORE_EVENTS="UNHALTED_REFERENCE_CYCLES,CPU_CLK_THREAD_UNHALTED:THREAD_P,INSTRUCTIONS_RETIRED,LLC_MISSES,UOPS_RETIRED:ALL,L2_RQSTS:MISS"
+# counter (see docs/issues.md). Per-SYSTEM, kept in sync with
+# docker-compose-${SYSTEM}.yaml. Names are perf-compatible (the feasibility
+# check uses perf, while the sensor itself uses libpfm4 names).
+#
+# Intel: 3 GP + 3 fixed (4 GP demand with watchdog, 4 GP budget).
+CHAOS_CORE_EVENTS_INTEL="UNHALTED_REFERENCE_CYCLES,CPU_CLK_THREAD_UNHALTED:THREAD_P,INSTRUCTIONS_RETIRED,LLC_MISSES,UOPS_RETIRED:ALL,L2_RQSTS:MISS"
+# AMD Zen 2: no fixed counters, 6 GP per core; watchdog holds 1 -> 5 free.
+# 5 events (5 GP + 1 watchdog = 6 of 6, exactly fits).
+CHAOS_CORE_EVENTS_AMD="cycles,instructions,uops_retired,branches,cache-misses"
+CHAOS_CORE_EVENTS=""
 CHAOS_WORKER_MARGIN=5
 
 DATA_DIR="$SCENARIO_DIR/data"
@@ -69,6 +76,12 @@ _load_env() {
     for var in SYSTEM IRQ_CPU; do
         [[ -n "${!var:-}" ]] || { echo "ERROR: $var is not set in .env"; exit 1; }
     done
+
+    if [[ "$SYSTEM" == "amd" ]]; then
+        CHAOS_CORE_EVENTS="$CHAOS_CORE_EVENTS_AMD"
+    else
+        CHAOS_CORE_EVENTS="$CHAOS_CORE_EVENTS_INTEL"
+    fi
 
     local available="${SMARTWATTS_VALIDATION_CHAOS_AVAILABLE_CPUS:-}"
     [[ -n "$available" ]] || {
@@ -301,7 +314,7 @@ _start_smartwatts() {
     local compose="$SCENARIO_DIR/docker-compose-${SYSTEM}.yaml"
     [[ -f "$compose" ]] || {
         echo "ERROR: $compose not found."
-        echo "  Only docker-compose-intel.yaml is shipped; add a ${SYSTEM}-specific file on that host."
+        echo "  Ship a ${SYSTEM}-specific compose file in validation/chaos/ (e.g. docker-compose-amd.yaml)."
         exit 1
     }
     echo "Starting SmartWatts sensor stack ($compose)..."
@@ -375,6 +388,7 @@ _init_dirs() {
     rm -f "$DATA_DIR/sensor-csv"/*.csv
     printf 'phase_idx,phase_type,start,end\n' > "$DATA_DIR/timestamps.csv"
     printf 'phase_idx,phase_type,cpu,state,cstates,freq_mhz,governor,turbo_global,start_ts,end_ts\n' > "$DATA_DIR/manifest.csv"
+    cp "$SCENARIO_DIR/config_smartwatts_csv_${SYSTEM}.json" "$DATA_DIR/config_smartwatts_csv.json" 2>/dev/null || \
     cp "$SCENARIO_DIR/config_smartwatts_csv.json" "$DATA_DIR/config_smartwatts_csv.json"
 }
 
