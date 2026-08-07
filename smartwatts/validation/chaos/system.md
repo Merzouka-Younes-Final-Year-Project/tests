@@ -1,9 +1,11 @@
 # system.md — Integrating a new system (server) into the chaos pipeline
 
-This document describes, in a host-agnostic way, the steps to onboard a new
-server into the SmartWatts chaos experiment (`validation/chaos.sh`). It is a
-procedure with a worked example: the Intel i3-10110U host (SYSTEM id `intel`),
-which is the only onboarded system so far.
+This document is the **single source of truth** for onboarding a new server
+into the SmartWatts chaos experiment (`validation/chaos.sh`). It is host-
+agnostic, with two fully worked examples: the Intel i3-10110U host
+(`SYSTEM=intel`) and the AMD Ryzen 3 3100 host (`SYSTEM=amd`). It supersedes
+the former per-host `host.md`; per-host derivations live in the registry (§8)
+with the reasoning kept inline in the worksheets below.
 
 Most of the pipeline is shared and host-independent:
 
@@ -14,13 +16,13 @@ Most of the pipeline is shared and host-independent:
 - `validation/chaos/data/` — output (sensor-csv, formula-output, manifest,
   timestamps, metadata)
 
-What is per-host:
+What is per-host (all keyed on the `SYSTEM` id from `.env`):
 
 | Artifact | Purpose |
 |---|---|
 | `validation/chaos/docker-compose-${SYSTEM}.yaml` | hwpc-sensor command (events, CSV output) + formula replay service |
-| `validation/chaos/config_smartwatts_csv.json` | formula config, `cpu-base-freq` is host-specific |
-| `CHAOS_CORE_EVENTS` in `validation/chaos.sh` | core event group (must match the compose file) |
+| `validation/chaos/config_smartwatts_csv_${SYSTEM}.json` | formula config; `cpu-base-freq` is host-specific |
+| `CHAOS_CORE_EVENTS_${SYSTEM}` constant + selection branch in `validation/chaos.sh` | core event group for the perf feasibility check (must match the compose file) |
 | `.env` | `SYSTEM`, `SMARTWATTS_VALIDATION_CHAOS_AVAILABLE_CPUS`, plus `WORKLOAD_CPU`, `IDLE_CPUS`, `IRQ_CPU`, `FREQUENCY` consumed by `common.sh` helpers |
 
 ---
@@ -36,8 +38,8 @@ The host must satisfy the checks performed by `chaos.sh` and its helpers:
   Check: `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors`
 - **cpupower** installed and functional (`cpupower frequency-info` must list
   the available frequency steps — this is the chaos frequency pool).
-- **perf** available for the event-group feasibility check
-  (`sudo perf stat -e '{...}' -a -- sleep 2`).
+- **perf** installed (event-group feasibility check
+  `sudo perf stat -e '{...}' -a -- sleep 2`).
 - **docker** with the stress-ng image used by the `./stress-ng` wrapper
   (`ghcr.io/colinianking/stress-ng`).
 - **sudo** rights for the user running the scripts.
@@ -46,22 +48,39 @@ The host must satisfy the checks performed by `chaos.sh` and its helpers:
   line (`_check_isolcpus`), and suspend/hibernate masked so the PMU cannot be
   corrupted by a resume cycle.
 
-## 2. Host introspection
+## 2. Host introspection worksheet
 
-Run the following on the new server and record the values (they are the
-inputs to the per-host configuration):
+Run these on the new server and record the values — they are the inputs to
+every per-host artifact:
 
 | Command | What it feeds |
 |---|---|
-| `lscpu` | SMT topology → how to pick `AVAILABLE_CPUS` (see §5) |
+| `lscpu` | CPU model, family/model, SMT topology → `AVAILABLE_CPUS` (§5) |
 | `cat /proc/sys/kernel/nmi_watchdog` | 0/1 → GP counter budget (§3) |
 | `cpupower frequency-info` | available frequency steps (chaos freq pool), base frequency (→ `cpu-base-freq`), boost support |
 | `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors` | userspace governor present (§1) |
-| hwpc-sensor startup log (`pmu: found ... having N counters`) | GP/fixed counter counts and RAPL domains |
+| hwpc-sensor startup log: `pmu: found <family> ... N counters (N general, M fixed)` | **ground truth** for GP/fixed counter counts and RAPL domains |
+| `ls /sys/bus/event_source/devices/cpu/format/` | kernel-level counter evidence (see caveat below) |
+| `perf list hw` / `perf list msr` | perf-name availability for the feasibility check (§3.1) |
 
-Caveat from `docs/issues.md`: the hwpc-sensor log line reports the *static*
-libpfm model table, which can overstate the counters your CPU actually
-exposes. The `perf stat` empirical test (§3) is the ground truth.
+Caveats:
+
+- The hwpc-sensor log line reports the *static* libpfm model table, which can
+  overstate the counters your CPU actually exposes. The `perf stat` empirical
+  test (§3) is the ground truth for scheduling.
+- On AMD, `/sys/bus/event_source/devices/cpu/format/` exposes only
+  `event,umask,cmask,edge,inv` — no fixed-counter formats (Zen 2 has 0 fixed
+  counters). Intel exposes fixed-counter formats.
+
+Worked examples:
+
+- **Intel i3-10110U** (Comet Lake, 2C/4T): `pmu: found` reports **4 GP + 3
+  fixed**; watchdog = 1; base freq 2.1 GHz; freq steps 400–2500 MHz
+  (15 steps); RAPL PKG only.
+- **AMD Ryzen 3 3100** (Zen 2, family 17h model 113, 4C/8T): `pmu: found
+  amd64_fam17h_zen2 ... 6 counters (6 general, 0 fixed)`; watchdog = 1; base
+  freq 3.6 GHz; freq steps 3.60 / 2.80 / 2.20 GHz; RAPL PKG only (MSR
+  0xc0010299, Fedora's `intel-rapl` powercap binds AMD Zen).
 
 ## 3. Event-budget worksheet (max core event group)
 
@@ -77,8 +96,8 @@ schedules** as a single perf group. Rules (detailed in `docs/issues.md`):
    `/proc/sys/kernel/nmi_watchdog` = 1.
 4. Budget check:
    ```
-   GP demand  = (GP-only events) + (1 if nmi_watchdog enabled)
-   GP budget  = GP counters per logical CPU (minus watchdog)
+   GP demand   = (GP-only events) + (1 if nmi_watchdog enabled)
+   GP budget   = GP counters per logical CPU
    Fixed demand = fixed-twin events
    The group fits iff GP demand ≤ GP budget and fixed demand ≤ fixed counters.
    ```
@@ -92,11 +111,28 @@ schedules** as a single perf group. Rules (detailed in `docs/issues.md`):
    - `time_running ≈ 0` / `<not counted>` → the group never schedules; reduce
      events or free a counter.
 
-### Worked example — Intel i3-10110U (Comet Lake, 2C/4T), SYSTEM=`intel`
+**Maximization rule:** use **as many counters as the budget allows** — the
+group must be as large as possible, never a smaller subset "for safety".
+More core events give the formula more features to model power from. Prove
+maximality: add one more candidate event to the group; it must **fail to
+schedule** (`time_running ≈ 0`), confirming the group is at the budget limit
+(AMD: 5 fit, 6 do not; Intel: 6 fit, 7 do not). A group that still schedules
+with the extra event is undersized — replace an event with the missing one.
 
-Per logical CPU: **4 GP + 3 fixed** counters. NMI watchdog on → **3 GP free**.
+The group must include the SmartWatts-required events. They differ per vendor:
 
-Chosen set (6 events = 3 GP + 3 fixed, `docs/issues.md` option 2):
+- **Intel** (fixed twins, free): `UNHALTED_REFERENCE_CYCLES` (fixed 2),
+  `CPU_CLK_THREAD_UNHALTED:THREAD_P` (fixed 1), `INSTRUCTIONS_RETIRED`
+  (fixed 0).
+- **AMD** (all GP): `CYCLES_NOT_IN_HALT`, `RETIRED_INSTRUCTIONS`,
+  `RETIRED_UOPS` — the trio already validated in the repo's MongoDB stack
+  (`docker-compose-amd.yaml`).
+
+### Worked example — Intel i3-10110U, `SYSTEM=intel`
+
+4 GP + 3 fixed, watchdog on → 3 GP free. Chosen set:
+**6 events = 3 GP + 3 fixed** (7 events would not fit — the 3 GP-only events
+plus watchdog would need 4 GP):
 
 | Event | Counter |
 |---|---|
@@ -107,98 +143,205 @@ Chosen set (6 events = 3 GP + 3 fixed, `docs/issues.md` option 2):
 | `UOPS_RETIRED:ALL` | GP |
 | `L2_RQSTS:MISS` | GP |
 
-The same set must appear in **two places**, kept in sync:
-- `command:` of the `sensor-csv` service in
-  `validation/chaos/docker-compose-${SYSTEM}.yaml`;
-- `CHAOS_CORE_EVENTS` constant in `validation/chaos.sh` (used by the
-  pre-run `perf stat` feasibility check, which aborts the run if the group
-  does not schedule).
+### Worked example — AMD Ryzen 3 3100, `SYSTEM=amd`
 
-### Other vendors
+6 GP + 0 fixed, watchdog on → 5 GP free. Budget check:
+`GP demand = 5 events + 1 watchdog = 6 of 6 → fits exactly`; 6 events would
+NOT fit → **5 is the maximum**. Chosen 5-event group (all GP, verified
+counting):
 
-- **AMD hosts** have no fixed counters: budget = GP counters per logical CPU
-  − 1 (watchdog). Build the group from GP-only events that fit; the
-  `docs/issues.md` empirical test decides. Existing AMD deployments use
-  events such as `CYCLES_NOT_IN_HALT`, `RETIRED_INSTRUCTIONS`,
-  `RETIRED_UOPS`.
-- Any CPU where the available events differ: apply the same worksheet.
+| Event | Counter |
+|---|---|
+| `CYCLES_NOT_IN_HALT` | GP |
+| `RETIRED_INSTRUCTIONS` | GP |
+| `RETIRED_UOPS` | GP |
+| `RETIRED_BRANCH_INSTRUCTIONS` | GP |
+| `L2_PREFETCH_MISS_L3` | GP |
 
-## 4. Per-host formula config
+### 3.1 Dual namespace: libpfm4 (sensor) vs perf (feasibility check)
 
-`validation/chaos/config_smartwatts_csv.json` is the csv-in/csv-out formula
-config (non-streaming csv puller on
-`/data/input/{rapl,msr,core}.csv`, PowerReport + FormulaReport pushers to
-`/data/output`). Host-specific fields:
+The sensor (`powerapi/hwpc-sensor`) resolves events through its **bundled
+libpfm4**, while `_check_pmu_group` in `chaos.sh` uses **perf** names. The
+chosen group therefore needs names that exist **and are encodable in both
+namespaces**, 1:1:
 
-- **`cpu-base-freq`** — the CPU's base frequency in MHz. On the Intel host:
-  `2100` (i3-10110U). Read the base frequency from `cpupower frequency-info`
-  or the CPU spec; a wrong value biases the formula's power model.
-- **`disable-dram-formula`** — keep `true` on hosts where RAPL does not
-  expose a DRAM domain (client Intel CPUs); on servers that expose
-  `RAPL_ENERGY_DRAM` you may want it `false` (adjust the sensor's rapl group
-  accordingly).
+- On Intel the same names (`UNHALTED_REFERENCE_CYCLES`, …) resolve in both
+  perf and libpfm4 — no mapping needed.
+- On AMD the namespaces diverge. The perf twins of the libpfm4 group above:
+  `cycles, instructions, uops_retired, branches, cache-misses` (verified
+  present in `perf list hw`).
 
-The config is copied into the run's data directory by `chaos.sh`
-(`data/config_smartwatts_csv.json`) so that later replay can use it.
+### 3.2 Encodability sweep (findable ≠ encodable)
 
-## 5. `.env` configuration
+A libpfm4 name can resolve in the table yet still not be encodable by the
+sensor (it fails at startup with
+`config: cli: Failed to add event ... to group 'core'`). Candidate names must
+be checked against the sensor's own libpfm4:
 
-In `tests/.env` (see also `.env.example`):
+| Method | What it tells you |
+|---|---|
+| `strings /usr/lib64/libpfm.so.4` | the event-name table for every PMU family |
+| `nm -D ...libpfm.so.4` | exported API (`pfm_find_event`, `pfm_get_event_info`, …) |
+| `ctypes` calls to `pfm_find_event` on the sensor image's `libpfm.so.4.13.0` | whether a name resolves in the table |
+| **run the sensor with the candidate** | whether the name is actually *encodable* (the decisive test) |
 
-- `SYSTEM=<id>` — hardware identifier; `chaos.sh` loads
-  `validation/chaos/docker-compose-${SYSTEM}.yaml`.
-- `SMARTWATTS_VALIDATION_CHAOS_AVAILABLE_CPUS=<list>` — CPUs chaos may
-  manipulate and pin stress-ng workers to (format `1,2-4,5,6`).
-  **Must not contain CPU 0** (the orchestrator stays pinned to 0); all listed
-  CPUs must be online. Pick based on the host topology (e.g. one thread per
-  physical core, excluding the CPUs used for housekeeping/IRQ handling).
-- `SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN` / `..._VALIDATION_INTERVAL` /
-  `..._FORMULA_IMAGE` / `..._SEED` — optional, defaults in `chaos.sh`.
-- `WORKLOAD_CPU`, `IDLE_CPUS`, `IRQ_CPU`, `FREQUENCY` — used by `common.sh`
-  helpers (`_reduce_noise` locks `WORKLOAD_CPU` at `FREQUENCY`, pins IRQs to
-  `IRQ_CPU`, etc.); set them consistently with the new host.
+AMD sweep results (each candidate = the 3 base events + 1 candidate, sensor
+started, log checked for `Failed to add event`):
+
+- **Accepted:** `RETIRED_BRANCH_INSTRUCTIONS`, `L2_PREFETCH_MISS_L3`,
+  `MISALIGNED_LOADS`, `RETIRED_NEAR_RETURNS`,
+  `RETIRED_FAR_CONTROL_TRANSFERS`, `RETIRED_FUSED_INSTRUCTIONS`,
+  `UOPS_QUEUE_EMPTY`, `L2_BTB_CORRECTION`, …
+- **Rejected:** `REQUESTS_TO_L2_GROUP1` (findable by libpfm4 but not encodable
+  by the sensor), `L1_DTLB_MISS`.
+
+## 4. MSR and RAPL selection
+
+Same maximization rule as §3: monitor **every RAPL domain and MSR the host
+exposes** (subject to the sensor supporting them and the formula handling
+them). Enumerate first, then include all:
+
+```bash
+perf list power        # RAPL events actually exposed: energy-pkg, energy-ram, ...
+ls /sys/class/powercap/intel-rapl:*/name  # powercap zones (independent of vendor driver)
+perf list msr          # MSR events: msr/tsc, msr/aperf, msr/mperf, ...
+```
+
+- **msr**: `TSC`, `APERF`, `MPERF` — the standard MSR trio, present on both
+  vendors (`msr/tsc`, `msr/aperf`, `msr/mperf` shown by `perf list`); include
+  any additional MSRs the sensor supports and the host exposes.
+- **rapl**: `RAPL_ENERGY_PKG` on both. On AMD Zen 2 package energy is exposed
+  via MSR 0xc0010299; verified live — `rapl.csv` fills with sane cumulative
+  energy values and `time_enabled == time_running`. Add every extra domain
+  found above (e.g. `RAPL_ENERGY_DRAM`, cores, uncore) to the sensor's rapl
+  group.
+- **No DRAM domain** on either host → `disable-dram-formula: true`. On a
+  server that exposes `RAPL_ENERGY_DRAM` you may want `false` (adjust the
+  sensor's rapl group accordingly); a DRAM-aware formula config with
+  `disable-dram-formula: false` uses that energy directly.
+
+## 5. Per-host artifacts (keyed on `SYSTEM`)
+
+For a new system, create/edit these, all keyed on its `SYSTEM` id:
+
+1. **`docker-compose-${SYSTEM}.yaml`** — sensor service (core group from §3
+   with the **maximal** event set, plus rapl/msr groups covering **every
+   exposed RAPL domain and MSR** per §4, CSV output to `./data/sensor-csv`,
+   O_EXCL so the directory must be cleaned before capture — `chaos.sh` does
+   this) plus a
+   `formula-csv` service under `profiles: ["replay"]` mounting
+   `config_smartwatts_csv_${SYSTEM}.json` (replay only, since the formula's
+   CSV puller is non-streaming). The `data/` subdirectories are created with
+   777 permissions by `chaos.sh` before `up -d`; docker must not recreate
+   them. Start with `docker-compose-intel.yaml` or `docker-compose-amd.yaml`
+   as the template.
+2. **`config_smartwatts_csv_${SYSTEM}.json`** — the csv-in/csv-out formula
+   config (`/data/input/{rapl,msr,core}.csv` → PowerReport + FormulaReport in
+   `/data/output`). Host-specific fields:
+   - **`cpu-base-freq`** — the CPU's base frequency in MHz (Intel 2100, AMD
+     3600). A wrong value biases the formula's power model.
+   - **`disable-dram-formula`** — per §4.
+   **Naming pitfall:** `chaos.sh` copies
+   `config_smartwatts_csv_${SYSTEM}.json` into the run's `data/` directory;
+   if that file is missing (typo), the copy **silently falls back to the
+   Intel config** (`cpu-base-freq: 2100`) — follow the naming exactly and
+   check `data/config_smartwatts_csv.json` after a run.
+3. **`validation/chaos.sh`** — add a `CHAOS_CORE_EVENTS_${SYSTEM}` constant
+   with the *perf-compatible* event string from §3.1, and extend the
+   selection branch (currently a hardcoded `if [[ "$SYSTEM" == "amd" ]]` →
+   `CHAOS_CORE_EVENTS_AMD`, default → `CHAOS_CORE_EVENTS_INTEL`). The string
+   must stay in sync with the compose file's core group.
+4. **`.env`** (see also `.env.example`):
+   - `SYSTEM=<id>` — loads `docker-compose-${SYSTEM}.yaml` and the matching
+     config/event string;
+   - `SMARTWATTS_VALIDATION_CHAOS_AVAILABLE_CPUS=<list>` (format `1,2-4,5,6`)
+     — CPUs chaos may manipulate and pin stress-ng workers to. **Must not
+     contain CPU 0** (the orchestrator stays pinned to 0); all listed CPUs
+     must be online. Pick topology-aware (e.g. one thread per physical core,
+     excluding housekeeping/IRQ CPUs). AMD host uses `2-3,6-7`.
+   - `SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN` / `..._VALIDATION_INTERVAL` /
+     `..._FORMULA_IMAGE` / `..._SEED` — optional, defaults in `chaos.sh`;
+   - `WORKLOAD_CPU`, `IDLE_CPUS`, `IRQ_CPU`, `FREQUENCY` — consumed by
+     `common.sh` helpers (`_reduce_noise` locks `WORKLOAD_CPU` at
+     `FREQUENCY`, pins IRQs to `IRQ_CPU`, etc.); set consistently with the
+     new host. On AMD, keep the MSR-reading CPU out of the manipulated set.
 
 ## 6. Onboarding validation checklist
 
 On the new server, in order:
 
-1. **Event group feasibility** — run the `perf stat` test from §3 with the
-   chosen core events; the group must count (chaos.sh re-checks this before
-   every run and aborts otherwise).
-2. **Dry run** — `./smartwatts/validation/chaos.sh --dry-run <total>`:
-   prints the available frequency pool and the seeded phase plan (including
-   the injected validation phases). No host state is touched.
-3. **Short live run** — `./smartwatts/validation/chaos.sh 90` (or
-   `--dry-run` value); verify afterwards:
-   - `data/sensor-csv/{rapl,msr,core}.csv` exist and are non-empty;
-   - `data/manifest.csv` has one row per (phase, CPU) with sane timestamps;
-   - `data/timestamps.csv` phase boundaries look right (end ≈ start +
-     phase_len + worker margin);
-   - `data/run_metadata.env` records the seed, CPU list and frequency pool.
-4. **Replay + metrics** —
-   `./smartwatts/validation/chaos/extract-error.sh <run-dir> --replay`:
-   the formula produces `formula-output/` PowerReports from the captured CSVs,
+1. **Event group feasibility + maximality** — `perf stat` (§3) with the
+   chosen core events; the group must count, and adding one more event must
+   fail to schedule (proving the budget is fully used, §3 maximization
+   rule). `chaos.sh` re-checks the group before every run and aborts
+   otherwise.
+2. **Static checks** — `bash -n validation/chaos.sh` and
+   `docker compose -f validation/chaos/docker-compose-${SYSTEM}.yaml config -q`.
+3. **Live sensor gate** — `docker compose ... up -d` and inspect the log:
+   - `pmu: found <family> ... N counters (N general, M fixed)` matches the
+     introspection (§2);
+   - no `Failed to add event ... to group 'core'`;
+   - `configuration is valid, starting monitoring...`.
+   Then verify the CSVs: `core.csv` has one column per chosen event and
+   `rapl.csv`/`msr.csv` have one column per chosen domain/MSR; nonzero counts
+   on busy cgroups and `time_enabled == time_running` (no multiplexing in a
+   single-target window); cumulative `rapl.csv` energy sane.
+4. **Dry run** — `./smartwatts/validation/chaos.sh --dry-run <total>`: prints
+   the available frequency pool and the seeded phase plan (including the
+   injected validation phases). No host state is touched.
+5. **Repeatability spot-check** — run `--dry-run` twice with the same seed;
+   the plan must be identical (per host, since the frequency pool is recorded
+   in `run_metadata.env`).
+6. **Short live run** — `./smartwatts/validation/chaos.sh 90`; verify
+   afterwards: `data/sensor-csv/{rapl,msr,core}.csv` non-empty,
+   `data/manifest.csv` one row per (phase, CPU) with sane timestamps,
+   `data/timestamps.csv` phase boundaries (end ≈ start + phase_len + worker
+   margin), `data/run_metadata.env` records seed / CPU list / freq pool, and
+   `data/config_smartwatts_csv.json` has the right `cpu-base-freq` (§5).
+7. **Replay + metrics** —
+   `./smartwatts/validation/chaos/extract-error.sh <run-dir> --replay`: the
+   formula produces `formula-output/` PowerReports from the captured CSVs,
    and the validation windows yield attribution ratio / relative error / WAPE
    plus a plot. If the stock `powerapi/smartwatts-formula` image cannot read
    the CSVs, set `SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE` to a local build.
-5. **Repeatability spot-check** — run `--dry-run` twice with the same seed;
-   the plan must be identical (per host, since the frequency pool is
-   recorded in `run_metadata.env`).
+8. **Record the host** — fill a row in the registry (§8) with the evidence.
 
-## 7. Per-host registry
+## 7. Run
 
-Fill one row per onboarded system:
+From `tests/`:
 
-| SYSTEM id | hostname | CPU model | GP / fixed counters | nmi_watchdog | core events (GP + fixed) | cpu-base-freq | RAPL domains | SMT topology | notes |
+```bash
+# preview the seeded phase plan without touching the host
+./smartwatts/validation/chaos.sh --dry-run 300
+
+# short live smoke test
+./smartwatts/validation/chaos.sh 90
+
+# full run (data collection only; formula replay happens afterwards)
+./smartwatts/validation/chaos.sh 300
+
+# post-hoc formula replay + error metrics on the saved run
+./smartwatts/validation/chaos/extract-error.sh smartwatts/validation/chaos/data --replay
+```
+
+The live run needs `sudo` (sudo creds are cached via `sudo -v` at startup)
+and `perf` for the feasibility check.
+
+## 8. Per-host registry
+
+One row per onboarded system:
+
+| SYSTEM id | CPU model | GP / fixed counters | nmi_watchdog | core events (sensor group / perf string) | cpu-base-freq | RAPL domains | SMT topology | `.env` CPUs | notes |
 |---|---|---|---|---|---|---|---|---|---|
-| `intel` | (i3-10110U host) | Intel Core i3-10110U (Comet Lake) | 4 / 3 | 1 | `UNHALTED_REFERENCE_CYCLES`, `CPU_CLK_THREAD_UNHALTED:THREAD_P`, `INSTRUCTIONS_RETIRED`, `LLC_MISSES`, `UOPS_RETIRED:ALL`, `L2_RQSTS:MISS` (3 GP + 3 fixed) | 2100 | PKG only (no DRAM) | 2C/4T | `disable-dram-formula: true`; userspace governor via `intel_pstate=disable` |
+| `intel` | Intel Core i3-10110U (Comet Lake) | 4 / 3 | 1 | `UNHALTED_REFERENCE_CYCLES`, `CPU_CLK_THREAD_UNHALTED:THREAD_P`, `INSTRUCTIONS_RETIRED`, `LLC_MISSES`, `UOPS_RETIRED:ALL`, `L2_RQSTS:MISS` / same (no mapping) | 2100 | PKG only (no DRAM) | 2C/4T | 2 + 1,3 (via `.env`) | `disable-dram-formula: true`; userspace governor via `intel_pstate=disable`; same names in perf and libpfm4 |
+| `amd` | AMD Ryzen 3 3100 (Zen 2, fam 17h mod 113) | 6 / 0 | 1 | `CYCLES_NOT_IN_HALT`, `RETIRED_INSTRUCTIONS`, `RETIRED_UOPS`, `RETIRED_BRANCH_INSTRUCTIONS`, `L2_PREFETCH_MISS_L3` / `cycles,instructions,uops_retired,branches,cache-misses` | 3600 | PKG only (no DRAM) | 4C/8T | `2-3,6-7` | 5 GP + 1 watchdog = 6 of 6 (5 is max); keep MSR-reading CPU out of manipulated set; kernel 7.0.12-201.fc44 |
 | | | | | | | | | | |
 
-Known caveats to record per host:
+Caveats to record per host:
 
-- **AMD**: some deployments read MSRs from a specific CPU; when choosing
-  `AVAILABLE_CPUS` keep the MSR-reading CPU out of the manipulated set
-  (same constraint documented for the contention scenario in `.env`).
-- Any host where `perf stat` shows the max group multiplexing heavily: that
-  is normal when many cgroups are monitored, but a `time_running ≈ 0` result
-  means the group never schedules — reduce events.
+- Any host where `perf stat` shows the max group multiplexing heavily: normal
+  when many cgroups are monitored, but a `time_running ≈ 0` result means the
+  group never schedules — reduce events.
+- AMD hosts: some deployments read MSRs from a specific CPU; when choosing
+  `AVAILABLE_CPUS` keep the MSR-reading CPU out of the manipulated set (same
+  constraint documented for the contention scenario in `.env`).
