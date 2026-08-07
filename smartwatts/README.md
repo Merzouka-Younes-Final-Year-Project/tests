@@ -133,6 +133,7 @@ Experiment-specific (see each script's header or `docs/`):
 | File | Covers |
 |---|---|
 | `docs/stack.md` | Pipeline architecture, compose/config variants, CSV behaviour, extraction |
+| `docs/setup.md` | Setting up SmartWatts on a new host: information gathering, maximal event groups, MSR/RAPL selection, verification |
 | `docs/test.md` | Core C-state experiment: flow, timestamps, data layout |
 | `docs/formula.md` | Multi-tag runner: archive, curation, metrics |
 | `docs/attr.md` | Attribution experiment: low/high/low frequency phases |

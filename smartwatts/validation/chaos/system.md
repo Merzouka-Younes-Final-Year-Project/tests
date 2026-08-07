@@ -209,7 +209,9 @@ perf list msr          # MSR events: msr/tsc, msr/aperf, msr/mperf, ...
 
 - **msr**: `TSC`, `APERF`, `MPERF` — the standard MSR trio, present on both
   vendors (`msr/tsc`, `msr/aperf`, `msr/mperf` shown by `perf list`); include
-  any additional MSRs the sensor supports and the host exposes.
+  any additional MSRs the sensor supports and the host exposes. For a
+  host-agnostic list of plausible MSRs (including `msr/irperf` on AMD Zen+ and
+  `msr/smi`) and their presence checks, see `smartwatts/docs/setup.md` §4.
 - **rapl**: `RAPL_ENERGY_PKG` on both. On AMD Zen 2 package energy is exposed
   via MSR 0xc0010299; verified live — `rapl.csv` fills with sane cumulative
   energy values and `time_enabled == time_running`. Add every extra domain
