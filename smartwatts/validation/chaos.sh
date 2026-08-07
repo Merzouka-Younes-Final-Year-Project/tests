@@ -156,6 +156,7 @@ _read_available_freqs() {
 _generate_plan() {
     local total=$1 output=$2
     shift 2
+    mkdir -p "$(dirname "$output")"
     local freqs_csv
     freqs_csv=$(IFS=,; echo "${CHAOS_FREQS_MHZ[*]}")
     python3 "$SCENARIO_DIR/gen_plan.py" \
@@ -226,7 +227,7 @@ _set_cpu_ondemand() {
 _launch_worker() {
     local cpu=$1
     taskset -c 0 \
-        ./stress-ng \
+        "$SCRIPT_DIR/stress-ng" \
         -c 1 -t "$(( CHAOS_PHASE_LEN + CHAOS_WORKER_MARGIN ))s" \
         --taskset "$cpu" --cpu-method prime -q &
     PHASE_PIDS+=("$!")

@@ -1,10 +1,11 @@
 # chaos — SmartWatts CSV-only stack (AMD)
 #
-# hwpc-sensor writes HWPCReports as local CSVs into ./data/sensor-csv/
-# (rapl.csv, msr.csv, core.csv). The formula service is NOT started by chaos.sh
-# (data collection only): it sits under the "replay" profile because the
-# formula's CSV puller is non-streaming and needs the input files to already
-# exist — replay happens post-hoc via extract-error.sh:
+# hwpc-sensor writes HWPCReports as local CSVs into
+# ./experiment/data/sensor-csv/ (rapl.csv, msr.csv, core.csv). The formula
+# service is NOT started by chaos.sh (data collection only): it sits under the
+# "replay" profile because the formula's CSV puller is non-streaming and needs
+# the input files to already exist — replay happens post-hoc via
+# extract-error.sh:
 #
 #   docker compose --profile replay -f docker-compose-amd.yaml up formula-csv
 #
@@ -39,7 +40,7 @@ services:
     volumes:
       - /sys:/sys
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - ./data/sensor-csv:/data
+      - ./experiment/data/sensor-csv:/data
     command:
       - "-n"
       - "sensor"
@@ -84,6 +85,6 @@ services:
     network_mode: host
     volumes:
       - ./config_smartwatts_csv_amd.json:/config_smartwatts_csv.json:ro
-      - ./data/sensor-csv:/data/input:ro
-      - ./data/formula-output:/data/output
+      - ./experiment/data/sensor-csv:/data/input:ro
+      - ./experiment/data/formula-output:/data/output
     command: ["--config-file", "/config_smartwatts_csv.json"]
