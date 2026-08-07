@@ -1,0 +1,22 @@
+=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ===
+Experiment 4: overhead=1125.75%  (n=44)
+Experiment 9: overhead=960.63%  (n=41)
+
+--- Aggregate Results (2 experiments) ---
+Mean overhead: 1043.19%
+
+=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ===
+Experiment 4: relative_error=-1025.75%  mape=1025.75%  (n=43)
+Experiment 9: relative_error=-860.63%  mape=860.63%  (n=41)
+
+--- Aggregate Results (2 experiments) ---
+Average signed relative_error: -943.19%
+Average MAPE: 943.19%
+
+=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ===
+Experiment 4: wape=1036.56%  (n=44)
+Experiment 9: wape=908.17%  (n=41)
+
+--- Aggregate Results (2 experiments) ---
+WAPE (grand total): 971.51%
+WAPE (average per-experiment): 972.37%

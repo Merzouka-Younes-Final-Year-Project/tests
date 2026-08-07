@@ -33,6 +33,7 @@ TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 SCENARIO_DIR="$SCRIPT_DIR/validation/chaos"
 
 source "$TOP_DIR/common.sh"
+source "$TOP_DIR/.env" 2>/dev/null || true
 
 PYTHON="$TOP_DIR/venv/bin/python"
 [[ -x "$PYTHON" ]] || PYTHON=python3
@@ -61,7 +62,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --results-dir)
             [[ $# -ge 2 ]] || usage
-            RESULTS_DIR=$(cd "$2" && pwd)
+            RESULTS_DIR=$(mkdir -p "$2" && cd "$2" && pwd)
             shift 2
             ;;
         --replay)
@@ -160,8 +161,12 @@ if ls "$RUN_DIR/validation"/*.json &>/dev/null; then
     echo "  → Plot saved to $RESULTS_DIR/consumption_validation.png"
 fi
 
-[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
-    chown -R "${OWNER_USER}:${OWNER_GROUP}" "$RUN_DIR/" || true
+[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] || \
+    { OWNER_USER="$(id -un)"; OWNER_GROUP="$(id -gn)"; }
+for _chown_dir in "$RUN_DIR" "$RESULTS_DIR" "${OUTPUT_FOLDER:-}" "$FORMULA_OUTPUT"; do
+    [[ -n "$_chown_dir" && -e "$_chown_dir" ]] && \
+        chown -R "${OWNER_USER}:${OWNER_GROUP}" "$_chown_dir" 2>/dev/null || true
+done
 
 echo ""
 echo "Done."

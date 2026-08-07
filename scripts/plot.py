@@ -35,12 +35,47 @@ def read_timestamps_csv(csv_file: Path, start_col: str = "start") -> tuple[list[
         cols = reader.fieldnames or []
     if not rows or start_col not in cols:
         return [], {}
-    start_values = [int(row[start_col]) for row in rows]
-    elapsed = {
-        col: [int(row[col]) - start_values[i] for i, row in enumerate(rows)]
-        for col in cols if col != start_col
-    }
+    start_values = []
+    for row in rows:
+        try:
+            start_values.append(int(row[start_col]))
+        except (KeyError, ValueError):
+            start_values.append(None)
+    elapsed = {}
+    for col in cols:
+        if col == start_col:
+            continue
+        vals: list[int] = []
+        for i, row in enumerate(rows):
+            if start_values[i] is None:
+                vals = []
+                break
+            try:
+                elapsed_s = int(row[col]) - start_values[i]
+            except (KeyError, ValueError, TypeError):
+                vals = []
+                break
+            if elapsed_s < 0:
+                vals = []
+                break
+            vals.append(elapsed_s)
+        if vals:
+            elapsed[col] = vals
     return start_values, elapsed
+
+
+def read_phase_starts(csv_file: Path) -> dict[int, int]:
+    """timestamps.csv phase_idx -> start, for phase-index-keyed alignment."""
+    if not csv_file.exists():
+        return {}
+    result = {}
+    with open(csv_file) as f:
+        for row in csv.DictReader(f):
+            try:
+                result[int(row["phase_idx"])] = int(row["start"])
+            except (KeyError, ValueError):
+                continue
+    return result
 
 
 def load_experiment(json_file: Path, start_ts: int, metrics: list[str],
@@ -68,8 +103,9 @@ def load_experiment(json_file: Path, start_ts: int, metrics: list[str],
 
 
 def load_all_experiments(input_dir: Path, start_values: list[int], metrics: list[str],
-                         exp_range: set[int], unfold: bool = False) -> list[tuple[int, list[dict]]]:
-    if not start_values:
+                         exp_range: set[int], phase_starts: dict[int, int] | None = None,
+                         unfold: bool = False) -> list[tuple[int, list[dict]]]:
+    if not start_values and not phase_starts:
         raise SystemExit("No start timestamps found in timestamps file")
     json_files = sorted(
         [f for f in input_dir.glob("*.json") if f.stem.isdigit()],
@@ -79,10 +115,15 @@ def load_all_experiments(input_dir: Path, start_values: list[int], metrics: list
         json_files = [f for f in json_files if int(f.stem) in exp_range]
     results = []
     for idx, jf in enumerate(json_files):
-        if idx >= len(start_values):
+        start = None
+        if phase_starts:
+            start = phase_starts.get(int(jf.stem))
+        if start is None and idx < len(start_values):
+            start = start_values[idx]
+        if start is None:
             print(f"Warning: no start timestamp for {jf.name}, skipping")
             continue
-        rows = load_experiment(jf, start_values[idx], metrics, unfold=unfold)
+        rows = load_experiment(jf, start, metrics, unfold=unfold)
         if rows:
             results.append((int(jf.stem), rows))
     return results
@@ -289,9 +330,10 @@ def main():
     start_values, event_times = read_timestamps_csv(
         Path(args.data_dir) / "timestamps.csv", args.start_column
     )
+    phase_starts = read_phase_starts(Path(args.data_dir) / "timestamps.csv")
     exp_range = parse_experiment_range(args.experiments or "")
     experiments_data = load_all_experiments(input_dir, start_values, metrics, exp_range,
-                                            unfold=args.unfold)
+                                            phase_starts=phase_starts, unfold=args.unfold)
 
     if args.remove_outliers:
         experiments_data = remove_outlier_experiments(experiments_data, metrics[0])
