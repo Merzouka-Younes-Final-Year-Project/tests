@@ -1,0 +1,30 @@
+{
+    "verbose": true,
+    "stream": false,
+    "input": {
+        "puller_csv": {
+            "model": "HWPCReport",
+            "type": "csv",
+            "name": "puller_csv",
+            "files": "/data/input/rapl.csv,/data/input/msr.csv,/data/input/core.csv"
+        }
+    },
+    "output": {
+        "pusher_csv": {
+            "model": "PowerReport",
+            "type": "csv",
+            "name": "pusher_csv",
+            "directory": "/data/output"
+        },
+        "pusher_csv_formula": {
+            "model": "FormulaReport",
+            "type": "csv",
+            "name": "pusher_csv_formula",
+            "directory": "/data/output"
+        }
+    },
+    "cpu-base-freq": 3600,
+    "cpu-error-threshold": 2.0,
+    "disable-dram-formula": true,
+    "sensor-reports-frequency": 1000
+}

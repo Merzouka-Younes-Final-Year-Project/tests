@@ -20,9 +20,12 @@ set -euo pipefail
 #   --output-folder <d> Read formula-output from <d> instead of
 #                       <run-dir>/formula-output — allows scoring different
 #                       SmartWatts versions against the same recorded run.
+#   --results-dir <d>   Write metrics/plots to <d> (default: <run-dir>/results).
+#                       Use the scenario experiment/results dir when run from
+#                       chaos.sh result.
 #
-# <run-dir> is a chaos data directory (e.g. validation/chaos/data or an
-# archived copy) containing sensor-csv/, manifest.csv and formula-output/.
+# <run-dir> is a chaos data directory (e.g. validation/chaos/experiment/data or
+# an archived copy) containing sensor-csv/, manifest.csv and formula-output/.
 # ─────────────────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -35,7 +38,7 @@ PYTHON="$TOP_DIR/venv/bin/python"
 [[ -x "$PYTHON" ]] || PYTHON=python3
 
 usage() {
-    echo "Usage: $0 <run-dir> [--output-folder <dir>] [--replay]"
+    echo "Usage: $0 <run-dir> [--output-folder <dir>] [--results-dir <dir>] [--replay]"
     exit 1
 }
 
@@ -47,12 +50,18 @@ RUN_DIR=$(cd "$RUN_DIR" && pwd)
 shift
 
 OUTPUT_FOLDER=""
+RESULTS_DIR=""
 REPLAY=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --output-folder)
             [[ $# -ge 2 ]] || usage
             OUTPUT_FOLDER=$(cd "$2" && pwd)
+            shift 2
+            ;;
+        --results-dir)
+            [[ $# -ge 2 ]] || usage
+            RESULTS_DIR=$(cd "$2" && pwd)
             shift 2
             ;;
         --replay)
@@ -70,6 +79,7 @@ done
 [[ -f "$RUN_DIR/manifest.csv" ]] || { echo "ERROR: $RUN_DIR/manifest.csv not found"; exit 1; }
 
 FORMULA_OUTPUT="${OUTPUT_FOLDER:-$RUN_DIR/formula-output}"
+RESULTS_DIR="${RESULTS_DIR:-$RUN_DIR/results}"
 
 # ─── Formula replay (optional) ────────────────────────────────────────────────
 
@@ -108,7 +118,7 @@ echo "=== Extracting validation windows ==="
 # ─── Metrics ──────────────────────────────────────────────────────────────────
 
 echo "=== Computing attribution metrics ==="
-mkdir -p "$RUN_DIR/results"
+mkdir -p "$RESULTS_DIR"
 {
     echo "=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ==="
     "$PYTHON" "$TOP_DIR/scripts/report_overhead.py" \
@@ -134,8 +144,8 @@ mkdir -p "$RUN_DIR/results"
         --field consumer_consumption \
         --reference consumption \
         --metric wape || true
-} > "$RUN_DIR/results/metrics"
-echo "  → Metrics saved to $RUN_DIR/results/metrics"
+} > "$RESULTS_DIR/metrics"
+echo "  → Metrics saved to $RESULTS_DIR/metrics"
 
 # ─── Plot ─────────────────────────────────────────────────────────────────────
 
@@ -146,8 +156,8 @@ if ls "$RUN_DIR/validation"/*.json &>/dev/null; then
         --input-dir "$RUN_DIR/validation" \
         --metrics consumption \
         --y-label "Power (W)" \
-        --output "$RUN_DIR/consumption_validation.png" || true
-    echo "  → Plot saved to $RUN_DIR/consumption_validation.png"
+        --output "$RESULTS_DIR/consumption_validation.png" || true
+    echo "  → Plot saved to $RESULTS_DIR/consumption_validation.png"
 fi
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
@@ -155,5 +165,5 @@ fi
 
 echo ""
 echo "Done."
-echo "  Metrics: $RUN_DIR/results/metrics"
+echo "  Metrics: $RESULTS_DIR/metrics"
 echo "  Windows: $RUN_DIR/validation/"

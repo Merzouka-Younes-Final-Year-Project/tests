@@ -12,29 +12,42 @@ set -euo pipefail
 #   ./smartwatts/validation/general.sh <N>          Run N experiments per tag
 #   ./smartwatts/validation/general.sh plot [ARGS]  Re-generate + curate plots only
 #   ./smartwatts/validation/general.sh extract      Re-run validation extraction on saved data
+#   ./smartwatts/validation/general.sh infer --input <dir> [--output <dir>]
+#                   Run the formula (inference) on a captured sensor-CSV folder
+#                   <dir>, writing PowerReports to --output (default: formula-output)
+#   ./smartwatts/validation/general.sh result --output-dir <dir>
+#                   Compute validation metrics on inferred PowerReports
+#                   (default: formula-output)
 #
 # Required .env variables:
 #   SYSTEM            — hardware identifier, used in output paths
-#   WORKLOAD_CPU      — fallback default for VALIDATION_WORKLOAD_CPU
+#   WORKLOAD_CPU      — fallback default for SMARTWATTS_VALIDATION_GENERAL_WORKLOAD_CPU
 #   IDLE_CPUS         — idle CPU list
 #   IRQ_CPU           — IRQ sink CPU
 #
 # Optional .env variables:
-#   VALIDATION_WORKLOAD_CPU — CPU for the validation stressor (default: WORKLOAD_CPU)
-#   VALIDATION_PRE_STRESS   — idle before/after stress (default: 60)
-#   VALIDATION_OBSERVATION  — stress observation window (default: 60)
-#   VALIDATION_POLICY_SETTLE — settle time after applying power policy (default: 10)
-#   ESSENTIAL_CGROUPS       — cgroups to exclude from freezing
+#   SMARTWATTS_VALIDATION_FORMULA_IMAGE          — shared formula image for inference
+#   SMARTWATTS_VALIDATION_GENERAL_WORKLOAD_CPU   — CPU for the validation stressor (default: WORKLOAD_CPU)
+#   SMARTWATTS_VALIDATION_GENERAL_OBSERVER_CPU   — observer CPU (default: TARGET_CPU)
+#   SMARTWATTS_VALIDATION_GENERAL_MASK           — workqueue cpumask (default: 11)
+#   SMARTWATTS_VALIDATION_GENERAL_PRE_STRESS     — idle before/after stress (default: 60)
+#   SMARTWATTS_VALIDATION_GENERAL_OBSERVATION    — stress observation window (default: 60)
+#   SMARTWATTS_VALIDATION_GENERAL_POLICY_SETTLE  — settle after power policy (default: 10)
+#   ESSENTIAL_CGROUPS                           — cgroups to exclude from freezing
 #                             default: init.scope system.slice user.slice
 # ─────────────────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-SCENARIO_DIR="$SCENARIO_DIR/general"
+SCENARIO_DIR="$SCRIPT_DIR/validation/general"
+EXPERIMENT_DIR="$SCENARIO_DIR/experiment"
+DATA_DIR="$EXPERIMENT_DIR/data"
+RESULTS_DIR="$EXPERIMENT_DIR/results"
 
 source "$TOP_DIR/common.sh"
 
 # ── Validation-specific defaults ─────────────────────────────────────────────
+IMAGE="${SMARTWATTS_VALIDATION_GENERAL_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
 VALIDATION_PRE_STRESS=60
 VALIDATION_OBSERVATION=60
 VALIDATION_POLICY_SETTLE=10
@@ -86,11 +99,11 @@ _load_env() {
     _parse_idle_cpus
     _compute_masks
 
-    VALIDATION_WORKLOAD_CPU="${VALIDATION_WORKLOAD_CPU:-$WORKLOAD_CPU}"
-    VALIDATION_OBSERVER_CPU="${VALIDATION_OBSERVER_CPU:-$TARGET_CPU}"
-    VALIDATION_MASK="${VALIDATION_MASK:-11}"
+    VALIDATION_WORKLOAD_CPU="${SMARTWATTS_VALIDATION_GENERAL_WORKLOAD_CPU:-$WORKLOAD_CPU}"
+    VALIDATION_OBSERVER_CPU="${SMARTWATTS_VALIDATION_GENERAL_OBSERVER_CPU:-$TARGET_CPU}"
+    VALIDATION_MASK="${SMARTWATTS_VALIDATION_GENERAL_MASK:-11}"
     [[ "$VALIDATION_WORKLOAD_CPU" =~ ^[0-9]+$ ]] || {
-        echo "ERROR: VALIDATION_WORKLOAD_CPU must be a single integer"; exit 1;
+        echo "ERROR: SMARTWATTS_VALIDATION_GENERAL_WORKLOAD_CPU must be a single integer"; exit 1;
     }
     _read_hw_freq "$VALIDATION_WORKLOAD_CPU"
 
@@ -107,9 +120,9 @@ _load_env() {
         VALIDATION_WORKLOAD_ADJACENT="$VALIDATION_WORKLOAD_CPU"
     fi
 
-    VALIDATION_PRE_STRESS="${VALIDATION_PRE_STRESS:-60}"
-    VALIDATION_OBSERVATION="${VALIDATION_OBSERVATION:-60}"
-    VALIDATION_POLICY_SETTLE="${VALIDATION_POLICY_SETTLE:-10}"
+    VALIDATION_PRE_STRESS="${SMARTWATTS_VALIDATION_GENERAL_PRE_STRESS:-60}"
+    VALIDATION_OBSERVATION="${SMARTWATTS_VALIDATION_GENERAL_OBSERVATION:-60}"
+    VALIDATION_POLICY_SETTLE="${SMARTWATTS_VALIDATION_GENERAL_POLICY_SETTLE:-10}"
 }
 
 _estimate_minutes() {
@@ -370,7 +383,7 @@ _run_tag_plots() {
     local tag=$1
     shift
     local extra_args=("$@")
-    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
+    local data_dir="$DATA_DIR/${SYSTEM}/${tag}"
     [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping plots."; return; }
     echo "  Plotting $tag..."
 
@@ -420,7 +433,7 @@ _run_tag_plots() {
 
 _run_tag_extract() {
     local tag=$1
-    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
+    local data_dir="$DATA_DIR/${SYSTEM}/${tag}"
     [[ -d "$data_dir" ]] || { echo "  No data for $tag, skipping extraction."; return; }
     echo "  Extracting validation data for $tag..."
     _extract_validation_consumers "$data_dir" "$data_dir/extracted"
@@ -428,8 +441,8 @@ _run_tag_extract() {
 
 _curate_graphs() {
     local tag=$1
-    local src="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
-    local dst="$SCENARIO_DIR/results/${SYSTEM}/${tag}"
+    local src="$DATA_DIR/${SYSTEM}/${tag}"
+    local dst="$RESULTS_DIR/${SYSTEM}/${tag}"
     mkdir -p "$dst"
     for f in consumption_host.png consumption_consumer.png consumption_rapl.png consumption_validation.png; do
         [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
@@ -438,8 +451,8 @@ _curate_graphs() {
 
 _report_metrics() {
     local tag=$1
-    local data_dir="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
-    local results_dir="$SCENARIO_DIR/results/${SYSTEM}/${tag}"
+    local data_dir="$DATA_DIR/${SYSTEM}/${tag}"
+    local results_dir="$RESULTS_DIR/${SYSTEM}/${tag}"
     local validation_dir="$data_dir/validation"
     [[ -d "$validation_dir" ]] || return 0
     mkdir -p "$results_dir"
@@ -474,9 +487,113 @@ _report_metrics() {
     echo "  → Metrics saved to $results_dir/metrics"
 }
 
+# ─── Inference & results (offline) ───────────────────────────────────────────
+
+PYTHON="$TOP_DIR/venv/bin/python"
+[[ -x "$PYTHON" ]] || PYTHON=python3
+
+# infer --input <dir> [--output <dir> default formula-output]
+# Runs the formula (CSV replay) over a captured sensor-CSV folder.
+_infer_cmd() {
+    local input="" output="formula-output" config
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --input)  [[ $# -ge 2 ]] || { echo "ERROR: --input needs a value"; return 1; }; input="$2"; shift 2;;
+            --output) [[ $# -ge 2 ]] || { echo "ERROR: --output needs a value"; return 1; }; output="$2"; shift 2;;
+            *) echo "Unknown option: $1"; echo "Usage: $0 infer --input <dir> [--output <dir>]"; return 1;;
+        esac
+    done
+    [[ -n "$input" ]] || { echo "ERROR: --input is required"; return 1; }
+
+    config="$SCENARIO_DIR/config_smartwatts_csv_${SYSTEM}.json"
+    [[ -f "$config" ]] || config="$SCENARIO_DIR/config_smartwatts_csv.json"
+    [[ -f "$config" ]] || { echo "ERROR: no CSV formula config in $SCENARIO_DIR"; return 1; }
+
+    _run_formula_replay "$input" "$output" "$config" "$IMAGE"
+
+    # Co-locate run metadata so `result` is self-contained on one folder.
+    for meta in timestamps.csv manifest.csv tmp_pid.txt run_metadata.env config_smartwatts_csv.json; do
+        [[ -f "$input/$meta" ]] && cp "$input/$meta" "$output/$meta" 2>/dev/null || true
+    done
+    echo "  Inference done. Run  $0 result --output-dir \"$output\"  to compute metrics."
+}
+
+# result [--output-dir <dir> default formula-output]
+# Computes validation attribution metrics over inferred PowerReports.
+_result_cmd() {
+    local output_dir="formula-output" work validation_dir ts_csv
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --output-dir) [[ $# -ge 2 ]] || { echo "ERROR: --output-dir needs a value"; return 1; }; output_dir="$2"; shift 2;;
+            *) echo "Unknown option: $1"; echo "Usage: $0 result [--output-dir <dir>]"; return 1;;
+        esac
+    done
+    [[ -d "$output_dir" ]] || { echo "ERROR: output dir not found: $output_dir"; return 1; }
+    ts_csv="$output_dir/timestamps.csv"
+    [[ -f "$ts_csv" ]] || { echo "ERROR: $ts_csv not found (infer output lacks timestamps)"; return 1; }
+
+    work=$(mktemp -d)
+    trap "rm -rf '$work'" EXIT
+    cp "$ts_csv" "$work/timestamps.csv"
+
+    echo "=== Extracting from inferred PowerReports ($output_dir) ==="
+    SMARTWATTS_DATA_DIR="$output_dir" \
+    TIMESTAMPS_CSV="$ts_csv" \
+    OUTPUT_DIR="$work/extracted" \
+        "$SCRIPT_DIR/extract.sh"
+
+    _extract_validation_consumers "$work" "$work/extracted"
+
+    validation_dir="$work/validation"
+    if [[ -d "$validation_dir" ]] && ls "$validation_dir"/*.json >/dev/null 2>&1; then
+        echo "=== Computing validation attribution metrics ==="
+        {
+            echo "=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ==="
+            "$PYTHON" "$TOP_DIR/scripts/report_overhead.py" \
+                --no-timestamps \
+                --data-dir "$work" \
+                --input-dir "$validation_dir" \
+                --field consumer_consumption \
+                --total-field consumption \
+                --metrics percentage || true
+            echo ""
+            echo "=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ==="
+            "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+                --data-dir "$work" \
+                --input-dir "$validation_dir" \
+                --field consumer_consumption \
+                --reference consumption \
+                --metric relative_error || true
+            echo ""
+            echo "=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ==="
+            "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+                --data-dir "$work" \
+                --input-dir "$validation_dir" \
+                --field consumer_consumption \
+                --reference consumption \
+                --metric wape || true
+        } | tee "$output_dir/metrics"
+        echo "  → Metrics saved to $output_dir/metrics"
+    fi
+}
+
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
 _load_env
+
+if [[ "${1:-}" == "infer" ]]; then
+    shift
+    _infer_cmd "$@"
+    exit 0
+fi
+
+if [[ "${1:-}" == "result" ]]; then
+    shift
+    _result_cmd "$@"
+    exit 0
+fi
 
 if [[ "${1:-}" == "plot" ]]; then
     shift
@@ -503,7 +620,7 @@ if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
 fi
 
 echo "Archiving existing data and results..."
-_archive_all_existing "$SCENARIO_DIR"
+_archive_all_existing "$EXPERIMENT_DIR"
 
 _check_governor
 _check_isolcpus "$VALIDATION_WORKLOAD_CPU"
@@ -555,7 +672,7 @@ for tag in "${TAGS[@]}"; do
 
     _extract_validation_consumers "./data" "./extracted"
 
-    local_data="$SCENARIO_DIR/data/${SYSTEM}/${tag}"
+    local_data="$DATA_DIR/${SYSTEM}/${tag}"
     mkdir -p "$local_data"
     cp -r ./data/. "$local_data/"
     if [[ -d ./extracted ]]; then
@@ -574,7 +691,7 @@ for tag in "${TAGS[@]}"; do
     _report_metrics "$tag"
 
     echo "  → Results saved to $local_data"
-    echo "  → Curated results in $SCENARIO_DIR/results/${SYSTEM}/${tag}/"
+    echo "  → Curated results in $RESULTS_DIR/${SYSTEM}/${tag}/"
 done
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \

@@ -19,9 +19,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-SMARTWATTS_DATA_DIR="$SCRIPT_DIR/data"
-TIMESTAMPS_CSV="./data/timestamps.csv"
-OUTPUT_DIR="./extracted"
+# Overridable via env so the `result` command of the validation scripts can
+# run this against an inferred formula-output folder.
+SMARTWATTS_DATA_DIR="${SMARTWATTS_DATA_DIR:-$SCRIPT_DIR/data}"
+TIMESTAMPS_CSV="${TIMESTAMPS_CSV:-./data/timestamps.csv}"
+OUTPUT_DIR="${OUTPUT_DIR:-./extracted}"
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 

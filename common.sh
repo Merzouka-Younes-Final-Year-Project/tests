@@ -80,6 +80,29 @@ _read_hw_freq() {
     fi
 }
 
+# Read the available CPU frequency steps (from `cpupower frequency-info`) into
+# FREQS_AVAILABLE_MHZ (ascending, MHz), with FREQ_MIN_MHZ / FREQ_MAX_MHZ set to
+# the lowest/highest step. Errors out if they cannot be determined.
+_read_available_freqs() {
+    FREQS_AVAILABLE_MHZ=()
+    local line
+    line=$(cpupower frequency-info 2>/dev/null | sed -n 's/.*available frequency steps: *//p' | head -1)
+    [[ -n "$line" ]] || {
+        echo "ERROR: could not read 'available frequency steps' from cpupower frequency-info."
+        return 1
+    }
+    local freqs
+    freqs=$(echo "$line" | tr ',' '\n' | awk '
+        { v = $1 * 1; if ($2 == "GHz") v *= 1000; if (v > 0) printf "%d\n", v }' | sort -un)
+    [[ -n "$freqs" ]] || { echo "ERROR: no frequencies parsed from cpupower frequency-info"; return 1; }
+    while IFS= read -r f; do
+        FREQS_AVAILABLE_MHZ+=("$f")
+    done <<< "$freqs"
+    FREQ_MIN_MHZ="${FREQS_AVAILABLE_MHZ[0]}"
+    FREQ_MAX_MHZ="${FREQS_AVAILABLE_MHZ[${#FREQS_AVAILABLE_MHZ[@]}-1]}"
+    echo "  Available frequencies: ${FREQS_AVAILABLE_MHZ[*]} MHz"
+}
+
 # ─── Prerequisite checks ──────────────────────────────────────────────────────
 
 _check_isolcpus() {
@@ -350,31 +373,69 @@ _warmup() {
 
 # ─── Archive existing data / results ──────────────────────────────────────────
 
+# Archive an experiment base (data/ + results/, optionally under an
+# experiment/ subfolder) into <base>/archive/<timestamp>/. Supports both the
+# legacy layout (data/ + results/ directly under base) and the scenario layout
+# (data/ + results/ under base/experiment).
 _archive_all_existing() {
     local base=$1
-    local data_dir="${base}/data"
-    local results_dir="${base}/results"
-    local archive_dir="${base}/archive"
-
-    if [[ ! -d "$data_dir" && ! -d "$results_dir" ]]; then
-        return 0
-    fi
-
     local ts
     ts=$(date +%Y%m%d_%H%M%S)
-    local archive_base="${archive_dir}/${ts}"
+    local archive_base="${base}/archive/${ts}"
+    local archived=0
 
-    if [[ -d "$data_dir" ]]; then
-        mkdir -p "$archive_base"
-        mv "$data_dir" "${archive_base}/data"
-        echo "  Archived all data → ${archive_base}/data/"
+    _archive_dir() {
+        local dir=$1
+        local name=$2
+        if [[ -d "$dir" ]]; then
+            mkdir -p "$archive_base"
+            mv "$dir" "${archive_base}/${name}"
+            echo "  Archived all ${name} → ${archive_base}/${name}/"
+            archived=1
+        fi
+    }
+
+    # Scenario layout: everything under an experiment/ subfolder.
+    if [[ -d "${base}/experiment" ]]; then
+        _archive_dir "${base}/experiment/data" "data"
+        _archive_dir "${base}/experiment/results" "results"
     fi
 
-    if [[ -d "$results_dir" ]]; then
-        mkdir -p "$archive_base"
-        mv "$results_dir" "${archive_base}/results"
-        echo "  Archived all results → ${archive_base}/results/"
+    # Legacy layout: data/ + results/ directly under base.
+    _archive_dir "${base}/data" "data"
+    _archive_dir "${base}/results" "results"
+
+    if (( archived )); then
+        chown -R "${OWNER_USER:-$(id -un)}:${OWNER_GROUP:-$(id -gn)}" "${archive_base}" 2>/dev/null || true
     fi
+}
+
+# Run the SmartWatts formula image (CSV puller, offline replay) against a
+# captured sensor-CSV directory.
+#
+#   _run_formula_replay <input-dir> <output-dir> <config-file> <image>
+#
+# <input-dir> must contain the raw sensor CSVs the config expects
+# (rapl.csv, msr.csv, core.csv). Inferred PowerReports are written to
+# <output-dir> using the same per-scope directory layout as the live stack.
+_run_formula_replay() {
+    local input_dir=$1 output_dir=$2 config_file=$3 image=$4
+
+    [[ -d "$input_dir" ]] || { echo "ERROR: input dir not found: $input_dir"; return 1; }
+    [[ -f "$config_file" ]] || { echo "ERROR: formula config not found: $config_file"; return 1; }
+    [[ -n "$image" ]] || { echo "ERROR: no formula image specified"; return 1; }
+
+    mkdir -p "$output_dir"
+    chmod 777 "$output_dir"
+    rm -rf "$output_dir"/*
+
+    echo "=== Formula replay (${image}) ==="
+    docker run --rm --network host \
+        -v "$config_file:/config_smartwatts_csv.json:ro" \
+        -v "$input_dir:/data/input:ro" \
+        -v "$output_dir:/data/output" \
+        "$image" --config-file /config_smartwatts_csv.json
+    echo "  Replay done → $output_dir"
 }
 
 PID_RETRIEVAL=3

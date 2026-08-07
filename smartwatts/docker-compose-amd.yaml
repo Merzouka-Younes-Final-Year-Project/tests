@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
 
   smartwatts:
-    image: powerapi/smartwatts-formula
+    image: ${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}
     container_name: sw-formula
     network_mode: host
     depends_on:

@@ -18,6 +18,12 @@ set -euo pipefail
 # Usage:
 #   ./smartwatts/validation/chaos.sh <total_seconds>
 #   ./smartwatts/validation/chaos.sh --dry-run <total_seconds>
+#   ./smartwatts/validation/chaos.sh infer --input <dir> [--output <dir>]
+#                   Run the formula (inference) on a captured sensor-CSV folder
+#                   <dir>, writing PowerReports to --output (default: formula-output)
+#   ./smartwatts/validation/chaos.sh result [--output-dir <dir>]
+#                   Compute validation metrics on inferred PowerReports
+#                   (default: formula-output)
 #
 # Required .env variables:
 #   SYSTEM                       — hardware identifier (docker-compose-${SYSTEM}.yaml)
@@ -25,9 +31,10 @@ set -euo pipefail
 #   SMARTWATTS_VALIDATION_CHAOS_AVAILABLE_CPUS — CPUs to manipulate (no 0!)
 #
 # Optional .env variables:
+#   SMARTWATTS_VALIDATION_FORMULA_IMAGE           — shared formula image default (SMARTWATTS_VALIDATION_FORMULA_IMAGE)
 #   SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN          — phase length in seconds (default 30)
 #   SMARTWATTS_VALIDATION_CHAOS_VALIDATION_INTERVAL — inject [idle,busy] after K chaos phases (default 3)
-#   SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE      — formula image for replay (default powerapi/smartwatts-formula)
+#   SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE      — formula image override (default SMARTWATTS_VALIDATION_FORMULA_IMAGE)
 #   SMARTWATTS_VALIDATION_CHAOS_SEED               — seed override (default: script-level CHAOS_SEED)
 #
 # The orchestrator stays on CPU 0: 0 must not be in AVAILABLE_CPUS, and all
@@ -44,7 +51,7 @@ source "$TOP_DIR/common.sh"
 CHAOS_SEED=42
 CHAOS_PHASE_LEN="${SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN:-30}"
 CHAOS_VALIDATION_INTERVAL="${SMARTWATTS_VALIDATION_CHAOS_VALIDATION_INTERVAL:-3}"
-CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-powerapi/smartwatts-formula}"
+CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
 # Max core event set that still schedules with the NMI watchdog holding 1 GP
 # counter (see docs/issues.md). Per-SYSTEM, kept in sync with
 # docker-compose-${SYSTEM}.yaml. Names are perf-compatible (the feasibility
@@ -58,7 +65,9 @@ CHAOS_CORE_EVENTS_AMD="cycles,instructions,uops_retired,branches,cache-misses"
 CHAOS_CORE_EVENTS=""
 CHAOS_WORKER_MARGIN=5
 
-DATA_DIR="$SCENARIO_DIR/data"
+EXPERIMENT_DIR="$SCENARIO_DIR/experiment"
+DATA_DIR="$EXPERIMENT_DIR/data"
+RESULTS_DIR="$EXPERIMENT_DIR/results"
 PLAN_JSON="$DATA_DIR/plan.json"
 
 CHAOS_CPU_ARRAY=()
@@ -426,6 +435,59 @@ _cleanup() {
 cd "$TOP_DIR"
 _load_env
 
+# ─── Inference & results (offline) ───────────────────────────────────────────
+
+# infer --input <dir> [--output <dir> default formula-output]
+# Runs the formula (CSV replay) over a captured sensor-CSV folder.
+_infer_cmd() {
+    local input="" output="formula-output" config meta
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --input)  [[ $# -ge 2 ]] || { echo "ERROR: --input needs a value"; return 1; }; input="$2"; shift 2;;
+            --output) [[ $# -ge 2 ]] || { echo "ERROR: --output needs a value"; return 1; }; output="$2"; shift 2;;
+            *) echo "Unknown option: $1"; echo "Usage: $0 infer --input <dir> [--output <dir>]"; return 1;;
+        esac
+    done
+    [[ -n "$input" ]] || { echo "ERROR: --input is required"; return 1; }
+    config="$SCENARIO_DIR/config_smartwatts_csv_${SYSTEM}.json"
+    [[ -f "$config" ]] || config="$SCENARIO_DIR/config_smartwatts_csv.json"
+    _run_formula_replay "$input" "$output" "$config" "$CHAOS_FORMULA_IMAGE"
+    for meta in timestamps.csv manifest.csv plan.json run_metadata.env config_smartwatts_csv.json; do
+        [[ -f "$input/$meta" ]] && cp "$input/$meta" "$output/$meta" 2>/dev/null || true
+    done
+    echo "  Inference done. Run  $0 result --output-dir \"$output\"  to compute metrics."
+}
+
+# result [--output-dir <dir> default formula-output]
+# Computes validation metrics over inferred PowerReports.
+_result_cmd() {
+    local output_dir="formula-output"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --output-dir) [[ $# -ge 2 ]] || { echo "ERROR: --output-dir needs a value"; return 1; }; output_dir="$2"; shift 2;;
+            *) echo "Unknown option: $1"; echo "Usage: $0 result [--output-dir <dir>]"; return 1;;
+        esac
+    done
+    if [[ ! -d "$DATA_DIR/sensor-csv" ]] || [[ ! -f "$DATA_DIR/manifest.csv" ]]; then
+        echo "ERROR: no experiment data found at $DATA_DIR (missing sensor-csv/ or manifest.csv)."
+        echo "  Run  $0 <total_seconds>  first to capture data, or use extract-error.sh directly."
+        return 1
+    fi
+    "$SCENARIO_DIR/extract-error.sh" "$DATA_DIR" --output-folder "$output_dir" --results-dir "$RESULTS_DIR"
+}
+
+if [[ "${1:-}" == "infer" ]]; then
+    shift
+    _infer_cmd "$@"
+    exit 0
+fi
+
+if [[ "${1:-}" == "result" ]]; then
+    shift
+    _result_cmd "$@"
+    exit 0
+fi
+
 if [[ "${1:-}" == "--dry-run" ]]; then
     [[ $# -ge 2 ]] || { echo "Usage: $0 --dry-run <total_seconds>"; exit 1; }
     _generate_plan "$2" "$(mktemp)" --summary
@@ -440,7 +502,7 @@ if ! [[ "$TOTAL" =~ ^[0-9]+$ ]] || (( TOTAL < CHAOS_PHASE_LEN )); then
 fi
 
 echo "Archiving existing data and results..."
-_archive_all_existing "$SCENARIO_DIR"
+_archive_all_existing "$EXPERIMENT_DIR"
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  SmartWatts Chaos Experiment"
@@ -478,3 +540,4 @@ _CLEANED=1
 echo ""
 echo "Done. Data in $DATA_DIR"
 echo "Replay + validate:  ./smartwatts/validation/chaos/extract-error.sh $DATA_DIR"
+echo "Or run offline inference + metrics:  $0 infer --input <dir>   then   $0 result"

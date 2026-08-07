@@ -75,7 +75,7 @@ plots and metrics from existing data. Results land in
 |---|---|---|
 | `test.sh` | Core C-state experiment: stressor on `WORKLOAD_CPU`, C-states toggled on `IDLE_CPUS` | `start, stressor, disabled, enabled, stopped, post_stop` |
 | `formula.sh` | Multi-variant runner: full `test.sh` pipeline per config tag | (as `test.sh`) |
-| `validation/stable-mean-diff-freq.sh` | Attribution accuracy: all cores low → high → low frequency while workload core stays at min | `start, low1, high, low2, end` |
+| `validation/per-core-freq-error.sh` | Attribution error: all cores min → max → min frequency while workload core stays at min; per-phase cgroup-scope metrics | `start, low1, high, low2, end` |
 | `smt.sh` | SMT validation: 4 concurrent stressors (SMT pair vs 2 separate cores), cgroup-scope matched | `start, stressor_start, stressor_stop, end` |
 | `overhead.sh` | SmartWatts' own power: RAPL recorder before/after stack start, cgroups frozen | `start, enable, end` |
 | `validation/general.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired, idle baseline) | `start, stress_start, stress_stop, end` |
@@ -85,7 +85,7 @@ plots and metrics from existing data. Results land in
 ```bash
 ./smartwatts/test.sh 30          # 30 C-state experiments
 ./smartwatts/formula.sh 30       # 30 experiments per formula tag
-./smartwatts/validation/stable-mean-diff-freq.sh 30   # 30 attribution experiments
+./smartwatts/validation/per-core-freq-error.sh 30   # 30 attribution-error experiments
 ./smartwatts/smt.sh 30           # 30 SMT experiments
 ./smartwatts/overhead.sh 10      # 10 overhead measurements
 ./smartwatts/validation/general.sh 20    # 20 validation experiments
