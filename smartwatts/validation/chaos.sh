@@ -433,6 +433,7 @@ _cleanup() {
 
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
+ORIG_PWD="$(pwd)"
 cd "$TOP_DIR"
 _load_env
 
@@ -450,6 +451,8 @@ _infer_cmd() {
         esac
     done
     [[ -n "$input" ]] || { echo "ERROR: --input is required"; return 1; }
+    [[ "$input" == /* ]] || input="$ORIG_PWD/$input"
+    [[ "$output" == /* ]] || output="$ORIG_PWD/$output"
     config="$SCENARIO_DIR/config_smartwatts_csv_${SYSTEM}.json"
     [[ -f "$config" ]] || config="$SCENARIO_DIR/config_smartwatts_csv.json"
     _run_formula_replay "$input" "$output" "$config" "$CHAOS_FORMULA_IMAGE"
@@ -469,6 +472,7 @@ _result_cmd() {
             *) echo "Unknown option: $1"; echo "Usage: $0 result [--output-dir <dir>]"; return 1;;
         esac
     done
+    [[ "$output_dir" == /* ]] || output_dir="$ORIG_PWD/$output_dir"
     if [[ ! -d "$DATA_DIR/sensor-csv" ]] || [[ ! -f "$DATA_DIR/manifest.csv" ]]; then
         echo "ERROR: no experiment data found at $DATA_DIR (missing sensor-csv/ or manifest.csv)."
         echo "  Run  $0 <total_seconds>  first to capture data, or use extract-error.sh directly."
