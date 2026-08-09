@@ -1,22 +1,124 @@
 === Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ===
-Experiment 4: overhead=1125.75%  (n=44)
-Experiment 9: overhead=960.63%  (n=41)
+Experiment 4: overhead=1015.45%  (n=44)
+Experiment 9: overhead=939.16%  (n=46)
+Experiment 14: overhead=1130.77%  (n=46)
+Experiment 19: overhead=959.82%  (n=42)
+Warning: experiment 24 has no valid records, skipping
+Warning: experiment 29 has no valid records, skipping
+Warning: experiment 34 has no valid records, skipping
+Warning: experiment 39 has no valid records, skipping
+Warning: experiment 44 has no valid records, skipping
+Warning: experiment 49 has no valid records, skipping
+Warning: experiment 54 has no valid records, skipping
+Warning: experiment 59 has no valid records, skipping
+Warning: experiment 64 has no valid records, skipping
+Warning: experiment 69 has no valid records, skipping
+Warning: experiment 74 has no valid records, skipping
+Warning: experiment 79 has no valid records, skipping
+Warning: experiment 84 has no valid records, skipping
+Warning: experiment 89 has no valid records, skipping
+Warning: experiment 94 has no valid records, skipping
+Warning: experiment 99 has no valid records, skipping
+Warning: experiment 104 has no valid records, skipping
+Warning: experiment 109 has no valid records, skipping
+Warning: experiment 114 has no valid records, skipping
+Warning: experiment 119 has no valid records, skipping
+Warning: experiment 124 has no valid records, skipping
+Warning: experiment 129 has no valid records, skipping
+Warning: experiment 134 has no valid records, skipping
+Warning: experiment 139 has no valid records, skipping
+Warning: experiment 144 has no valid records, skipping
+Warning: experiment 149 has no valid records, skipping
+Warning: experiment 154 has no valid records, skipping
+Warning: experiment 159 has no valid records, skipping
+Warning: experiment 164 has no valid records, skipping
+Warning: experiment 169 has no valid records, skipping
+Warning: experiment 174 has no valid records, skipping
+Warning: experiment 179 has no valid records, skipping
 
---- Aggregate Results (2 experiments) ---
-Mean overhead: 1043.19%
+--- Aggregate Results (4 experiments) ---
+Mean overhead: 1011.30%
 
 === Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ===
-Experiment 4: relative_error=-1025.75%  mape=1025.75%  (n=43)
-Experiment 9: relative_error=-860.63%  mape=860.63%  (n=41)
+Experiment 4: relative_error=-915.45%  mape=915.45%  (n=44)
+Experiment 9: relative_error=-839.16%  mape=839.16%  (n=46)
+Experiment 14: relative_error=-1030.77%  mape=1030.77%  (n=46)
+Experiment 19: relative_error=-859.82%  mape=859.82%  (n=42)
+Warning: experiment 24 has no valid records, skipping
+Warning: experiment 29 has no valid records, skipping
+Warning: experiment 34 has no valid records, skipping
+Warning: experiment 39 has no valid records, skipping
+Warning: experiment 44 has no valid records, skipping
+Warning: experiment 49 has no valid records, skipping
+Warning: experiment 54 has no valid records, skipping
+Warning: experiment 59 has no valid records, skipping
+Warning: experiment 64 has no valid records, skipping
+Warning: experiment 69 has no valid records, skipping
+Warning: experiment 74 has no valid records, skipping
+Warning: experiment 79 has no valid records, skipping
+Warning: experiment 84 has no valid records, skipping
+Warning: experiment 89 has no valid records, skipping
+Warning: experiment 94 has no valid records, skipping
+Warning: experiment 99 has no valid records, skipping
+Warning: experiment 104 has no valid records, skipping
+Warning: experiment 109 has no valid records, skipping
+Warning: experiment 114 has no valid records, skipping
+Warning: experiment 119 has no valid records, skipping
+Warning: experiment 124 has no valid records, skipping
+Warning: experiment 129 has no valid records, skipping
+Warning: experiment 134 has no valid records, skipping
+Warning: experiment 139 has no valid records, skipping
+Warning: experiment 144 has no valid records, skipping
+Warning: experiment 149 has no valid records, skipping
+Warning: experiment 154 has no valid records, skipping
+Warning: experiment 159 has no valid records, skipping
+Warning: experiment 164 has no valid records, skipping
+Warning: experiment 169 has no valid records, skipping
+Warning: experiment 174 has no valid records, skipping
+Warning: experiment 179 has no valid records, skipping
 
---- Aggregate Results (2 experiments) ---
-Average signed relative_error: -943.19%
-Average MAPE: 943.19%
+--- Aggregate Results (4 experiments) ---
+Average signed relative_error: -911.30%
+Average MAPE: 911.30%
 
 === WAPE (Weighted Absolute Percentage Error, via report_error.py) ===
-Experiment 4: wape=1036.56%  (n=44)
-Experiment 9: wape=908.17%  (n=41)
+Experiment 4: wape=1040.45%  (n=44)
+Experiment 9: wape=886.67%  (n=46)
+Experiment 14: wape=943.65%  (n=46)
+Experiment 19: wape=871.35%  (n=42)
+Warning: experiment 24 has no valid records, skipping
+Warning: experiment 29 has no valid records, skipping
+Warning: experiment 34 has no valid records, skipping
+Warning: experiment 39 has no valid records, skipping
+Warning: experiment 44 has no valid records, skipping
+Warning: experiment 49 has no valid records, skipping
+Warning: experiment 54 has no valid records, skipping
+Warning: experiment 59 has no valid records, skipping
+Warning: experiment 64 has no valid records, skipping
+Warning: experiment 69 has no valid records, skipping
+Warning: experiment 74 has no valid records, skipping
+Warning: experiment 79 has no valid records, skipping
+Warning: experiment 84 has no valid records, skipping
+Warning: experiment 89 has no valid records, skipping
+Warning: experiment 94 has no valid records, skipping
+Warning: experiment 99 has no valid records, skipping
+Warning: experiment 104 has no valid records, skipping
+Warning: experiment 109 has no valid records, skipping
+Warning: experiment 114 has no valid records, skipping
+Warning: experiment 119 has no valid records, skipping
+Warning: experiment 124 has no valid records, skipping
+Warning: experiment 129 has no valid records, skipping
+Warning: experiment 134 has no valid records, skipping
+Warning: experiment 139 has no valid records, skipping
+Warning: experiment 144 has no valid records, skipping
+Warning: experiment 149 has no valid records, skipping
+Warning: experiment 154 has no valid records, skipping
+Warning: experiment 159 has no valid records, skipping
+Warning: experiment 164 has no valid records, skipping
+Warning: experiment 169 has no valid records, skipping
+Warning: experiment 174 has no valid records, skipping
+Warning: experiment 179 has no valid records, skipping
 
---- Aggregate Results (2 experiments) ---
-WAPE (grand total): 971.51%
-WAPE (average per-experiment): 972.37%
+--- Aggregate Results (4 experiments) ---
+WAPE (grand total): 933.94%
+WAPE (average per-experiment): 935.53%
