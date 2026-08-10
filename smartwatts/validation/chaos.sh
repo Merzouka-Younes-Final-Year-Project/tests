@@ -34,7 +34,7 @@ set -euo pipefail
 #
 # Tag naming: the output folder tag is the last segment of the image reference
 # after splitting on '/' and ':' (vmerv/smartwatts:xgboost → xgboost).
-# Without an explicit image list, the .env scenario formula image is used.
+# Without an explicit image list, the script's default INFER_IMAGES array is used.
 # --system selects the experiment/<sys>/ data+results tree (default: .env SYSTEM).
 #
 # Required .env variables:
@@ -43,10 +43,8 @@ set -euo pipefail
 #   SMARTWATTS_VALIDATION_CHAOS_AVAILABLE_CPUS — CPUs to manipulate (no 0!)
 #
 # Optional .env variables:
-#   SMARTWATTS_VALIDATION_FORMULA_IMAGE           — shared formula image default (SMARTWATTS_VALIDATION_FORMULA_IMAGE)
 #   SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN          — phase length in seconds (default 30)
 #   SMARTWATTS_VALIDATION_CHAOS_VALIDATION_INTERVAL — inject [idle,busy] after K chaos phases (default 3)
-#   SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE      — formula image override (default SMARTWATTS_VALIDATION_FORMULA_IMAGE)
 #   SMARTWATTS_VALIDATION_CHAOS_SEED               — seed override (default: script-level CHAOS_SEED)
 #
 # The orchestrator stays on CPU 0: 0 must not be in AVAILABLE_CPUS, and all
@@ -88,7 +86,10 @@ PHASE_PIDS=()
 _CLEANED=0
 
 # Formula images used by infer/result/all when none are given on the CLI.
-INFER_IMAGES=()
+INFER_IMAGES=(
+    "vmerv/smartwatts:xgboost"
+    "vmerv/smartwatts:v1"
+)
 
 # ─── Environment ──────────────────────────────────────────────────────────────
 
@@ -142,10 +143,6 @@ _load_env() {
     done
 
     CHAOS_SEED="${SMARTWATTS_VALIDATION_CHAOS_SEED:-$CHAOS_SEED}"
-
-    # Resolved after sourcing .env so SMARTWATTS_VALIDATION_* overrides win.
-    CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
-    INFER_IMAGES=("$CHAOS_FORMULA_IMAGE")
 
     _compute_masks
     _read_hw_freq "${CHAOS_CPU_ARRAY[0]}"
@@ -438,7 +435,7 @@ _write_metadata() {
         printf 'PHASE_LEN=%s\n' "$CHAOS_PHASE_LEN"
         printf 'VALIDATION_INTERVAL=%s\n' "$CHAOS_VALIDATION_INTERVAL"
         printf 'TOTAL_SECONDS=%s\n' "$total"
-        printf 'FORMULA_IMAGE=%s\n' "$CHAOS_FORMULA_IMAGE"
+        printf 'FORMULA_IMAGES=%s\n' "$(IFS=,; echo "${INFER_IMAGES[*]}")"
     } > "$DATA_DIR/run_metadata.env"
 }
 
@@ -631,8 +628,10 @@ _all_cmd() {
         return 1
     fi
     _run_collection "$total" || return 1
-    _infer_cmd "${images[@]}" || return 1
-    _result_cmd "${images[@]}"
+    local rc=0
+    _infer_cmd "${images[@]}" || rc=1
+    _result_cmd "${images[@]}" || rc=1
+    return $rc
 }
 
 # ─── Dispatch ────────────────────────────────────────────────────────────────

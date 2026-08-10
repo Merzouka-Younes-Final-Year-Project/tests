@@ -66,11 +66,11 @@ def load_powerreport(path):
 
 
 def consumer_powerreports(formula_output):
-    """All PowerReport.csv under formula-output except rapl/global targets."""
+    """All PowerReport.csv under formula-output except rapl/global/idle targets."""
     files = []
     for p in glob.glob(os.path.join(formula_output, "**", "PowerReport.csv"), recursive=True):
         base = os.path.dirname(p)
-        if "rapl" in base or "global" in base:
+        if "rapl" in base or "global" in base or "idle" in base:
             continue
         files.append(p)
     return files

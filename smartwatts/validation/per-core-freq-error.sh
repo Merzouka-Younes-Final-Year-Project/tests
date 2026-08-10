@@ -38,7 +38,7 @@ set -euo pipefail
 #
 # Tag naming: the output folder tag is the last segment of the image reference
 # after splitting on '/' and ':' (vmerv/smartwatts:xgboost → xgboost).
-# Without an explicit image list, the .env scenario formula image is used.
+# Without an explicit image list, the script's default INFER_IMAGES array is used.
 # --system selects the experiment/<sys>/ data+results tree (default: .env SYSTEM).
 #
 # Required .env variables:
@@ -51,8 +51,6 @@ set -euo pipefail
 #   SMARTWATTS_VALIDATION_PER_CORE_FREQ_SETTLE     — workload run per phase (s, default 60)
 #   SMARTWATTS_VALIDATION_PER_CORE_FREQ_PRE_WAIT   — wait before each phase (s, default 30)
 #   SMARTWATTS_VALIDATION_PER_CORE_FREQ_POST_WAIT  — wait after each phase (s, default 30)
-#   SMARTWATTS_VALIDATION_PER_CORE_FREQ_IMAGE      — formula image override
-#   SMARTWATTS_VALIDATION_FORMULA_IMAGE            — shared formula image default
 # ─────────────────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -81,7 +79,10 @@ FREQ_MIN_MHZ=""
 FREQ_MAX_MHZ=""
 
 # Formula images used by infer/result/all when none are given on the CLI.
-INFER_IMAGES=()
+INFER_IMAGES=(
+    "vmerv/smartwatts:xgboost"
+    "vmerv/smartwatts:v1"
+)
 _CLEANED=0
 
 # ─── Load .env ────────────────────────────────────────────────────────────────
@@ -107,9 +108,6 @@ _load_env() {
 
     _populate_online_cpus
     _read_available_freqs
-
-    PER_CORE_FREQ_IMAGE="${SMARTWATTS_VALIDATION_PER_CORE_FREQ_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
-    INFER_IMAGES=("$PER_CORE_FREQ_IMAGE")
 }
 
 _populate_online_cpus() {
@@ -414,8 +412,10 @@ _all_cmd() {
     local images=("${_REST[@]:1}")
     [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
     _run_collection "$n" || return 1
-    _infer_cmd "${images[@]}" || return 1
-    _result_cmd "${images[@]}"
+    local rc=0
+    _infer_cmd "${images[@]}" || rc=1
+    _result_cmd "${images[@]}" || rc=1
+    return $rc
 }
 
 # ─── Plotting ─────────────────────────────────────────────────────────────────

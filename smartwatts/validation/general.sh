@@ -25,7 +25,7 @@ set -euo pipefail
 #
 # Tag naming: the output folder tag is the last segment of the image reference
 # after splitting on '/' and ':' (vmerv/smartwatts:xgboost → xgboost).
-# Without an explicit image list, the .env scenario formula image is used.
+# Without an explicit image list, the script's default INFER_IMAGES array is used.
 # --system selects the experiment/<sys>/ data+results tree (default: .env SYSTEM).
 #
 # Required .env variables:
@@ -35,7 +35,6 @@ set -euo pipefail
 #   IRQ_CPU           — IRQ sink CPU
 #
 # Optional .env variables:
-#   SMARTWATTS_VALIDATION_FORMULA_IMAGE          — shared formula image for inference
 #   SMARTWATTS_VALIDATION_GENERAL_WORKLOAD_CPU   — CPU for the validation stressor (default: WORKLOAD_CPU)
 #   SMARTWATTS_VALIDATION_GENERAL_OBSERVER_CPU   — observer CPU (default: TARGET_CPU)
 #   SMARTWATTS_VALIDATION_GENERAL_MASK           — workqueue cpumask (default: 11)
@@ -68,7 +67,10 @@ ESSENTIAL_CGROUPS=(
 )
 
 # Formula images used by infer/result/all when none are given on the CLI.
-INFER_IMAGES=()
+INFER_IMAGES=(
+    "vmerv/smartwatts:xgboost"
+    "vmerv/smartwatts:v1"
+)
 _CLEANED=0
 
 # ─── SmartWatts lifecycle ────────────────────────────────────────────────────
@@ -133,9 +135,6 @@ _load_env() {
     VALIDATION_PRE_STRESS="${SMARTWATTS_VALIDATION_GENERAL_PRE_STRESS:-60}"
     VALIDATION_OBSERVATION="${SMARTWATTS_VALIDATION_GENERAL_OBSERVATION:-60}"
     VALIDATION_POLICY_SETTLE="${SMARTWATTS_VALIDATION_GENERAL_POLICY_SETTLE:-10}"
-
-    GENERAL_IMAGE="${SMARTWATTS_VALIDATION_GENERAL_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
-    INFER_IMAGES=("$GENERAL_IMAGE")
 }
 
 _estimate_minutes() {
@@ -756,8 +755,10 @@ _all_cmd() {
     local images=("${_REST[@]:1}")
     [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
     _run_collection "$n" || return 1
-    _infer_cmd "${images[@]}" || return 1
-    _result_cmd "${images[@]}"
+    local rc=0
+    _infer_cmd "${images[@]}" || rc=1
+    _result_cmd "${images[@]}" || rc=1
+    return $rc
 }
 
 # ─── Dispatch ────────────────────────────────────────────────────────────────

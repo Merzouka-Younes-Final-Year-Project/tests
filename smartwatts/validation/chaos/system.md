@@ -267,7 +267,7 @@ For a new system, create/edit these, all keyed on its `SYSTEM` id:
      must be online. Pick topology-aware (e.g. one thread per physical core,
      excluding housekeeping/IRQ CPUs). AMD host uses `2-3,6-7`.
    - `SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN` / `..._VALIDATION_INTERVAL` /
-     `..._FORMULA_IMAGE` / `..._SEED` — optional, defaults in `chaos.sh`;
+      `..._SEED` — optional, defaults in `chaos.sh`;
    - `WORKLOAD_CPU`, `IDLE_CPUS`, `IRQ_CPU`, `FREQUENCY` — consumed by
      `common.sh` helpers (`_reduce_noise` locks `WORKLOAD_CPU` at
      `FREQUENCY`, pins IRQs to `IRQ_CPU`, etc.); set consistently with the
@@ -314,8 +314,9 @@ On the new server, in order:
    `experiment/<SYSTEM>/data/<tag>/` PowerReports from the captured CSVs, and
    `result` yields attribution ratio / relative error / WAPE plus a plot under
    `experiment/<SYSTEM>/results/<tag>/`. If the stock
-   `powerapi/smartwatts-formula` image cannot read the CSVs, set
-   `SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE` to a local build.
+   `powerapi/smartwatts-formula` image cannot read the CSVs, pass the image on
+   the CLI (`chaos.sh infer myregistry/smartwatts:v2`) or change the script's
+   `INFER_IMAGES` default.
 8. **Record the host** — fill a row in the registry (§8) with the evidence.
 
 ## 7. Run

@@ -9,6 +9,9 @@
 #
 #   docker compose --profile replay -f docker-compose-amd.yaml up formula-csv
 #
+# NOTE: the formula image here is the stock replay default; the offline `infer`
+# command (chaos.sh infer [images...]) replays against the script's INFER_IMAGES
+# defaults and is the recommended path.
 # NOTE: the sensor refuses to overwrite existing CSVs (O_EXCL), so sensor-csv/
 # must be cleaned before each capture (chaos.sh does this). The data/
 # subdirectories are created with 777 permissions by chaos.sh before `up -d`;
@@ -79,7 +82,7 @@ services:
     restart: unless-stopped
 
   formula-csv:
-    image: ${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-powerapi/smartwatts-formula}
+    image: powerapi/smartwatts-formula
     container_name: sw-chaos-formula-csv
     profiles: ["replay"]
     network_mode: host

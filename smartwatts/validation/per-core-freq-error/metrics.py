@@ -51,12 +51,25 @@ def load_power(path, start=None, stop=None):
 
 
 def phase_power_file(output_dir, scope):
+    """Locate a scope's PowerReport.csv, tolerating layout changes.
+
+    The scope (e.g. docker-<hash>.scope) may sit at different cgroup paths
+    across formula images (v1: sensor-/stress.slice/stress-ng.slice/<scope>;
+    xgboost/global-mode: sensor-/system.slice/<scope>). Search the whole output
+    dir for a directory named exactly <scope> containing PowerReport.csv, and
+    fall back to the historical stress.slice path.
+    """
     if not scope:
         return None
-    path = os.path.join(
+    for root, dirs, files in os.walk(output_dir):
+        if "PowerReport.csv" not in files:
+            continue
+        if os.path.basename(root) == scope:
+            return os.path.join(root, "PowerReport.csv")
+    legacy = os.path.join(
         output_dir, "sensor-", "stress.slice", "stress-ng.slice", scope, "PowerReport.csv"
     )
-    return path if os.path.isfile(path) else None
+    return legacy if os.path.isfile(legacy) else None
 
 
 def fmt(v):

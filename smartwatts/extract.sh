@@ -11,7 +11,8 @@
 #
 # Expects:
 #   - $SCRIPT_DIR/data/sensor-rapl/PowerReport.csv  (used for host reference)
-#   - $SCRIPT_DIR/data/sensor-/stress.slice/stress-ng.slice/*/PowerReport.csv
+#   - $SCRIPT_DIR/data/sensor-*/stress.slice/*/PowerReport.csv   (consumers, e.g.
+#     stress-ng docker scopes; sensor-idle is excluded)
 #   - ./data/timestamps.csv
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -110,11 +111,16 @@ mkdir -p "$OUTPUT_DIR"/{host,rapl,consumer}
 RAPL_CSV="$SMARTWATTS_DATA_DIR/sensor-rapl/PowerReport.csv"
 
 # Stress-ng: multiple cgroup scope dirs can accumulate (e.g. docker-<hash>.scope).
-# Collect ALL matching files and concatenate them so no data is missed.
+# Collect ALL matching files and concatenate them so no data is missed. Match any
+# PowerReport whose parent is a cgroup scope dir (basename *.scope) under a
+# stress.slice path — robust to layout changes — and exclude the idle/global/rapl
+# sensor targets and the slice-aggregate PowerReports so only real consumers are
+# summed.
 STRESS_CSV_FILES=()
 while IFS= read -r -d '' f; do
+    [[ "$(basename "$(dirname "$f")")" == *.scope ]] || continue
     STRESS_CSV_FILES+=("$f")
-done < <(find "$SMARTWATTS_DATA_DIR" -path "*/stress.slice/stress-ng.slice/*/PowerReport.csv" -print0 2>/dev/null)
+done < <(find "$SMARTWATTS_DATA_DIR" -path "*/stress.slice/*" -name PowerReport.csv -not -path "*/sensor-idle/*" -print0 2>/dev/null)
 
 STRESS_CSV=""
 if [[ ${#STRESS_CSV_FILES[@]} -gt 0 ]]; then

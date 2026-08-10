@@ -85,7 +85,7 @@ RESULTS_DIR="${RESULTS_DIR:-$RUN_DIR/results}"
 # ─── Formula replay (optional) ────────────────────────────────────────────────
 
 if (( REPLAY )); then
-    CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
+    CHAOS_FORMULA_IMAGE="powerapi/smartwatts-formula"
     [[ -f "$RUN_DIR/config_smartwatts_csv.json" ]] || {
         echo "ERROR: $RUN_DIR/config_smartwatts_csv.json not found (needed for replay)"
         exit 1
