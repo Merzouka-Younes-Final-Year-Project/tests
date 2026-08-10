@@ -11,16 +11,18 @@ Most of the pipeline is shared and host-independent:
 
 - `validation/chaos.sh` — the runner (seeded-random multi-phase experiment)
 - `validation/chaos/gen_plan.py` — phase-plan generator
-- `validation/chaos/extract-error.sh` + `extract_error.py` — post-hoc replay
-  and error metrics
-- `validation/chaos/data/` — output (sensor-csv, formula-output, manifest,
-  timestamps, metadata)
+- `validation/chaos/extract-error.sh` + `extract_error.py` — post-hoc error
+  metrics (wired up as the scenario's `result` hook)
+- `validation/chaos/experiment/<SYSTEM>/data/` — collected sensor CSVs
+  (sensor-csv/, manifest, timestamps, run metadata) plus per-image inference
+  output (`<tag>/`), and `experiment/<SYSTEM>/results/<tag>/` for curated
+  graphs + metrics
 
 What is per-host (all keyed on the `SYSTEM` id from `.env`):
 
 | Artifact | Purpose |
 |---|---|
-| `validation/chaos/docker-compose-${SYSTEM}.yaml` | hwpc-sensor command (events, CSV output) + formula replay service |
+| `validation/chaos/docker-compose-${SYSTEM}.yaml` | hwpc-sensor command (events, CSV output); formula under `profiles: ["replay"]` (optional, see below) |
 | `validation/chaos/config_smartwatts_csv_${SYSTEM}.json` | formula config; `cpu-base-freq` is host-specific |
 | `CHAOS_CORE_EVENTS_${SYSTEM}` constant + selection branch in `validation/chaos.sh` | core event group for the perf feasibility check (must match the compose file) |
 | `.env` | `SYSTEM`, `SMARTWATTS_VALIDATION_CHAOS_AVAILABLE_CPUS`, plus `WORKLOAD_CPU`, `IDLE_CPUS`, `IRQ_CPU`, `FREQUENCY` consumed by `common.sh` helpers |
@@ -228,26 +230,29 @@ For a new system, create/edit these, all keyed on its `SYSTEM` id:
 
 1. **`docker-compose-${SYSTEM}.yaml`** — sensor service (core group from §3
    with the **maximal** event set, plus rapl/msr groups covering **every
-   exposed RAPL domain and MSR** per §4, CSV output to `./data/sensor-csv`,
-   O_EXCL so the directory must be cleaned before capture — `chaos.sh` does
-   this) plus a
-   `formula-csv` service under `profiles: ["replay"]` mounting
-   `config_smartwatts_csv_${SYSTEM}.json` (replay only, since the formula's
-   CSV puller is non-streaming). The `data/` subdirectories are created with
-   777 permissions by `chaos.sh` before `up -d`; docker must not recreate
-   them. Start with `docker-compose-intel.yaml` or `docker-compose-amd.yaml`
-   as the template.
+   exposed RAPL domain and MSR** per §4, CSV output to
+   `./experiment/${SYSTEM}/data/sensor-csv`, O_EXCL so the directory must be
+   cleaned before capture — `chaos.sh` does this). A `formula-csv` service
+   under `profiles: ["replay"]` mounting `config_smartwatts_csv_${SYSTEM}.json`
+   is kept for manual `docker compose --profile replay ... up formula-csv`
+   runs, but the `infer`/`all` commands replay through plain `docker run`
+   instead (see below). The `data/` subdirectories are created with 777
+   permissions by `chaos.sh` before `up -d`; docker must not recreate them.
+   Start with `docker-compose-intel.yaml` or `docker-compose-amd.yaml` as the
+   template.
 2. **`config_smartwatts_csv_${SYSTEM}.json`** — the csv-in/csv-out formula
    config (`/data/input/{rapl,msr,core}.csv` → PowerReport + FormulaReport in
    `/data/output`). Host-specific fields:
    - **`cpu-base-freq`** — the CPU's base frequency in MHz (Intel 2100, AMD
      3600). A wrong value biases the formula's power model.
    - **`disable-dram-formula`** — per §4.
-   **Naming pitfall:** `chaos.sh` copies
-   `config_smartwatts_csv_${SYSTEM}.json` into the run's `data/` directory;
-   if that file is missing (typo), the copy **silently falls back to the
-   Intel config** (`cpu-base-freq: 2100`) — follow the naming exactly and
-   check `data/config_smartwatts_csv.json` after a run.
+   **Naming pitfall:** `_init_dirs` copies
+   `config_smartwatts_csv_${SYSTEM}.json` into
+   `experiment/<SYSTEM>/data/config_smartwatts_csv.json` and **silently falls
+   back to the generic `config_smartwatts_csv.json`** (Intel, `cpu-base-freq:
+   2100`) when the `_${SYSTEM}` variant is missing — follow the naming exactly
+   and check the copied file's `cpu-base-freq` after a run. (The `infer`
+   replay path likewise uses `_csv_config`, preferring `_${SYSTEM}`.)
 3. **`validation/chaos.sh`** — add a `CHAOS_CORE_EVENTS_${SYSTEM}` constant
    with the *perf-compatible* event string from §3.1, and extend the
    selection branch (currently a hardcoded `if [[ "$SYSTEM" == "amd" ]]` →
@@ -294,18 +299,23 @@ On the new server, in order:
 5. **Repeatability spot-check** — run `--dry-run` twice with the same seed;
    the plan must be identical (per host, since the frequency pool is recorded
    in `run_metadata.env`).
-6. **Short live run** — `./smartwatts/validation/chaos.sh 90`; verify
-   afterwards: `data/sensor-csv/{rapl,msr,core}.csv` non-empty,
-   `data/manifest.csv` one row per (phase, CPU) with sane timestamps,
-   `data/timestamps.csv` phase boundaries (end ≈ start + phase_len + worker
-   margin), `data/run_metadata.env` records seed / CPU list / freq pool, and
-   `data/config_smartwatts_csv.json` has the right `cpu-base-freq` (§5).
+6. **Short live run** — `./smartwatts/validation/chaos.sh collect 90`; verify
+   afterwards: `experiment/<SYSTEM>/data/sensor-csv/{rapl,msr,core}.csv`
+   non-empty, `experiment/<SYSTEM>/data/manifest.csv` one row per (phase, CPU)
+   with sane timestamps, `experiment/<SYSTEM>/data/timestamps.csv` phase
+   boundaries (end ≈ start + phase_len + worker margin),
+   `experiment/<SYSTEM>/data/run_metadata.env` records seed / CPU list / freq
+   pool, and `experiment/<SYSTEM>/data/config_smartwatts_csv.json` (copied by
+   `collect`) has the right `cpu-base-freq` (§5).
 7. **Replay + metrics** —
-   `./smartwatts/validation/chaos/extract-error.sh <run-dir> --replay`: the
-   formula produces `formula-output/` PowerReports from the captured CSVs,
-   and the validation windows yield attribution ratio / relative error / WAPE
-   plus a plot. If the stock `powerapi/smartwatts-formula` image cannot read
-   the CSVs, set `SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE` to a local build.
+   `./smartwatts/validation/chaos.sh infer` then
+   `./smartwatts/validation/chaos.sh result` (or `... all <t>` for the whole
+   collect→infer→result chain): the formula produces
+   `experiment/<SYSTEM>/data/<tag>/` PowerReports from the captured CSVs, and
+   `result` yields attribution ratio / relative error / WAPE plus a plot under
+   `experiment/<SYSTEM>/results/<tag>/`. If the stock
+   `powerapi/smartwatts-formula` image cannot read the CSVs, set
+   `SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE` to a local build.
 8. **Record the host** — fill a row in the registry (§8) with the evidence.
 
 ## 7. Run
@@ -316,18 +326,21 @@ From `tests/`:
 # preview the seeded phase plan without touching the host
 ./smartwatts/validation/chaos.sh --dry-run 300
 
-# short live smoke test
-./smartwatts/validation/chaos.sh 90
+# short live smoke test (sensor CSV capture only)
+./smartwatts/validation/chaos.sh collect 90
 
-# full run (data collection only; formula replay happens afterwards)
-./smartwatts/validation/chaos.sh 300
+# full run: collect + formula replay + error metrics (archives previous run)
+./smartwatts/validation/chaos.sh all 300
 
-# post-hoc formula replay + error metrics on the saved run
-./smartwatts/validation/chaos/extract-error.sh smartwatts/validation/chaos/data --replay
+# or stepwise: capture, then replay per image, then compute metrics
+./smartwatts/validation/chaos.sh collect 300
+./smartwatts/validation/chaos.sh infer vmerv/smartwatts:xgboost
+./smartwatts/validation/chaos.sh result vmerv/smartwatts:xgboost
 ```
 
-The live run needs `sudo` (sudo creds are cached via `sudo -v` at startup)
-and `perf` for the feasibility check.
+`collect` needs `sudo` (sudo creds are cached via `sudo -v` at startup) and
+`perf` for the feasibility check. `infer`/`result`/`all` are fully offline and
+run their formula containers on `experiment/<SYSTEM>/data/<tag>/`.
 
 ## 8. Per-host registry
 

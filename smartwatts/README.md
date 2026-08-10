@@ -71,11 +71,19 @@ plots and metrics from existing data. Results land in
 `<script>/data/{SYSTEM}/{tag}/` (full dataset) and
 `<script>/results/{SYSTEM}/{tag}/` (curated plots + metrics).
 
+The `validation/*.sh` scripts split collection from offline inference:
+`collect <N>` only captures sensor CSVs, `infer [images...]` replays them
+through the formula into `data/<SYSTEM>/<tag>/`, and `result`/`plot` compute
+metrics/plots into `results/<SYSTEM>/<tag>/`. `all <N>` chains all four steps
+and archives any previous run (`--no-archive` prompts before deleting).
+`--system <sys>` selects the `experiment/<sys>/` tree.
+
 | Script | What it tests | Timeline timestamps |
 |---|---|---|
 | `test.sh` | Core C-state experiment: stressor on `WORKLOAD_CPU`, C-states toggled on `IDLE_CPUS` | `start, stressor, disabled, enabled, stopped, post_stop` |
 | `formula.sh` | Multi-variant runner: full `test.sh` pipeline per config tag | (as `test.sh`) |
-| `validation/per-core-freq-error.sh` | Attribution error: all cores min → max → min frequency while workload core stays at min; per-phase cgroup-scope metrics | `start, low1, high, low2, end` |
+| `validation/per-core-freq-error.sh` | Attribution error: all cores min → max → min frequency while workload core stays at min; per-phase cgroup-scope metrics | `start, phase1_start/stop, phase2_start/stop, end` |
+| `validation/chaos.sh` | Chaos orchestration (random CPU/frequency/dvfs phases) with periodic `all-idle`/`single-busy` validation windows | `manifest.csv`/`run_metadata.env` per run |
 | `smt.sh` | SMT validation: 4 concurrent stressors (SMT pair vs 2 separate cores), cgroup-scope matched | `start, stressor_start, stressor_stop, end` |
 | `overhead.sh` | SmartWatts' own power: RAPL recorder before/after stack start, cgroups frozen | `start, enable, end` |
 | `validation/general.sh` | End-to-end attribution vs RAPL power delta (METRION-inspired, idle baseline) | `start, stress_start, stress_stop, end` |
@@ -85,13 +93,21 @@ plots and metrics from existing data. Results land in
 ```bash
 ./smartwatts/test.sh 30          # 30 C-state experiments
 ./smartwatts/formula.sh 30       # 30 experiments per formula tag
-./smartwatts/validation/per-core-freq-error.sh 30   # 30 attribution-error experiments
+./smartwatts/validation/per-core-freq-error.sh collect 30   # capture sensor CSVs only
+./smartwatts/validation/per-core-freq-error.sh all 30       # collect + infer + result (archives old run)
 ./smartwatts/smt.sh 30           # 30 SMT experiments
 ./smartwatts/overhead.sh 10      # 10 overhead measurements
-./smartwatts/validation/general.sh 20    # 20 validation experiments
-./smartwatts/validation/general.sh extract   # re-match consumers to power from saved data
-./smartwatts/<script>.sh plot    # regenerate plots/metrics for any script
+./smartwatts/validation/general.sh collect 20   # 20 validation experiments (sensor CSVs)
+./smartwatts/validation/general.sh all 20 vmerv/smartwatts:xgboost   # collect + infer (xgboost) + result
+./smartwatts/validation/chaos.sh result         # compute metrics from already-inferred data
+./smartwatts/validation/chaos.sh plot           # regenerate plots/metrics for any script
 ```
+
+Validation offline commands (chaos.sh/general.sh/per-core-freq-error.sh):
+`collect <N>`, `all [--no-archive] <N> [images...]`, `infer [images...]`,
+`result [images...]`, `plot [images...]` — all accept `--system <sys>`;
+default images come from `.env` (`SMARTWATTS_VALIDATION_FORMULA_IMAGE` or the
+per-scenario override).
 
 Run scripts from the repo root (as `formula.sh` does) or from
 `smartwatts/` — the working directory receives `data/` and `extracted/`.
