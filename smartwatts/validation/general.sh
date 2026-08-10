@@ -77,8 +77,10 @@ _stop_smartwatts() {
 }
 
 _clean_smartwatts_data() {
+    echo "Stopping SmartWatts stack before cleaning..."
+    _stop_smartwatts
     echo "Cleaning SmartWatts sensor data..."
-    rm -rf ./data/sensor-* 2>/dev/null || true
+    "$SCRIPT_DIR/cleanup.sh"
 }
 
 # ─── Load .env ────────────────────────────────────────────────────────────────
@@ -138,7 +140,6 @@ _init_dirs() {
     chmod 777 ./data
     echo "Cleaning timestamp files and extracted data..."
     > ./data/timestamps.csv
-    > ./data/tmp_pid.txt
     rm -rf ./extracted ./data/validation  || true
     mkdir -p ./extracted
 }
@@ -233,22 +234,19 @@ _run_experiment() {
     echo "  [2] Starting stress-ng on CPU ${VALIDATION_WORKLOAD_CPU} (${VALIDATION_OBSERVATION}s)..."
     local TS_STRESS_START
     TS_STRESS_START=$(date +%s)
+    local stressor="$SCRIPT_DIR/stress-ng"
+    [[ -x "$stressor" ]] || stressor="$TOP_DIR/stress-ng"
     taskset -c 0 \
-        ./stress-ng \
+        "$stressor" \
         -c 1 -t "$(( VALIDATION_OBSERVATION + 2 ))s" --taskset "${VALIDATION_WORKLOAD_CPU}" --cpu-method prime -q &
     local stress_ppid=$!
-    echo "Retreiving PID..."
-    _record_stressor_pid "tmp_pid" "${VALIDATION_WORKLOAD_CPU}"
-    local stress_pid
-    echo "Retreived PID..."
-    stress_pid=$(tail -1 "./data/tmp_pid.txt")
 
     echo "Wait Started..."
     sleep "${VALIDATION_OBSERVATION}"
     echo "Wait Done..."
 
-    kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
-    wait "$stress_pid" 2>/dev/null || true
+    # The stressor self-terminates (-t OBSERVATION+2); the wrapper is reaped
+    # once the workload window elapses. No PID lookup is needed.
     wait "$stress_ppid" 2>/dev/null || true
     local TS_STRESS_STOP
     TS_STRESS_STOP=$(date +%s)
@@ -513,7 +511,7 @@ _infer_cmd() {
     _run_formula_replay "$input" "$output" "$config" "$IMAGE"
 
     # Co-locate run metadata so `result` is self-contained on one folder.
-    for meta in timestamps.csv manifest.csv tmp_pid.txt run_metadata.env config_smartwatts_csv.json; do
+    for meta in timestamps.csv manifest.csv run_metadata.env config_smartwatts_csv.json; do
         [[ -f "$input/$meta" ]] && cp "$input/$meta" "$output/$meta" 2>/dev/null || true
     done
     echo "  Inference done. Run  $0 result --output-dir \"$output\"  to compute metrics."

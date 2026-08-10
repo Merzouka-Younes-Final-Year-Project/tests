@@ -83,10 +83,10 @@ def bucket_mean(series, bucket):
 
 def extract_pair(rapl, consumers, idle, busy):
     """Build per-bucket records for one (idle, busy) validation pair."""
-    idle_baseline = robust_mean([v for ts, v in rapl if idle["start"] <= ts < idle["end"]])
-    if idle_baseline is None:
-        return []
-
+    idle_vals = [v for ts, v in rapl if idle["start"] <= ts < idle["end"]]
+    if not idle_vals:
+        return None
+    idle_baseline = robust_mean(idle_vals)
     consumer_series = []
     for path in consumers:
         consumer_series.extend(load_powerreport(path))
@@ -105,6 +105,28 @@ def extract_pair(rapl, consumers, idle, busy):
             "timestamp": b,
             "consumer_consumption": consumer,
             "consumption": ref - idle_baseline,
+        })
+    return records
+
+
+def extract_general(host, rapl, busy):
+    """Build per-bucket records comparing the host-level estimate (sensor-global)
+    against the raw RAPL reference, bucketed at each host-estimate instance.
+
+    Returns [{timestamp, general_consumption, consumption}] where
+    consumption is the raw RAPL power at that instance (NOT idle-baseline
+    subtracted)."""
+    buckets = sorted({int(ts) for ts, _ in host if busy["start"] <= ts < busy["end"]})
+    records = []
+    for b in buckets:
+        estimate = sum(v for ts, v in host if b <= ts < b + 1)
+        ref = bucket_mean(rapl, b)
+        if ref is None:
+            continue
+        records.append({
+            "timestamp": b,
+            "general_consumption": estimate,
+            "consumption": ref,
         })
     return records
 
@@ -136,20 +158,40 @@ def main():
         sys.exit(1)
 
     rapl = load_powerreport(os.path.join(formula_output, "sensor-rapl", "PowerReport.csv"))
+    host = load_powerreport(os.path.join(formula_output, "sensor-global", "PowerReport.csv"))
     consumers = consumer_powerreports(formula_output)
     if not rapl:
         print("WARNING: no RAPL reference records (formula-output/sensor-rapl/PowerReport.csv)", file=sys.stderr)
+    if not host:
+        print("WARNING: no host-level estimate records (formula-output/sensor-global/PowerReport.csv)", file=sys.stderr)
     if not consumers:
         print("WARNING: no consumer PowerReport files found under formula-output", file=sys.stderr)
 
     os.makedirs(out_dir, exist_ok=True)
     for idle_idx, busy_idx in pairs:
         records = extract_pair(rapl, consumers, phases[idle_idx], phases[busy_idx])
+        if records is None:
+            print(f"  WARNING: {busy_idx}.json skipped — no RAPL coverage in idle "
+                  f"phase {idle_idx} ({phases[idle_idx]['start']}-{phases[idle_idx]['end']})")
+            continue
         with open(os.path.join(out_dir, f"{busy_idx}.json"), "w") as f:
             json.dump(records, f)
-        print(f"  → {busy_idx}.json  ({len(records)} records, "
+        n_records = len(records)
+        status = "" if n_records else "  WARNING: no records (replay likely truncated)"
+        print(f"  → {busy_idx}.json  ({n_records} records, "
               f"idle phase {idle_idx}, baseline window "
-              f"{phases[idle_idx]['start']}-{phases[idle_idx]['end']})")
+              f"{phases[idle_idx]['start']}-{phases[idle_idx]['end']}){status}")
+
+    general_out = os.path.join(out_dir, "general")
+    os.makedirs(general_out, exist_ok=True)
+    for idle_idx, busy_idx in pairs:
+        busy_phase = phases[busy_idx]
+        records = extract_general(host, rapl, busy_phase)
+        with open(os.path.join(general_out, f"{busy_idx}.json"), "w") as f:
+            json.dump(records, f)
+        n_records = len(records)
+        status = "" if n_records else "  WARNING: no records (replay likely truncated)"
+        print(f"  → general/{busy_idx}.json  ({n_records} records){status}")
 
 
 if __name__ == "__main__":

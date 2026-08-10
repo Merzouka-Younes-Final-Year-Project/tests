@@ -85,7 +85,7 @@ RESULTS_DIR="${RESULTS_DIR:-$RUN_DIR/results}"
 # ─── Formula replay (optional) ────────────────────────────────────────────────
 
 if (( REPLAY )); then
-    CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-powerapi/smartwatts-formula}"
+    CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
     [[ -f "$RUN_DIR/config_smartwatts_csv.json" ]] || {
         echo "ERROR: $RUN_DIR/config_smartwatts_csv.json not found (needed for replay)"
         exit 1
@@ -94,11 +94,45 @@ if (( REPLAY )); then
     mkdir -p "$FORMULA_OUTPUT"
     chmod 777 "$FORMULA_OUTPUT"
     rm -rf "$FORMULA_OUTPUT"/*
-    docker run --rm --network host \
+
+    # Bound the replay so it always ends. A complete replay takes roughly the
+    # input span (the formula paces over captured samples); add a generous
+    # margin so slow model-fitting never truncates valid data.
+    local span_s=0 csv csv_first csv_last
+    for csv in rapl.csv msr.csv core.csv; do
+        [[ -f "$RUN_DIR/sensor-csv/$csv" ]] || continue
+        csv_first=$(awk -F, 'NR>1 && $1+0>0 {print $1; exit}' "$RUN_DIR/sensor-csv/$csv")
+        csv_last=$(awk -F, 'NR>1 {last=$1} END {print last}' "$RUN_DIR/sensor-csv/$csv")
+        if [[ -n "$csv_first" && -n "$csv_last" ]]; then
+            span_s=$(( (csv_last - csv_first) / 1000 ))
+            break
+        fi
+    done
+    [[ "$span_s" -gt 0 ]] || span_s=3600
+
+    local timeout_s=$(( span_s * 12 / 10 + 300 ))
+    echo "  Input span: ${span_s}s → replay timeout: ${timeout_s}s"
+
+    if ! timeout --preserve-status "$timeout_s" docker run --rm --network host \
         -v "$RUN_DIR/config_smartwatts_csv.json:/config_smartwatts_csv.json:ro" \
         -v "$RUN_DIR/sensor-csv:/data/input:ro" \
         -v "$FORMULA_OUTPUT:/data/output" \
-        "$CHAOS_FORMULA_IMAGE" --config-file /config_smartwatts_csv.json
+        "$CHAOS_FORMULA_IMAGE" --config-file /config_smartwatts_csv.json; then
+        echo "WARNING: formula replay did not finish within ${timeout_s}s (bounded)."
+        echo "  The output below may be incomplete; check the newest PowerReport timestamp."
+    fi
+
+    # Completion check: the newest inferred report should cover (at least
+    # approximately) the newest captured sensor sample.
+    local newest_report newest_output
+    newest_report=$(find "$FORMULA_OUTPUT" -name PowerReport.csv -type f 2>/dev/null \
+        -exec awk -F, 'NR>1 {last=$1} END {print last+0, FILENAME}' {} + \
+        | sort -n | tail -1)
+    newest_output=$(echo "$newest_report" | awk '{print $1}')
+    if [[ -n "$newest_output" && -n "$csv_last" && "$newest_output" -lt "$csv_last" ]]; then
+        echo "WARNING: inferred data is incomplete: newest report ts $newest_output ms < newest input ts $csv_last ms."
+    fi
+
     echo "  Replay done -> $FORMULA_OUTPUT"
 fi
 
@@ -145,6 +179,22 @@ mkdir -p "$RESULTS_DIR"
         --field consumer_consumption \
         --reference consumption \
         --metric wape || true
+    echo ""
+    echo "=== General error (host-level estimate vs raw RAPL, via report_error.py) ==="
+    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/general" \
+        --field general_consumption \
+        --reference consumption \
+        --metric relative_error || true
+    echo ""
+    echo "=== General error WAPE (via report_error.py) ==="
+    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/general" \
+        --field general_consumption \
+        --reference consumption \
+        --metric wape || true
 } > "$RESULTS_DIR/metrics"
 echo "  → Metrics saved to $RESULTS_DIR/metrics"
 
@@ -159,6 +209,17 @@ if ls "$RUN_DIR/validation"/*.json &>/dev/null; then
         --y-label "Power (W)" \
         --output "$RESULTS_DIR/consumption_validation.png" || true
     echo "  → Plot saved to $RESULTS_DIR/consumption_validation.png"
+fi
+
+if ls "$RUN_DIR/validation/general"/*.json &>/dev/null; then
+    echo "=== Plotting general error ==="
+    "$PYTHON" "$TOP_DIR/scripts/plot.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/general" \
+        --metrics general_consumption,consumption \
+        --y-label "Power (W)" \
+        --output "$RESULTS_DIR/consumption_general.png" || true
+    echo "  → Plot saved to $RESULTS_DIR/consumption_general.png"
 fi
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] || \

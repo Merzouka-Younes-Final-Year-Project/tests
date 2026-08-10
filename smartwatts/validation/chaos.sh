@@ -51,7 +51,6 @@ source "$TOP_DIR/common.sh"
 CHAOS_SEED=42
 CHAOS_PHASE_LEN="${SMARTWATTS_VALIDATION_CHAOS_PHASE_LEN:-30}"
 CHAOS_VALIDATION_INTERVAL="${SMARTWATTS_VALIDATION_CHAOS_VALIDATION_INTERVAL:-3}"
-CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
 # Max core event set that still schedules with the NMI watchdog holding 1 GP
 # counter (see docs/issues.md). Per-SYSTEM, kept in sync with
 # docker-compose-${SYSTEM}.yaml. Names are perf-compatible (the feasibility
@@ -127,6 +126,9 @@ _load_env() {
     done
 
     CHAOS_SEED="${SMARTWATTS_VALIDATION_CHAOS_SEED:-$CHAOS_SEED}"
+
+    # Resolved after sourcing .env so SMARTWATTS_VALIDATION_* overrides win.
+    CHAOS_FORMULA_IMAGE="${SMARTWATTS_VALIDATION_CHAOS_FORMULA_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
 
     _compute_masks
     _read_hw_freq "${CHAOS_CPU_ARRAY[0]}"

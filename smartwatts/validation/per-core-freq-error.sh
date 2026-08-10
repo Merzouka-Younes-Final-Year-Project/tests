@@ -183,6 +183,9 @@ _stop_smartwatts() {
 }
 
 _clean_smartwatts_data() {
+    echo "Stopping SmartWatts stack before cleaning..."
+    _stop_smartwatts
+    echo "Cleaning SmartWatts sensor data..."
     "$SCRIPT_DIR/cleanup.sh"
 }
 
@@ -304,6 +307,8 @@ _infer_cmd() {
         esac
     done
     [[ -n "$input" ]] || { echo "ERROR: --input is required"; return 1; }
+    [[ "$input" == /* ]] || input="$ORIG_PWD/$input"
+    [[ "$output" == /* ]] || output="$ORIG_PWD/$output"
     config="$SCENARIO_DIR/config_smartwatts_csv_${SYSTEM}.json"
     [[ -f "$config" ]] || config="$SCENARIO_DIR/config_smartwatts_csv.json"
     _run_formula_replay "$input" "$output" "$config" "$IMAGE"
@@ -323,6 +328,8 @@ _result_cmd() {
             *) echo "Unknown option: $1"; echo "Usage: $0 result [--output-dir <dir>]"; return 1;;
         esac
     done
+    [[ -d "$output_dir" ]] || { echo "ERROR: output dir not found: $output_dir"; return 1; }
+    [[ "$output_dir" == /* ]] || output_dir="$ORIG_PWD/$output_dir"
     [[ -d "$output_dir" ]] || { echo "ERROR: output dir not found: $output_dir"; return 1; }
     [[ -f "$output_dir/phases.csv" ]] || { echo "ERROR: $output_dir/phases.csv not found (infer output lacks the phase manifest)"; return 1; }
     "$PYTHON" "$SCENARIO_DIR/metrics.py" \
@@ -390,6 +397,8 @@ _report_metrics() {
 
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
+ORIG_PWD="$(pwd)"
+cd "$TOP_DIR"
 _load_env
 
 if [[ "${1:-}" == "infer" ]]; then

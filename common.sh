@@ -362,8 +362,10 @@ _warmup() {
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set -D 0 2>/dev/null || true
     done
+    local stressor="./stress-ng"
+    [[ -f "${SCRIPT_DIR:-}/stress-ng" ]] && stressor="${SCRIPT_DIR}/stress-ng"
     taskset -c 0 \
-        ./stress-ng \
+        "$stressor" \
         -c 1 -t "${WARMUP_DURATION}s" --taskset "${WORKLOAD_CPU}" --cpu-method prime -q
     for cpu in "${IDLE_CPU_ARRAY[@]}"; do
         cpupower -c "$cpu" idle-set --enable-all 2>/dev/null || true
@@ -430,11 +432,45 @@ _run_formula_replay() {
     rm -rf "$output_dir"/*
 
     echo "=== Formula replay (${image}) ==="
-    docker run --rm --network host \
+
+    # Bound the replay so it always ends. A complete replay takes roughly the
+    # input span (the formula paces over captured samples); add a generous
+    # margin so slow model-fitting never truncates valid data.
+    local span_s=0 csv csv_first csv_last
+    for csv in rapl.csv msr.csv core.csv; do
+        [[ -f "$input_dir/$csv" ]] || continue
+        csv_first=$(awk -F, 'NR>1 && $1+0>0 {print $1; exit}' "$input_dir/$csv")
+        csv_last=$(awk -F, 'NR>1 {last=$1} END {print last}' "$input_dir/$csv")
+        if [[ -n "$csv_first" && -n "$csv_last" ]]; then
+            span_s=$(( (csv_last - csv_first) / 1000 ))
+            break
+        fi
+    done
+    [[ "$span_s" -gt 0 ]] || span_s=3600
+
+    local timeout_s=$(( span_s * 12 / 10 + 300 ))
+    echo "  Input span: ${span_s}s → replay timeout: ${timeout_s}s"
+
+    if ! timeout --preserve-status "$timeout_s" docker run --rm --network host \
         -v "$config_file:/config_smartwatts_csv.json:ro" \
         -v "$input_dir:/data/input:ro" \
         -v "$output_dir:/data/output" \
-        "$image" --config-file /config_smartwatts_csv.json
+        "$image" --config-file /config_smartwatts_csv.json; then
+        echo "WARNING: formula replay did not finish within ${timeout_s}s (bounded)."
+        echo "  The output below may be incomplete; check the newest PowerReport timestamp."
+    fi
+
+    # Completion check: the newest inferred report should cover (at least
+    # approximately) the newest captured sensor sample.
+    local newest_output newest_report
+    newest_report=$(find "$output_dir" -name PowerReport.csv -type f 2>/dev/null \
+        -exec awk -F, 'NR>1 {last=$1} END {print last+0, FILENAME}' {} + \
+        | sort -n | tail -1)
+    newest_output=$(echo "$newest_report" | awk '{print $1}')
+    if [[ -n "$newest_output" && -n "$csv_last" && "$newest_output" -lt "$csv_last" ]]; then
+        echo "WARNING: inferred data is incomplete: newest report ts $newest_output ms < newest input ts $csv_last ms."
+    fi
+
     echo "  Replay done → $output_dir"
 }
 
@@ -443,24 +479,25 @@ _record_stressor_pid() {
     local tag=$1
     local cpu=${2:-}
     local pid=""
+    local attempt
 
     if [[ -n "$cpu" ]]; then
-        while [[ -z "$pid" ]]; do
-            echo $(pgrep -f "stress-ng-cpu" 2>/dev/null)
+        for attempt in $(seq 1 50); do
             for _candidate in $(pgrep -f "stress-ng-cpu" 2>/dev/null); do
                 local _ppid
                 _ppid=$(awk '{print $4}' "/proc/$_candidate/stat" 2>/dev/null) || continue
-                echo $(awk '{print $4}' "/proc/$_candidate/stat" 2>/dev/null)
-                
                 # Optimized lookups
                 if tr '\0' ' ' < "/proc/$_ppid/cmdline" 2>/dev/null | grep -q "taskset ${cpu}"; then
                     pid=$_candidate
-                    break
+                    break 2
                 fi
             done
-            
-            [[ -z "$pid" ]] && sleep 0.1
+
+            [[ -z "$pid" ]] && sleep 0.2
         done
+        if [[ -z "$pid" ]]; then
+            echo "WARNING: no stress-ng-cpu worker found for CPU ${cpu} after 50 attempts" >&2
+        fi
     fi
 
     if [[ -z "$pid" ]]; then
