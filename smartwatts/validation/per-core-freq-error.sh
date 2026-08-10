@@ -59,7 +59,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 SCENARIO_DIR="$SCRIPT_DIR/validation/per-core-freq-error"
 EXPERIMENT_DIR="$SCENARIO_DIR/experiment"
-SYSTEM_DIR="$EXPERIMENT_DIR/$SYSTEM"
+SYSTEM_DIR="$EXPERIMENT_DIR/${SYSTEM:-}"
 DATA_DIR="$SYSTEM_DIR/data"
 RESULTS_DIR="$SYSTEM_DIR/results"
 
@@ -518,6 +518,7 @@ _csv_config() {
 
 _run_collection() {
     local n=$1
+    _system_dirs
     [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 )) || { echo "ERROR: N must be an integer >= 1."; return 1; }
     [[ "$TARGET_SYSTEM" == "$SYSTEM" ]] || {
         echo "ERROR: collect runs on the current system ($SYSTEM); --system must equal SYSTEM."

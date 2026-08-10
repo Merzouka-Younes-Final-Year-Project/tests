@@ -77,7 +77,7 @@ CHAOS_CORE_EVENTS=""
 CHAOS_WORKER_MARGIN=5
 
 EXPERIMENT_DIR="$SCENARIO_DIR/experiment"
-SYSTEM_DIR="$EXPERIMENT_DIR/$SYSTEM"
+SYSTEM_DIR="$EXPERIMENT_DIR/${SYSTEM:-}"
 DATA_DIR="$SYSTEM_DIR/data"
 RESULTS_DIR="$SYSTEM_DIR/results"
 PLAN_JSON="$DATA_DIR/plan.json"
@@ -480,6 +480,14 @@ _parse_flags() {
                 _REST+=("$1"); shift ;;
         esac
     done
+    _system_dirs
+}
+
+_system_dirs() {
+    SYSTEM_DIR="$EXPERIMENT_DIR/$TARGET_SYSTEM"
+    DATA_DIR="$SYSTEM_DIR/data"
+    RESULTS_DIR="$SYSTEM_DIR/results"
+    PLAN_JSON="$DATA_DIR/plan.json"
 }
 
 _csv_config() {
@@ -492,6 +500,7 @@ _csv_config() {
 
 _run_collection() {
     local total=$1
+    _system_dirs
     [[ "$total" =~ ^[0-9]+$ ]] || { echo "ERROR: total_seconds must be an integer."; return 1; }
     (( total >= CHAOS_PHASE_LEN )) || {
         echo "ERROR: total_seconds must be an integer >= CHAOS_PHASE_LEN ($CHAOS_PHASE_LEN)"
