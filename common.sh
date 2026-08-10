@@ -666,7 +666,9 @@ _infer_many() {
     for img in "${images[@]}"; do
         tag=$(_image_tag "$img")
         out_dir="$out_base/$tag"
-        if [[ -d "$out_dir" ]] && find "$out_dir" -name PowerReport.csv -type f 2>/dev/null | grep -q .; then
+        # -print -quit (not find|grep) so the pipefail+SIGPIPE combo in
+        # `set -o pipefail` can never mask the guard.
+        if [[ -d "$out_dir" ]] && [[ -n "$(find "$out_dir" -name PowerReport.csv -type f -print -quit 2>/dev/null)" ]]; then
             echo "ERROR: tag dir already has inference output: $out_dir"
             echo "  Remove it manually, or target another system with --system."
             return 1
@@ -681,7 +683,7 @@ _infer_many() {
     for i in "${!images[@]}"; do
         tag=$(_image_tag "${images[$i]}")
         _infer_wait "$out_base/$tag" "$input_end" "$span_s" "$tag" || rc=1
-        _copy_metadata "$input_dir" "$out_base/$tag"
+        _copy_metadata "$out_base" "$out_base/$tag"
     done
     _cleanup_infer
     return $rc
