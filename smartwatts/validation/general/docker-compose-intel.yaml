@@ -1,0 +1,61 @@
+# general — SmartWatts CSV-only stack (Intel)
+#
+# hwpc-sensor writes HWPCReports as local CSVs into
+# ./experiment/${SYSTEM}/data/sensor-csv/ (rapl.csv, msr.csv, core.csv). The
+# formula is NOT part of collection: replay happens offline via the `infer`
+# command (CSV puller is non-streaming).
+#
+# NOTE: the sensor refuses to overwrite existing CSVs (O_EXCL), so sensor-csv/
+# must be cleaned before each capture (general.sh does this). The data/
+# subdirectories are created with 777 permissions by general.sh before `up -d`;
+# docker must not recreate them (host permission setup).
+
+services:
+  sensor-csv:
+    image: powerapi/hwpc-sensor
+    container_name: sw-general-sensor-csv
+    network_mode: host
+    privileged: true
+    pid: host
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - /sys:/sys
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./experiment/${SYSTEM}/data/sensor-csv:/data
+    command:
+      - "-n"
+      - "sensor"
+      - "-v"
+      - "-f"
+      - "1000"
+      - "-r"
+      - "csv"
+      - "-U"
+      - "/data"
+      - "-s"
+      - "rapl"
+      - "-o"
+      - "-e"
+      - "RAPL_ENERGY_PKG"
+      - "-s"
+      - "msr"
+      - "-e"
+      - "TSC"
+      - "-e"
+      - "APERF"
+      - "-e"
+      - "MPERF"
+      - "-c"
+      - "core"
+      - "-e"
+      - "CPU_CLK_UNHALTED:REF_P"
+      - "-e"
+      - "CPU_CLK_UNHALTED:THREAD_P"
+      - "-e"
+      - "LLC_MISSES"
+      - "-e"
+      - "INSTRUCTIONS_RETIRED"
+    restart: unless-stopped

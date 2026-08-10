@@ -338,7 +338,7 @@ _restore_noise() {
     cpupower idle-set --enable-all 2>/dev/null || true
 
     # Ensure hardware limits are populated; read them if the caller hasn't already.
-    if [[ -z "${HW_FREQ_MIN_MHZ}" || -z "${HW_FREQ_MAX_MHZ}" ]]; then
+    if [[ -z "${HW_FREQ_MIN_MHZ:-}" || -z "${HW_FREQ_MAX_MHZ:-}" ]]; then
         _read_hw_freq "${WORKLOAD_CPU:-0}"
     fi
     echo "  Restoring CPU frequency limits: ${HW_FREQ_MIN_MHZ} MHz – ${HW_FREQ_MAX_MHZ} MHz"
@@ -401,6 +401,15 @@ _archive_all_existing() {
     if [[ -d "${base}/experiment" ]]; then
         _archive_dir "${base}/experiment/data" "data"
         _archive_dir "${base}/experiment/results" "results"
+        # System-nested layout: experiment/<SYSTEM>/{data,results}
+        local _sys_dir _sys
+        for _sys_dir in "${base}/experiment"/*/; do
+            [[ -d "$_sys_dir" ]] || continue
+            _sys=$(basename "$_sys_dir")
+            [[ "$_sys" == "archive" ]] && continue
+            _archive_dir "${_sys_dir}data" "data-${_sys}"
+            _archive_dir "${_sys_dir}results" "results-${_sys}"
+        done
     fi
 
     # Legacy layout: data/ + results/ directly under base.
@@ -436,42 +445,276 @@ _run_formula_replay() {
     # Bound the replay so it always ends. A complete replay takes roughly the
     # input span (the formula paces over captured samples); add a generous
     # margin so slow model-fitting never truncates valid data.
-    local span_s=0 csv csv_first csv_last
-    for csv in rapl.csv msr.csv core.csv; do
-        [[ -f "$input_dir/$csv" ]] || continue
-        csv_first=$(awk -F, 'NR>1 && $1+0>0 {print $1; exit}' "$input_dir/$csv")
-        csv_last=$(awk -F, 'NR>1 {last=$1} END {print last}' "$input_dir/$csv")
-        if [[ -n "$csv_first" && -n "$csv_last" ]]; then
-            span_s=$(( (csv_last - csv_first) / 1000 ))
-            break
-        fi
-    done
-    [[ "$span_s" -gt 0 ]] || span_s=3600
+    local span_s input_end
+    span_s=$(_input_span_s "$input_dir")
+    input_end=$(_input_end_ms "$input_dir")
+    echo "  Input span: ${span_s}s"
 
-    local timeout_s=$(( span_s * 12 / 10 + 300 ))
-    echo "  Input span: ${span_s}s → replay timeout: ${timeout_s}s"
-
-    if ! timeout --preserve-status "$timeout_s" docker run --rm --network host \
-        -v "$config_file:/config_smartwatts_csv.json:ro" \
-        -v "$input_dir:/data/input:ro" \
-        -v "$output_dir:/data/output" \
-        "$image" --config-file /config_smartwatts_csv.json; then
-        echo "WARNING: formula replay did not finish within ${timeout_s}s (bounded)."
-        echo "  The output below may be incomplete; check the newest PowerReport timestamp."
-    fi
+    _infer_containers_start "$input_dir" "$output_dir" "$config_file" "$image" || {
+        _cleanup_infer
+        return 1
+    }
+    local rc=0
+    _infer_wait "$output_dir" "$input_end" "$span_s" "$(_image_tag "$image")" || rc=1
+    _cleanup_infer
 
     # Completion check: the newest inferred report should cover (at least
     # approximately) the newest captured sensor sample.
-    local newest_output newest_report
+    local newest_report newest_output
     newest_report=$(find "$output_dir" -name PowerReport.csv -type f 2>/dev/null \
         -exec awk -F, 'NR>1 {last=$1} END {print last+0, FILENAME}' {} + \
         | sort -n | tail -1)
     newest_output=$(echo "$newest_report" | awk '{print $1}')
-    if [[ -n "$newest_output" && -n "$csv_last" && "$newest_output" -lt "$csv_last" ]]; then
-        echo "WARNING: inferred data is incomplete: newest report ts $newest_output ms < newest input ts $csv_last ms."
+    if [[ -n "$newest_output" && -n "$input_end" && "$newest_output" -lt "$input_end" ]]; then
+        echo "WARNING: inferred data is incomplete: newest report ts $newest_output ms < newest input ts $input_end ms."
     fi
 
     echo "  Replay done → $output_dir"
+    return $rc
+}
+
+# ─── Offline inference (multi-image formula replay) ───────────────────────────
+
+# Derive a filesystem-safe tag from an image reference: the last segment after
+# splitting on both '/' and ':'. E.g.:
+#   vmerv/smartwatts:xgboost       -> xgboost
+#   powerapi/smartwatts-formula    -> smartwatts-formula
+#   powerapi/smartwatts-formula:latest -> latest
+_image_tag() {
+    local image=$1
+    echo "${image##*[/:]}"
+}
+
+# Newest input timestamp (ms) across the sensor CSVs in <dir>.
+_input_end_ms() {
+    local dir=$1 csv last
+    local end=0
+    for csv in rapl.csv msr.csv core.csv; do
+        [[ -f "$dir/$csv" ]] || continue
+        last=$(awk -F, 'NR>1 {last=$1} END {print last+0}' "$dir/$csv")
+        [[ -n "$last" && "$last" -gt "$end" ]] && end=$last
+    done
+    echo "$end"
+}
+
+# Oldest input timestamp (ms) across the sensor CSVs in <dir> (0 if empty).
+_input_start_ms() {
+    local dir=$1 csv first
+    local start=0
+    for csv in rapl.csv msr.csv core.csv; do
+        [[ -f "$dir/$csv" ]] || continue
+        first=$(awk -F, 'NR>1 && $1+0>0 {print $1; exit}' "$dir/$csv")
+        [[ -n "$first" && ( "$start" -eq 0 || "$first" -lt "$start" ) ]] && start=$first
+    done
+    echo "$start"
+}
+
+# Input span in seconds (fallback 3600 when it cannot be determined).
+_input_span_s() {
+    local dir=$1 start end
+    start=$(_input_start_ms "$dir")
+    end=$(_input_end_ms "$dir")
+    local span=$(( (end - start) / 1000 ))
+    [[ "$span" -gt 0 ]] || span=3600
+    echo "$span"
+}
+
+# Newest sensor-rapl PowerReport timestamp (ms) in <out-dir> (0 if none yet).
+_newest_rapl_report_ms() {
+    local out=$1 report
+    report="$out/sensor-rapl/PowerReport.csv"
+    [[ -f "$report" ]] || { echo 0; return; }
+    awk -F, 'NR>1 {last=$1} END {print last+0}' "$report"
+}
+
+INFER_POLL="${INFER_POLL:-120}"
+INFER_STALL_POLLS=3
+INFER_TOLERANCE_MS=5000
+# Safety-net wall-clock bound for a replay. The formula is CPU-bound (no
+# real-time pacing) and the xgboost model can run ~10-20x slower than the input
+# span during warmup, so the timeout is intentionally generous: it only exists
+# to catch containers that never finish, while the input-end and stall checks
+# do the real completion detection.
+INFER_TIMEOUT_FACTOR="${INFER_TIMEOUT_FACTOR:-8}"
+INFER_TIMEOUT_FLOOR="${INFER_TIMEOUT_FLOOR:-3600}"
+INFER_CONTAINERS=()
+
+# Start a detached formula replay container (CSV puller, offline replay).
+#   _infer_containers_start <input-dir> <output-dir> <config-file> <image>
+# Registers the container name in INFER_CONTAINERS so _cleanup_infer can stop
+# and remove it (including on Ctrl-C via the caller's trap).
+_infer_containers_start() {
+    local input_dir=$1 output_dir=$2 config_file=$3 image=$4
+    local tag
+    tag=$(_image_tag "$image")
+    [[ -f "$config_file" ]] || { echo "ERROR: formula config not found: $config_file"; return 1; }
+    # Docker bind mounts require absolute host paths.
+    [[ "$input_dir" == /* ]] || input_dir="$(cd "$input_dir" && pwd)"
+    [[ "$output_dir" == /* ]] || output_dir="$(cd "$output_dir" && pwd)"
+    [[ "$config_file" == /* ]] || config_file="$(cd "$(dirname "$config_file")" && pwd)/$(basename "$config_file")"
+    mkdir -p "$output_dir"
+    chmod 777 "$output_dir"
+    echo "  Starting infer container sw-infer-${tag} (${image})..."
+    docker run -d --name "sw-infer-${tag}" --network host \
+        -v "$config_file:/config_smartwatts_csv.json:ro" \
+        -v "$input_dir:/data/input:ro" \
+        -v "$output_dir:/data/output" \
+        "$image" --config-file /config_smartwatts_csv.json || {
+        echo "ERROR: failed to start infer container for '$image'."
+        return 1
+    }
+    INFER_CONTAINERS+=("$tag")
+}
+
+_cleanup_infer() {
+    local tag
+    for tag in "${INFER_CONTAINERS[@]:-}"; do
+        echo "  Stopping/removing infer container sw-infer-${tag}..."
+        docker stop -t 10 "sw-infer-${tag}" 2>/dev/null || true
+        docker rm -f "sw-infer-${tag}" 2>/dev/null || true
+    done
+    INFER_CONTAINERS=()
+}
+
+# Poll a running replay until it reaches the input end, or the container exits
+# early, or no progress is made for 3 consecutive polls, or a hard wall-clock
+# timeout is hit. Returns 0 only when the input end was reached (within a
+# trailing grace window — the formula naturally stops a few seconds before the
+# very last input tick).
+#   _infer_wait <out-dir> <input-end-ms> <span-s> <tag>
+_infer_wait() {
+    local out_dir=$1 input_end=$2 span_s=$3 tag=$4
+    local timeout_s hard_deadline stall last_newest seen=0 newest state
+    timeout_s=$(( span_s * INFER_TIMEOUT_FACTOR + 600 ))
+    (( timeout_s < INFER_TIMEOUT_FLOOR )) && timeout_s=$INFER_TIMEOUT_FLOOR
+    hard_deadline=$(( SECONDS + timeout_s ))
+    local grace_ms=$(( span_s * 2 / 100 * 1000 ))
+    (( grace_ms < INFER_TOLERANCE_MS )) && grace_ms=$INFER_TOLERANCE_MS
+    (( grace_ms > 120000 )) && grace_ms=120000
+    stall=0
+    last_newest=0
+    echo "  [$tag] Waiting for replay (poll ${INFER_POLL}s, hard timeout ${timeout_s}s)..."
+    while :; do
+        newest=$(_newest_rapl_report_ms "$out_dir")
+        state=$(docker inspect -f '{{.State.Status}}' "sw-infer-${tag}" 2>/dev/null || true)
+        [[ -n "$state" ]] && seen=1
+
+        if (( newest >= input_end - grace_ms )); then
+            echo "  [$tag] complete: newest report ${newest} ms within ${grace_ms} ms of input end ${input_end} ms."
+            return 0
+        fi
+        if (( seen )) && [[ "$state" != "running" ]]; then
+            echo "WARNING: [$tag] formula container exited before reaching the input end"
+            echo "         (newest report ${newest} ms < input end ${input_end} ms). Output may be incomplete."
+            return 1
+        fi
+        if (( newest <= last_newest )); then
+            (( stall++ )) || true
+            if (( stall >= INFER_STALL_POLLS )); then
+                echo "WARNING: [$tag] no new rapl output for $(( INFER_STALL_POLLS * INFER_POLL ))s"
+                echo "         (newest ${newest} ms < input end ${input_end} ms). Stopping."
+                return 1
+            fi
+        else
+            stall=0
+        fi
+        last_newest=$newest
+        if (( SECONDS >= hard_deadline )); then
+            echo "WARNING: [$tag] hard replay timeout ${timeout_s}s reached"
+            echo "         (newest ${newest} ms < input end ${input_end} ms)."
+            return 1
+        fi
+        sleep "$INFER_POLL"
+    done
+}
+
+# Copy run metadata from the captured data dir into an inference output dir so
+# `result` is self-contained on a single folder.
+_copy_metadata() {
+    local input_dir=$1 out_dir=$2 meta
+    for meta in timestamps.csv manifest.csv phases.csv plan.json run_metadata.env config_smartwatts_csv.json; do
+        [[ -f "$input_dir/$meta" ]] && cp "$input_dir/$meta" "$out_dir/$meta" 2>/dev/null || true
+    done
+}
+
+# Run the formula for several images in parallel against one sensor-CSV dir.
+#   _infer_many <input-dir> <out-base-dir> <config-file> <images...>
+# Each image's PowerReports go to <out-base-dir>/<tag>/. Fails (before starting
+# anything) on duplicate tags or on a tag dir that already holds inference
+# output. Runs a detached container per image and waits for all of them.
+_infer_many() {
+    local input_dir=$1 out_base=$2 config_file=$3
+    shift 3
+    local images=("$@")
+    local tags=() tag t out_dir input_end span_s
+    for img in "${images[@]}"; do
+        tag=$(_image_tag "$img")
+        for t in "${tags[@]:-}"; do
+            [[ "$t" == "$tag" ]] && {
+                echo "ERROR: images map to duplicate tag '$tag' ('$t' vs '$img')."
+                return 1
+            }
+        done
+        tags+=("$tag")
+    done
+    [[ -d "$input_dir" ]] || { echo "ERROR: input dir not found: $input_dir"; return 1; }
+    input_end=$(_input_end_ms "$input_dir")
+    [[ "$input_end" -gt 0 ]] || { echo "ERROR: no sensor timestamps found in $input_dir"; return 1; }
+    span_s=$(_input_span_s "$input_dir")
+
+    echo "=== Formula inference (${#images[@]} image(s), input span ~${span_s}s) ==="
+    for img in "${images[@]}"; do
+        tag=$(_image_tag "$img")
+        out_dir="$out_base/$tag"
+        if [[ -d "$out_dir" ]] && find "$out_dir" -name PowerReport.csv -type f 2>/dev/null | grep -q .; then
+            echo "ERROR: tag dir already has inference output: $out_dir"
+            echo "  Remove it manually, or target another system with --system."
+            return 1
+        fi
+        _infer_containers_start "$input_dir" "$out_dir" "$config_file" "$img" || {
+            _cleanup_infer
+            return 1
+        }
+    done
+
+    local rc=0 i
+    for i in "${!images[@]}"; do
+        tag=$(_image_tag "${images[$i]}")
+        _infer_wait "$out_base/$tag" "$input_end" "$span_s" "$tag" || rc=1
+        _copy_metadata "$input_dir" "$out_base/$tag"
+    done
+    _cleanup_infer
+    return $rc
+}
+
+# Compute per-tag results for several images. <out-base>/<tag> holds the
+# inference output; <res-base>/<tag> the curated results. Fails if a results
+# dir already exists (manual delete or --system to target another system).
+# Delegates per-scenario work to the _scenario_result hook:
+#   _scenario_result <tag> <out-dir> <results-dir>
+_result_many() {
+    local out_base=$1 res_base=$2
+    shift 2
+    local images=("$@")
+    local tag out_dir res_dir rc=0
+    for img in "${images[@]}"; do
+        tag=$(_image_tag "$img")
+        out_dir="$out_base/$tag"
+        res_dir="$res_base/$tag"
+        if [[ ! -d "$out_dir" ]]; then
+            echo "ERROR: no inference output for tag '$tag' at $out_dir"
+            echo "  Run infer first: $0 infer [images...]"
+            return 1
+        fi
+        if [[ -d "$res_dir" ]] && [[ -n "$(ls -A "$res_dir" 2>/dev/null)" ]]; then
+            echo "ERROR: results dir already exists for tag '$tag': $res_dir"
+            echo "  Remove it manually, or target another system with --system."
+            return 1
+        fi
+        echo "=== Results for tag '$tag' ==="
+        _scenario_result "$tag" "$out_dir" "$res_dir" || rc=1
+    done
+    return $rc
 }
 
 PID_RETRIEVAL=3

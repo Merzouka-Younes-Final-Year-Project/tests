@@ -1,0 +1,59 @@
+# per-core-freq-error — SmartWatts CSV-only stack (AMD)
+#
+# hwpc-sensor writes HWPCReports as local CSVs into
+# ./experiment/${SYSTEM}/data/sensor-csv/ (rapl.csv, msr.csv, core.csv). The
+# formula is NOT part of collection: replay happens offline via the `infer`
+# command (CSV puller is non-streaming).
+#
+# NOTE: the sensor refuses to overwrite existing CSVs (O_EXCL), so sensor-csv/
+# must be cleaned before each capture (per-core-freq-error.sh does this). The
+# data/ subdirectories are created with 777 permissions by the script before
+# `up -d`; docker must not recreate them (host permission setup).
+
+services:
+  sensor-csv:
+    image: powerapi/hwpc-sensor
+    container_name: sw-per-core-sensor-csv
+    network_mode: host
+    privileged: true
+    pid: host
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - /sys:/sys
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./experiment/${SYSTEM}/data/sensor-csv:/data
+    command:
+      - "-n"
+      - "sensor"
+      - "-v"
+      - "-f"
+      - "1000"
+      - "-r"
+      - "csv"
+      - "-U"
+      - "/data"
+      - "-s"
+      - "rapl"
+      - "-o"
+      - "-e"
+      - "RAPL_ENERGY_PKG"
+      - "-s"
+      - "msr"
+      - "-e"
+      - "TSC"
+      - "-e"
+      - "APERF"
+      - "-e"
+      - "MPERF"
+      - "-c"
+      - "core"
+      - "-e"
+      - "CYCLES_NOT_IN_HALT"
+      - "-e"
+      - "RETIRED_INSTRUCTIONS"
+      - "-e"
+      - "RETIRED_UOPS"
+    restart: unless-stopped

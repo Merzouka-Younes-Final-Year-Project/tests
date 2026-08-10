@@ -22,10 +22,24 @@ set -euo pipefail
 # runs). Per experiment the means of phase 1 and 2 are reported.
 #
 # Usage:
-#   ./smartwatts/validation/per-core-freq-error.sh <N>
-#   ./smartwatts/validation/per-core-freq-error.sh plot [plot-args]
-#   ./smartwatts/validation/per-core-freq-error.sh infer --input <dir> [--output <dir>]
-#   ./smartwatts/validation/per-core-freq-error.sh result [--output-dir <dir>]
+#   ./smartwatts/validation/per-core-freq-error.sh collect <N> [--system <sys>]
+#   ./smartwatts/validation/per-core-freq-error.sh all [--no-archive] [--system <sys>] <N> [images...]
+#   ./smartwatts/validation/per-core-freq-error.sh infer --input <dir> [--system <sys>] [images...]
+#   ./smartwatts/validation/per-core-freq-error.sh result [--system <sys>] [images...]
+#   ./smartwatts/validation/per-core-freq-error.sh plot [--system <sys>] [extra-args]
+#   ./smartwatts/validation/per-core-freq-error.sh <N>     (alias for collect)
+#
+# collect      capture sensor CSVs only (data/<SYSTEM>/sensor-csv/)
+# infer        run the formula (CSV replay) per image against a sensor-CSV dir,
+#              writing PowerReports to data/<SYSTEM>/<tag>/
+# result       compute per-phase frequency-error metrics per tag → results/<SYSTEM>/<tag>/
+# all          collect + infer + result; archives previous experiment data
+#              (--no-archive prompts before deleting instead)
+#
+# Tag naming: the output folder tag is the last segment of the image reference
+# after splitting on '/' and ':' (vmerv/smartwatts:xgboost → xgboost).
+# Without an explicit image list, the .env scenario formula image is used.
+# --system selects the experiment/<sys>/ data+results tree (default: .env SYSTEM).
 #
 # Required .env variables:
 #   SYSTEM       — hardware identifier (docker-compose-${SYSTEM}.yaml)
@@ -45,20 +59,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 SCENARIO_DIR="$SCRIPT_DIR/validation/per-core-freq-error"
 EXPERIMENT_DIR="$SCENARIO_DIR/experiment"
-DATA_DIR="$EXPERIMENT_DIR/data"
-RESULTS_DIR="$EXPERIMENT_DIR/results"
+SYSTEM_DIR="$EXPERIMENT_DIR/$SYSTEM"
+DATA_DIR="$SYSTEM_DIR/data"
+RESULTS_DIR="$SYSTEM_DIR/results"
 
 source "$TOP_DIR/common.sh"
 
 PYTHON="$TOP_DIR/venv/bin/python"
 [[ -x "$PYTHON" ]] || PYTHON=python3
 
-TAGS=(
-    smartwatts
-)
-
 # ── Scenario defaults ────────────────────────────────────────────────────────
-IMAGE="${SMARTWATTS_VALIDATION_PER_CORE_FREQ_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
 SETTLE="${SMARTWATTS_VALIDATION_PER_CORE_FREQ_SETTLE:-60}"
 PRE_WAIT="${SMARTWATTS_VALIDATION_PER_CORE_FREQ_PRE_WAIT:-30}"
 POST_WAIT="${SMARTWATTS_VALIDATION_PER_CORE_FREQ_POST_WAIT:-30}"
@@ -69,6 +79,10 @@ STRESS_MARGIN=5
 FREQS_AVAILABLE_MHZ=()
 FREQ_MIN_MHZ=""
 FREQ_MAX_MHZ=""
+
+# Formula images used by infer/result/all when none are given on the CLI.
+INFER_IMAGES=()
+_CLEANED=0
 
 # ─── Load .env ────────────────────────────────────────────────────────────────
 
@@ -93,6 +107,9 @@ _load_env() {
 
     _populate_online_cpus
     _read_available_freqs
+
+    PER_CORE_FREQ_IMAGE="${SMARTWATTS_VALIDATION_PER_CORE_FREQ_IMAGE:-${SMARTWATTS_VALIDATION_FORMULA_IMAGE:-powerapi/smartwatts-formula}}"
+    INFER_IMAGES=("$PER_CORE_FREQ_IMAGE")
 }
 
 _populate_online_cpus() {
@@ -115,10 +132,9 @@ _populate_online_cpus() {
 }
 
 _estimate_minutes() {
-    local n=$1 num_tags=${#TAGS[@]}
+    local n=$1
     local per_exp=$(( PRE_WAIT + SETTLE + POST_WAIT + PRE_WAIT + SETTLE + POST_WAIT ))
-    local total=$(( WARMUP_DURATION + n * per_exp ))
-    echo $(( num_tags * total / 60 ))
+    echo $(( ( WARMUP_DURATION + n * per_exp ) / 60 ))
 }
 
 # ─── CPU helpers ──────────────────────────────────────────────────────────────
@@ -171,22 +187,21 @@ _reset_irqs() {
 # ─── SmartWatts lifecycle ────────────────────────────────────────────────────
 
 _start_smartwatts() {
-    echo "Starting SmartWatts stack..."
-    docker compose -f "$SCRIPT_DIR/docker-compose-${SYSTEM}.yaml" up -d
+    local compose="$SCENARIO_DIR/docker-compose-${SYSTEM}.yaml"
+    [[ -f "$compose" ]] || {
+        echo "ERROR: $compose not found."
+        exit 1
+    }
+    echo "Starting SmartWatts sensor stack ($compose)..."
+    export SYSTEM
+    docker compose -f "$compose" up -d
     echo "Waiting for SmartWatts to initialize (20s)..."
     sleep 20
 }
 
 _stop_smartwatts() {
     echo "Stopping SmartWatts stack..."
-    docker compose -f "$SCRIPT_DIR/docker-compose-${SYSTEM}.yaml" down || true
-}
-
-_clean_smartwatts_data() {
-    echo "Stopping SmartWatts stack before cleaning..."
-    _stop_smartwatts
-    echo "Cleaning SmartWatts sensor data..."
-    "$SCRIPT_DIR/cleanup.sh"
+    docker compose -f "$SCENARIO_DIR/docker-compose-${SYSTEM}.yaml" down || true
 }
 
 # ─── Workload ─────────────────────────────────────────────────────────────────
@@ -235,11 +250,34 @@ _wait_worker_scope() {
 # ─── Experiment ───────────────────────────────────────────────────────────────
 
 _init_dirs() {
-    mkdir -p ./data
-    chmod 777 ./data
+    mkdir -p ./data/sensor-csv
+    chmod 777 ./data ./data/sensor-csv
     printf 'start,phase1_start,phase1_stop,phase2_start,phase2_stop,end\n' > ./data/timestamps.csv
     printf 'exp,phase1_scope,phase1_start,phase1_stop,phase2_scope,phase2_start,phase2_stop\n' > ./data/phases.csv
-    rm -rf ./extracted
+    rm -rf ./data/sensor-csv/*.csv ./extracted
+    mkdir -p ./extracted
+}
+
+_wait_for_sensor_csv() {
+    local timeout=60 waited=0
+    echo "Waiting for sensor CSV output (rapl.csv)..."
+    while [[ ! -f ./data/sensor-csv/rapl.csv ]]; do
+        (( waited += 5 ))
+        if (( waited >= timeout )); then
+            echo "ERROR: sensor did not produce rapl.csv within ${timeout}s. Aborting."
+            return 1
+        fi
+        sleep 5
+    done
+    echo "  Sensor CSVs present after ${waited}s."
+}
+
+_cleanup() {
+    (( _CLEANED )) && return 0
+    _CLEANED=1
+    echo "Cleaning up..."
+    _stop_smartwatts || true
+    _restore_noise || true
 }
 
 _run_experiment() {
@@ -293,49 +331,91 @@ _run_experiment() {
     echo "  Experiment ${experiment_index} done."
 }
 
-# ─── Inference & results (offline) ───────────────────────────────────────────
+# ─── Offline commands ────────────────────────────────────────────────────────
 
-# infer --input <dir> [--output <dir> default formula-output]
-# Runs the formula (CSV replay) over a captured sensor-CSV folder.
-_infer_cmd() {
-    local input="" output="formula-output" config meta
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --input)  [[ $# -ge 2 ]] || { echo "ERROR: --input needs a value"; return 1; }; input="$2"; shift 2;;
-            --output) [[ $# -ge 2 ]] || { echo "ERROR: --output needs a value"; return 1; }; output="$2"; shift 2;;
-            *) echo "Unknown option: $1"; echo "Usage: $0 infer --input <dir> [--output <dir>]"; return 1;;
-        esac
-    done
-    [[ -n "$input" ]] || { echo "ERROR: --input is required"; return 1; }
-    [[ "$input" == /* ]] || input="$ORIG_PWD/$input"
-    [[ "$output" == /* ]] || output="$ORIG_PWD/$output"
-    config="$SCENARIO_DIR/config_smartwatts_csv_${SYSTEM}.json"
-    [[ -f "$config" ]] || config="$SCENARIO_DIR/config_smartwatts_csv.json"
-    _run_formula_replay "$input" "$output" "$config" "$IMAGE"
-    for meta in timestamps.csv phases.csv run_metadata.env config_smartwatts_csv.json; do
-        [[ -f "$input/$meta" ]] && cp "$input/$meta" "$output/$meta" 2>/dev/null || true
-    done
-    echo "  Inference done. Run  $0 result --output-dir \"$output\"  to compute metrics."
+# Per-tag result hook used by _result_many (common.sh).
+_scenario_result() {
+    local tag=$1 out_dir=$2 res_dir=$3
+    local ts_csv="$out_dir/timestamps.csv"
+    [[ -f "$ts_csv" ]] || { echo "ERROR: $ts_csv not found (infer output lacks timestamps)"; return 1; }
+    [[ -f "$out_dir/phases.csv" ]] || { echo "ERROR: $out_dir/phases.csv not found (infer output lacks the phase manifest)"; return 1; }
+
+    echo "=== Extracting from inferred PowerReports ($out_dir) ==="
+    mkdir -p "$out_dir/extracted"
+    SMARTWATTS_DATA_DIR="$out_dir" \
+    TIMESTAMPS_CSV="$ts_csv" \
+    OUTPUT_DIR="$out_dir/extracted" \
+        "$SCRIPT_DIR/extract.sh"
+
+    _run_tag_plots "$tag"
+    _curate_graphs "$tag"
+    _report_metrics "$tag"
 }
 
-# result [--output-dir <dir> default formula-output]
+# infer --input <dir> [--system <sys>] [images...]
+# Runs the formula (CSV replay) per image against a captured sensor-CSV folder.
+_infer_cmd() {
+    _parse_flags "$@" || return 1
+    local images=("${_REST[@]}")
+    [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
+    local input="${_FLAG_INPUT:-$DATA_DIR/sensor-csv}"
+    [[ "$input" == /* ]] || input="$ORIG_PWD/$input"
+    local config
+    config="$(_csv_config)" || { echo "ERROR: no CSV formula config in $SCENARIO_DIR"; return 1; }
+    _infer_many "$input" "$DATA_DIR" "$config" "${images[@]}"
+}
+
+# result [--system <sys>] [images...]
 # Computes the per-phase mean / difference / relative error metrics.
 _result_cmd() {
-    local output_dir="formula-output"
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --output-dir) [[ $# -ge 2 ]] || { echo "ERROR: --output-dir needs a value"; return 1; }; output_dir="$2"; shift 2;;
-            *) echo "Unknown option: $1"; echo "Usage: $0 result [--output-dir <dir>]"; return 1;;
+    _parse_flags "$@" || return 1
+    local images=("${_REST[@]}")
+    [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
+    if [[ ! -d "$DATA_DIR/sensor-csv" ]] || [[ ! -f "$DATA_DIR/phases.csv" ]]; then
+        echo "ERROR: no experiment data found at $DATA_DIR (missing sensor-csv/ or phases.csv)."
+        echo "  Run  $0 collect <N>  first."
+        return 1
+    fi
+    _result_many "$DATA_DIR" "$RESULTS_DIR" "${images[@]}"
+}
+
+# plot [--system <sys>] [images...] — regenerate plots + metrics from saved data.
+_plot_cmd() {
+    _parse_flags "$@" || return 1
+    local plot_args=()
+    local images=()
+    for _a in "${_REST[@]}"; do
+        case "$_a" in
+            -*) plot_args+=("$_a") ;;
+            *) images+=("$_a") ;;
         esac
     done
-    [[ -d "$output_dir" ]] || { echo "ERROR: output dir not found: $output_dir"; return 1; }
-    [[ "$output_dir" == /* ]] || output_dir="$ORIG_PWD/$output_dir"
-    [[ -d "$output_dir" ]] || { echo "ERROR: output dir not found: $output_dir"; return 1; }
-    [[ -f "$output_dir/phases.csv" ]] || { echo "ERROR: $output_dir/phases.csv not found (infer output lacks the phase manifest)"; return 1; }
-    "$PYTHON" "$SCENARIO_DIR/metrics.py" \
-        --output-dir "$output_dir" \
-        --phases "$output_dir/phases.csv" \
-        --out "$output_dir/metrics"
+    [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
+    local tag rc=0
+    for img in "${images[@]}"; do
+        tag=$(_image_tag "$img")
+        if [[ ! -d "$DATA_DIR/$tag" ]]; then
+            echo "  No inference output for tag '$tag' at $DATA_DIR/$tag, skipping."
+            continue
+        fi
+        echo "=== Plotting tag '$tag' ==="
+        _run_tag_plots "$tag" "${plot_args[@]}"
+        _curate_graphs "$tag"
+        _report_metrics "$tag" || true
+    done
+    return $rc
+}
+
+# all [--no-archive] [--system <sys>] <N> [images...]
+_all_cmd() {
+    _parse_flags "$@" || return 1
+    [[ ${#_REST[@]} -ge 1 ]] || { echo "ERROR: all needs <N> [images...]"; return 1; }
+    local n="${_REST[0]}"
+    local images=("${_REST[@]:1}")
+    [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
+    _run_collection "$n" || return 1
+    _infer_cmd "${images[@]}" || return 1
+    _result_cmd "${images[@]}"
 }
 
 # ─── Plotting ─────────────────────────────────────────────────────────────────
@@ -344,7 +424,7 @@ _run_tag_plots() {
     local tag=$1
     shift
     local extra_args=("$@")
-    local data_dir="$DATA_DIR/${SYSTEM}/${tag}"
+    local data_dir="$DATA_DIR/$tag"
     [[ -d "$data_dir/extracted" ]] || { echo "  No extracted data for $tag, skipping plots."; return; }
     local extracted="$data_dir/extracted"
 
@@ -373,8 +453,8 @@ _run_tag_plots() {
 
 _curate_graphs() {
     local tag=$1
-    local src="$DATA_DIR/${SYSTEM}/${tag}"
-    local dst="$RESULTS_DIR/${SYSTEM}/${tag}"
+    local src="$DATA_DIR/$tag"
+    local dst="$RESULTS_DIR/$tag"
     mkdir -p "$dst"
     for f in consumption_host.png consumption_consumer.png consumption_rapl.png; do
         [[ -f "$src/extracted/$f" ]] && cp "$src/extracted/$f" "$dst/$f"
@@ -383,8 +463,8 @@ _curate_graphs() {
 
 _report_metrics() {
     local tag=$1
-    local data_dir="$DATA_DIR/${SYSTEM}/${tag}"
-    local results_dir="$RESULTS_DIR/${SYSTEM}/${tag}"
+    local data_dir="$DATA_DIR/$tag"
+    local results_dir="$RESULTS_DIR/$tag"
     [[ -f "$data_dir/phases.csv" ]] || return 0
     mkdir -p "$results_dir"
     echo "  Computing per-phase frequency error metrics..."
@@ -395,59 +475,80 @@ _report_metrics() {
     echo "  → Metrics saved to $results_dir/metrics"
 }
 
-# ─── Entry point ──────────────────────────────────────────────────────────────
+# ─── CLI / dispatch ──────────────────────────────────────────────────────────
 
 ORIG_PWD="$(pwd)"
 cd "$TOP_DIR"
 _load_env
 
-if [[ "${1:-}" == "infer" ]]; then
-    shift
-    _infer_cmd "$@"
-    exit 0
-fi
+TARGET_SYSTEM="$SYSTEM"
+NO_ARCHIVE=0
+_REST=()
+_FLAG_INPUT=""
 
-if [[ "${1:-}" == "result" ]]; then
-    shift
-    _result_cmd "$@"
-    exit 0
-fi
+_system_dirs() {
+    SYSTEM_DIR="$EXPERIMENT_DIR/$TARGET_SYSTEM"
+    DATA_DIR="$SYSTEM_DIR/data"
+    RESULTS_DIR="$SYSTEM_DIR/results"
+}
 
-if [[ "${1:-}" == "plot" ]]; then
-    shift
-    for tag in "${TAGS[@]}"; do
-        _run_tag_plots "$tag" "$@"
-        _curate_graphs "$tag"
-        _report_metrics "$tag"
+_parse_flags() {
+    _REST=()
+    _FLAG_INPUT=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --system) [[ $# -ge 2 ]] || { echo "ERROR: --system needs a value"; return 1; }
+                TARGET_SYSTEM="$2"; shift 2 ;;
+            --no-archive) NO_ARCHIVE=1; shift ;;
+            --input) [[ $# -ge 2 ]] || { echo "ERROR: --input needs a value"; return 1; }
+                _FLAG_INPUT="$2"; shift 2 ;;
+            *) _REST+=("$1"); shift ;;
+        esac
     done
-    exit 0
-fi
+    _system_dirs
+}
 
-N=${1:-1}
-if ! [[ "$N" =~ ^[0-9]+$ ]] || (( N < 1 )); then
-    echo "Usage: $0 <N>  or  $0 plot [plot-args]  or  $0 infer ...  or  $0 result ..."
-    exit 1
-fi
+_csv_config() {
+    local cfg="$SCENARIO_DIR/config_smartwatts_csv_${TARGET_SYSTEM}.json"
+    [[ -f "$cfg" ]] || cfg="$SCENARIO_DIR/config_smartwatts_csv.json"
+    [[ -f "$cfg" ]] && echo "$cfg"
+}
 
-echo "Archiving existing data and results..."
-_archive_all_existing "$EXPERIMENT_DIR"
+# ─── Collection ───────────────────────────────────────────────────────────────
 
-ESTIMATED=$(_estimate_minutes "$N")
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  SmartWatts per-core frequency error — ${N} experiment(s), ${#TAGS[@]} tag(s)"
-printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
-echo "  Frequencies (cpupower): ${FREQS_AVAILABLE_MHZ[*]} MHz  |  min=${FREQ_MIN_MHZ} max=${FREQ_MAX_MHZ}"
-echo "  Timings: SETTLE=${SETTLE}s  PRE_WAIT=${PRE_WAIT}s  POST_WAIT=${POST_WAIT}s  WARMUP=${WARMUP_DURATION}s"
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-sleep 3
+_run_collection() {
+    local n=$1
+    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 )) || { echo "ERROR: N must be an integer >= 1."; return 1; }
+    [[ "$TARGET_SYSTEM" == "$SYSTEM" ]] || {
+        echo "ERROR: collect runs on the current system ($SYSTEM); --system must equal SYSTEM."
+        return 1
+    }
 
-for tag in "${TAGS[@]}"; do
-    echo "════════════════════════════════════════════════════"
-    echo "  TAG: $tag"
-    echo "════════════════════════════════════════════════════"
+    echo "Preparing experiment dirs..."
+    if (( NO_ARCHIVE )); then
+        echo "  --no-archive: existing $DATA_DIR and $RESULTS_DIR will be removed."
+        read -r -p "  Continue and delete them? [y/N] " _ans
+        [[ "$_ans" =~ ^[Yy]$ ]] || { echo "Aborted."; return 1; }
+        rm -rf "$DATA_DIR" "$RESULTS_DIR"
+    else
+        echo "Archiving existing data and results..."
+        _archive_all_existing "$EXPERIMENT_DIR"
+    fi
+
+    local ESTIMATED
+    ESTIMATED=$(_estimate_minutes "$n")
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "  SmartWatts per-core frequency error — ${n} experiment(s)"
+    printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
+    echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
+    echo "  Frequencies (cpupower): ${FREQS_AVAILABLE_MHZ[*]} MHz  |  min=${FREQ_MIN_MHZ} max=${FREQ_MAX_MHZ}"
+    echo "  Timings: SETTLE=${SETTLE}s  PRE_WAIT=${PRE_WAIT}s  POST_WAIT=${POST_WAIT}s  WARMUP=${WARMUP_DURATION}s"
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    sleep 3
 
     sudo -v
+    trap _cleanup EXIT
+
     _check_isolcpus
     _check_governor
     _reduce_noise
@@ -457,40 +558,56 @@ for tag in "${TAGS[@]}"; do
 
     _warmup
 
-    _clean_smartwatts_data
     _init_dirs
     _start_smartwatts
+    _wait_for_sensor_csv
 
-    for i in $(seq 1 "$N"); do
+    for i in $(seq 1 "$n"); do
         _run_experiment "$i"
     done
 
     _stop_smartwatts
-
-    echo "Extracting SmartWatts data (for reference plots)..."
-    "$SCRIPT_DIR/extract.sh"
-
     _restore_noise
 
-    local_data="$DATA_DIR/${SYSTEM}/${tag}"
-    mkdir -p "$local_data"
-    cp -r ./data/. "$local_data/"
-    if [[ -d ./extracted ]]; then
-        cp -r ./extracted "$local_data/extracted"
-        rm -rf ./extracted
-    fi
+    mkdir -p "$DATA_DIR"
+    cp -r ./data/. "$DATA_DIR/"
+    rm -rf ./data/sensor-csv
 
-    _run_tag_plots "$tag"
-    _curate_graphs "$tag"
-    _report_metrics "$tag"
+    _CLEANED=1
 
-    echo "  → Results saved to $local_data"
-    echo "  → Curated results in $RESULTS_DIR/${SYSTEM}/${tag}/"
-done
+    [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
+        chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCENARIO_DIR/"
 
-[[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] && \
-    chown -R "${OWNER_USER}:${OWNER_GROUP}" "$SCENARIO_DIR/"
+    echo ""
+    echo "Done. Sensor CSVs in $DATA_DIR/sensor-csv"
+    echo "Run offline inference + metrics:  $0 all [images...]  or  $0 infer [images...]"
+}
 
-echo ""
-echo "Done. All tags evaluated."
-echo "Re-plot anytime:  ./smartwatts/validation/per-core-freq-error.sh plot [extra-args]"
+# ─── Dispatch ────────────────────────────────────────────────────────────────
+
+trap 'echo "Interrupted — cleaning up infer containers"; _cleanup_infer' INT TERM
+
+CMD="${1:-}"
+case "$CMD" in
+    infer)
+        shift; _infer_cmd "$@"; exit $? ;;
+    result)
+        shift; _result_cmd "$@"; exit $? ;;
+    plot)
+        shift; _plot_cmd "$@"; exit $? ;;
+    collect)
+        shift; _parse_flags "$@" || exit 1
+        [[ ${#_REST[@]} -eq 1 ]] || { echo "Usage: $0 collect <N> [--system <sys>]"; exit 1; }
+        _run_collection "${_REST[0]}" ;;
+    all)
+        shift; _all_cmd "$@" ;;
+    *)
+        if [[ "$CMD" =~ ^[0-9]+$ ]]; then
+            _run_collection "$CMD"
+        else
+            echo "Usage: $0 {collect|all|infer|result|plot} ...   or   $0 <N>"
+            echo "  See the header comment for the full CLI."
+            exit 1
+        fi
+        ;;
+esac
