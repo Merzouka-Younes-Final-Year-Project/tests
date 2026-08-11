@@ -1,15 +1,5 @@
-Ok great.
-There are a couple of issues though:
-1. The ./validation/per-core-freq-error.sh has multiple images specified, yet only one (xgboost) 
-executed. The scripts should prioritize the arrays defined in the script, you can remove the 
-env definitions
-2. I specified all as input to the script yet the result step didn't execute:
+There is an error with ./validation/per-core-freq-error.sh
 ```txt
-Welcome to fish, the friendly interactive shell
-Type help for instructions on how to use fish
-merzouka@fedora ~/c/p/p/t/smartwatts (main)> cd validation/
-merzouka@fedora ~/c/p/p/t/s/validation (main)> sudo su
-[sudo] password for merzouka:
 root@fedora:/home/merzouka/code/projects/pfe/tests/smartwatts/validation# ./per-core-freq-error.sh all 8
   Available frequencies: 2200 2800 3600 MHz
 Preparing experiment dirs...
@@ -80,7 +70,7 @@ Idlestate 2 enabled on CPU 7
 Warmup complete.
 Starting SmartWatts sensor stack (/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/docker-compose-amd.yaml)...
 [+] up 1/1
- ✔ Container sw-per-core-sensor-csv Started                                                                                                       5.9s
+ ✔ Container sw-per-core-sensor-csv Started                                                                                                       5.3s
 Waiting for SmartWatts to initialize (20s)...
 Waiting for sensor CSV output (rapl.csv)...
 ERROR: sensor did not produce rapl.csv within 60s. Aborting.
@@ -95,7 +85,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-8a311dab68a50aa8f7acb6a27ae3b385767cca7715cbb70f2486849efd5c0e3f.scope
+  → phase 1 cgroup scope: docker-e14cf07843c5882616a83d2072bdbdb97a383cc4b4baa109ccf106c3eb36176e.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -105,7 +95,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-45d7cf8bf4e55c5a96b9cb8c9110b4e7cf1536e315c2cb4d0a69ddb31456cd5d.scope
+  → phase 2 cgroup scope: docker-d42857baf1cbaeb34d229ed39122e1653c6a63c0df5852ce9d77ae307c4f7b4a.scope
   Waiting for phase 2 stressor to exit...
   Experiment 1 done.
 === Experiment 2 ===
@@ -119,7 +109,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-93dde67542d75215b418c64e530961a6aab41360e6459bf6b442f5ecd0bd75af.scope
+  → phase 1 cgroup scope: docker-6083e1985f3b7d8d20beeeed2da20e1453bc52c74d19f56d83b2cc449a1e7d84.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -129,7 +119,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-c2d8de8b8e66f41a41c08aa3b7f7b9dc461ab10ecb91a2f49d29f44399b4d4bb.scope
+  → phase 2 cgroup scope: docker-2d811934c4086dab3b714e44fa34c338d07f4e1b36f497f8439f476f1bb6287e.scope
   Waiting for phase 2 stressor to exit...
   Experiment 2 done.
 === Experiment 3 ===
@@ -143,7 +133,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-93de88d258395bf34fa51eefd3fb702a64423e530a1952d14f40cae9f7b3ecfd.scope
+  → phase 1 cgroup scope: docker-859f7b32e9ebb217794fb400747568a21a4733ee82f5c1a4d9fa4d55eb37b4d9.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -153,7 +143,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-509cc00f00c884a9f5dd81004f970a25087ad91ca194f84165a3a23f8602fe56.scope
+  → phase 2 cgroup scope: docker-fc43581d0d8b85715c9a9accb42e76311c9add2fa10ed98b2f64c80b50ede8fe.scope
   Waiting for phase 2 stressor to exit...
   Experiment 3 done.
 === Experiment 4 ===
@@ -167,7 +157,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-8626ddc360bc9ff8a25ba2eec90b919bc5b76974232f93d3be89217522c21ce0.scope
+  → phase 1 cgroup scope: docker-e68e1a250b5b48e84dcb50a6a1c268eccf0c01ae8fb8d02ba2f12a22df1bef04.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -177,7 +167,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-c28150aa6a9e0b7ffa03734ce5b7bae22142e12c06d6e99a0f3078d2c1ac79bb.scope
+  → phase 2 cgroup scope: docker-9d60c186ab6297dc21a4f8dbf71f155dbd5974502b0a8111fd708368a7fa3f47.scope
   Waiting for phase 2 stressor to exit...
   Experiment 4 done.
 === Experiment 5 ===
@@ -191,7 +181,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-1b2fdc671f423e7ced546c75dcacc07e4c00cc194f7c0f7a8aeb7ab3a9accdb2.scope
+  → phase 1 cgroup scope: docker-17f9851b9f28506caf77fe9977cbb5d60c5ac39fd0a2a1351784dafe966f41e1.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -201,7 +191,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-838284b7fff38f76ede7c1394185e8d2e0c85f24b7346e7ee79a6bf034fad41d.scope
+  → phase 2 cgroup scope: docker-3c678e65f916f7380bd4686ccef03a23769f94f092c24f1581dab5ac43b92475.scope
   Waiting for phase 2 stressor to exit...
   Experiment 5 done.
 === Experiment 6 ===
@@ -215,7 +205,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-52400ff1d5c86488366c34f6d1e7b2b1d3e98a65a673d6e4adbf8c72ea75e0d6.scope
+  → phase 1 cgroup scope: docker-a30d11da2c1e6171db0994afd50912b4726ca35ad964334fbc399e1cfab0af8c.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -225,7 +215,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-62ddccfe8f56fc764914d797a09d5372df22f67cf5b1f897dca0c9c538cf262c.scope
+  → phase 2 cgroup scope: docker-a008c30d1c7b5df02a3711130355e5786d9b1a2cf62cd47e40772207204045c2.scope
   Waiting for phase 2 stressor to exit...
   Experiment 6 done.
 === Experiment 7 ===
@@ -239,7 +229,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-c3a748fa621aa0ec81b65eae48274b61c9148684b35496059483fc9d739602eb.scope
+  → phase 1 cgroup scope: docker-3c63b3b799d97bd632901f5c3a6c64928bbd490efb99d35953a27073dad2a79c.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -249,7 +239,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-2610620b1b147bc6ebcb9a85e05cd095f1007bba46964e0f99ed84eee960746a.scope
+  → phase 2 cgroup scope: docker-37ac63072487c4b6b1a87d74990150c4be7fb0f61532c981156544e17c9c9353.scope
   Waiting for phase 2 stressor to exit...
   Experiment 7 done.
 === Experiment 8 ===
@@ -263,7 +253,7 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 1 cgroup scope: docker-a0f5edb7017445395e25d423bb93753ddab06013c13e3ba4aa4efc9e49552ef4.scope
+  → phase 1 cgroup scope: docker-fb174900a925c459197b7d81c892a5e663e10a7317c63254fd49806855895c5b.scope
   Waiting for phase 1 stressor to exit...
   [Phase 2] all cores → 3600 MHz, workload core → 2200 MHz (settle 30s, workload 60s)
 Setting cpu: 0
@@ -273,12 +263,12 @@ Setting cpu: 4
 Setting cpu: 5
 Setting cpu: 6
 Setting cpu: 7
-  → phase 2 cgroup scope: docker-d8d846c2b3ba206c8cce18d9633e0ba20488ae8a8581e408dab1e6caac617e03.scope
+  → phase 2 cgroup scope: docker-8f0865b3c676077af38484e6cd446bee474bffdb36e34068f76b53b01ef6fc3f.scope
   Waiting for phase 2 stressor to exit...
   Experiment 8 done.
 Stopping SmartWatts stack...
 [+] down 1/1
- ✔ Container sw-per-core-sensor-csv Removed                                                                                                       4.1s
+ ✔ Container sw-per-core-sensor-csv Removed                                                                                                       3.9s
 === Restoring system ===
   Re-enabling turbo boost (scaling driver: acpi-cpufreq)
 Idlestate 0 enabled on CPU 0
@@ -306,26 +296,153 @@ Restored. Consider rebooting for full cleanliness.
 
 Done. Sensor CSVs in /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/sensor-csv
 Run offline inference + metrics:  ./per-core-freq-error.sh all [images...]  or  ./per-core-freq-error.sh infer [images...]
-=== Formula inference (1 image(s), input span ~2239s) ===
+=== Formula inference (2 image(s), input span ~2247s) ===
   Starting infer container sw-infer-xgboost (vmerv/smartwatts:xgboost)...
-ddc7298245fee6bd7a5f81370787900f70aec26de3eb33a3c6708e98f54b8a67
-  [xgboost] Waiting for replay (poll 120s, hard timeout 18512s)...
+adc7929538b520ecf3871b5b268be821c4a7a3ac62f7005bc348acc07295629c
+  Starting infer container sw-infer-v1 (vmerv/smartwatts:v1)...
+5745416ec7c2967382890c9cf0e3d00528fa502b451788cce6bcbabbf603ee3a
+  [xgboost] Waiting for replay (poll 120s, hard timeout 18576s)...
 WARNING: [xgboost] no new rapl output for 360s
-         (newest 1786389230393 ms < input end 1786390401393 ms). Stopping.
+         (newest 1786441935383 ms < input end 1786443100383 ms). Stopping.
+  [v1] Waiting for replay (poll 120s, hard timeout 18576s)...
+WARNING: [v1] no new rapl output for 360s
+         (newest 1786441908383 ms < input end 1786443100383 ms). Stopping.
   Stopping/removing infer container sw-infer-xgboost...
 sw-infer-xgboost
 sw-infer-xgboost
+  Stopping/removing infer container sw-infer-v1...
+sw-infer-v1
+sw-infer-v1
+=== Results for tag 'xgboost' ===
+=== Extracting from inferred PowerReports (/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/xgboost) ===
+=== SmartWatts Data Extraction ===
+Found 8 experiment(s)
+  Stress: 8 file(s) concatenated
+  Host (RAPL): /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/xgboost/sensor-rapl/PowerReport.csv
+    → host/1.json  (276 records)
+    → host/2.json  (272 records)
+    → host/3.json  (271 records)
+    → host/4.json  (192 records)
+    → host/5.json  (0 records)
+    → host/6.json  (0 records)
+    → host/7.json  (0 records)
+    → host/8.json  (0 records)
+    → rapl/1.json  (276 records)
+    → rapl/2.json  (272 records)
+    → rapl/3.json  (271 records)
+    → rapl/4.json  (192 records)
+    → rapl/5.json  (0 records)
+    → rapl/6.json  (0 records)
+    → rapl/7.json  (0 records)
+    → rapl/8.json  (0 records)
+    → consumer/1.json  (130 records)
+    → consumer/2.json  (130 records)
+    → consumer/3.json  (130 records)
+    → consumer/4.json  (82 records)
+    → consumer/5.json  (0 records)
+    → consumer/6.json  (0 records)
+    → consumer/7.json  (0 records)
+    → consumer/8.json  (0 records)
+Done. Extracted data in /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/xgboost/extracted/
+  Plotting xgboost...
+phase1_start (avg): 31.62
+phase1_stop (avg): 106.25
+phase2_start (avg): 166.25
+phase2_stop (avg): 240.88
+end (avg): 271.88
+Saved plot to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/xgboost/extracted/consumption_host.png
+phase1_start (avg): 31.62
+phase1_stop (avg): 106.25
+phase2_start (avg): 166.25
+phase2_stop (avg): 240.88
+end (avg): 271.88
+Saved plot to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/xgboost/extracted/consumption_consumer.png
+phase1_start (avg): 31.62
+phase1_stop (avg): 106.25
+phase2_start (avg): 166.25
+phase2_stop (avg): 240.88
+end (avg): 271.88
+Saved plot to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/xgboost/extracted/consumption_rapl.png
+  Computing per-phase frequency error metrics...
+Traceback (most recent call last):
+  File "/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/metrics.py", line 153, in <module>
+    main()
+    ~~~~^^
+  File "/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/metrics.py", line 101, in main
+    m1 = load_power(p1, _ts("phase1_start"), _ts("phase1_stop"))
+  File "/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/metrics.py", line 36, in load_power
+    if not os.path.isfile(path):
+           ~~~~~~~~~~~~~~^^^^^^
+  File "<frozen genericpath>", line 39, in isfile
+TypeError: stat: path should be string, bytes, os.PathLike or integer, not NoneType
+  → Metrics saved to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/results/xgboost/metrics
+=== Results for tag 'v1' ===
+=== Extracting from inferred PowerReports (/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/v1) ===
+=== SmartWatts Data Extraction ===
+Found 8 experiment(s)
+  Stress: 7 file(s) concatenated
+  Host (RAPL): /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/v1/sensor-rapl/PowerReport.csv
+    → host/1.json  (276 records)
+    → host/2.json  (272 records)
+    → host/3.json  (271 records)
+    → host/4.json  (165 records)
+    → host/5.json  (0 records)
+    → host/6.json  (0 records)
+    → host/7.json  (0 records)
+    → host/8.json  (0 records)
+    → rapl/1.json  (276 records)
+    → rapl/2.json  (272 records)
+    → rapl/3.json  (271 records)
+    → rapl/4.json  (165 records)
+    → rapl/5.json  (0 records)
+    → rapl/6.json  (0 records)
+    → rapl/7.json  (0 records)
+    → rapl/8.json  (0 records)
+    → consumer/1.json  (130 records)
+    → consumer/2.json  (130 records)
+    → consumer/3.json  (130 records)
+    → consumer/4.json  (65 records)
+    → consumer/5.json  (0 records)
+    → consumer/6.json  (0 records)
+    → consumer/7.json  (0 records)
+    → consumer/8.json  (0 records)
+Done. Extracted data in /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/v1/extracted/
+  Plotting v1...
+phase1_start (avg): 31.62
+phase1_stop (avg): 106.25
+phase2_start (avg): 166.25
+phase2_stop (avg): 240.88
+end (avg): 271.88
+Saved plot to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/v1/extracted/consumption_host.png
+phase1_start (avg): 31.62
+phase1_stop (avg): 106.25
+phase2_start (avg): 166.25
+phase2_stop (avg): 240.88
+end (avg): 271.88
+Saved plot to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/v1/extracted/consumption_consumer.png
+phase1_start (avg): 31.62
+phase1_stop (avg): 106.25
+phase2_start (avg): 166.25
+phase2_stop (avg): 240.88
+end (avg): 271.88
+Saved plot to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/data/v1/extracted/consumption_rapl.png
+  Computing per-phase frequency error metrics...
+Traceback (most recent call last):
+  File "/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/metrics.py", line 153, in <module>
+    main()
+    ~~~~^^
+  File "/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/metrics.py", line 102, in main
+    m2 = load_power(p2, _ts("phase2_start"), _ts("phase2_stop"))
+  File "/home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/metrics.py", line 36, in load_power
+    if not os.path.isfile(path):
+           ~~~~~~~~~~~~~~^^^^^^
+  File "<frozen genericpath>", line 39, in isfile
+TypeError: stat: path should be string, bytes, os.PathLike or integer, not NoneType
+  → Metrics saved to /home/merzouka/code/projects/pfe/tests/smartwatts/validation/per-core-freq-error/experiment/amd/results/v1/metrics
 root@fedora:/home/merzouka/code/projects/pfe/tests/smartwatts/validation#
 ```
 
-There is one thing I want to also consider. In newer smartwatts versions (I am working on improving 
-it and thus need to make some changes) the sensor separates idle and dynamic power, and 
-uses dynamic power for inference. In the current execution of inference in ./validation/per-core-freq-error/experiment/ 
-you can find an example of the current reporting. Idle is reported in sensor-idle. This means 
-that for all error calculation scripts that compare sensor-global entries to sensor-rapl 
-they should account for the possibility of having idle, in which case per record summation of 
-sensor-global + sensor-idle needs to happen and then the comparison to sensor-rapl happens. 
-You should also keep the current behaviour as for example v1 (in ./validation/per-core-freq-error.sh) 
-does report in the old format
+Also for the inference step, if a container already exists then you should stop and delete it and start 
+the inference container.
 
-For all of the above, look into the other scripts in case the same wrong patterns repeat.
+./validation/general.sh  failed to produce any records

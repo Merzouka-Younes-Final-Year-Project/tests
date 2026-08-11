@@ -32,6 +32,8 @@ from stats_utils import robust_mean  # noqa: E402
 def load_power(path, start=None, stop=None):
     """Mean of the power column of a PowerReport.csv, optionally windowed by
     timestamp (seconds) to [start, stop)."""
+    if not path:
+        return None
     vals = []
     if not os.path.isfile(path):
         return None

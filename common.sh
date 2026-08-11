@@ -435,6 +435,7 @@ _run_formula_replay() {
     [[ -d "$input_dir" ]] || { echo "ERROR: input dir not found: $input_dir"; return 1; }
     [[ -f "$config_file" ]] || { echo "ERROR: formula config not found: $config_file"; return 1; }
     [[ -n "$image" ]] || { echo "ERROR: no formula image specified"; return 1; }
+    _ensure_image "$image" || { echo "ERROR: image '$image' unavailable (pull failed)."; return 1; }
 
     mkdir -p "$output_dir"
     chmod 777 "$output_dir"
@@ -555,6 +556,7 @@ _infer_containers_start() {
     mkdir -p "$output_dir"
     chmod 777 "$output_dir"
     echo "  Starting infer container sw-infer-${tag} (${image})..."
+    docker rm -f "sw-infer-${tag}" 2>/dev/null || true
     docker run -d --name "sw-infer-${tag}" --network host \
         -v "$config_file:/config_smartwatts_csv.json:ro" \
         -v "$input_dir:/data/input:ro" \
@@ -641,12 +643,23 @@ _copy_metadata() {
 #   _infer_many <input-dir> <out-base-dir> <config-file> <images...>
 # Each image's PowerReports go to <out-base-dir>/<tag>/. Fails (before starting
 # anything) on duplicate tags or on a tag dir that already holds inference
-# output. Runs a detached container per image and waits for all of them.
+# output. Images that cannot be obtained (missing locally and pull fails) are
+# skipped with a warning; if none could be started the whole run fails. Runs a
+# detached container per image and waits for all of them.
+_ensure_image() {
+    local image=$1
+    if docker image inspect "$image" >/dev/null 2>&1; then
+        return 0
+    fi
+    echo "  Image '$image' not present locally, pulling..."
+    docker pull "$image"
+}
+
 _infer_many() {
     local input_dir=$1 out_base=$2 config_file=$3
     shift 3
     local images=("$@")
-    local tags=() tag t out_dir input_end span_s
+    local tags=() started=() tag t out_dir input_end span_s
     for img in "${images[@]}"; do
         tag=$(_image_tag "$img")
         for t in "${tags[@]:-}"; do
@@ -673,15 +686,25 @@ _infer_many() {
             echo "  Remove it manually, or target another system with --system."
             return 1
         fi
+        _ensure_image "$img" || {
+            echo "WARNING: image '$img' unavailable (pull failed); skipping."
+            continue
+        }
         _infer_containers_start "$input_dir" "$out_dir" "$config_file" "$img" || {
             _cleanup_infer
             return 1
         }
+        started+=("$tag")
     done
 
-    local rc=0 i
-    for i in "${!images[@]}"; do
-        tag=$(_image_tag "${images[$i]}")
+    if [[ ${#started[@]} -eq 0 ]]; then
+        echo "ERROR: no image could be started; nothing to infer."
+        _cleanup_infer
+        return 1
+    fi
+
+    local rc=0
+    for tag in "${started[@]}"; do
         _infer_wait "$out_base/$tag" "$input_end" "$span_s" "$tag" || rc=1
         _copy_metadata "$out_base" "$out_base/$tag"
     done
@@ -690,8 +713,9 @@ _infer_many() {
 }
 
 # Compute per-tag results for several images. <out-base>/<tag> holds the
-# inference output; <res-base>/<tag> the curated results. Fails if a results
-# dir already exists (manual delete or --system to target another system).
+# inference output; <res-base>/<tag> the curated results. Tags with no
+# inference output are skipped with a warning (rc=1); fails if a results dir
+# already exists (manual delete or --system to target another system).
 # Delegates per-scenario work to the _scenario_result hook:
 #   _scenario_result <tag> <out-dir> <results-dir>
 _result_many() {
@@ -704,9 +728,10 @@ _result_many() {
         out_dir="$out_base/$tag"
         res_dir="$res_base/$tag"
         if [[ ! -d "$out_dir" ]]; then
-            echo "ERROR: no inference output for tag '$tag' at $out_dir"
+            echo "WARNING: no inference output for tag '$tag' at $out_dir — skipping."
             echo "  Run infer first: $0 infer [images...]"
-            return 1
+            rc=1
+            continue
         fi
         if [[ -d "$res_dir" ]] && [[ -n "$(ls -A "$res_dir" 2>/dev/null)" ]]; then
             echo "ERROR: results dir already exists for tag '$tag': $res_dir"

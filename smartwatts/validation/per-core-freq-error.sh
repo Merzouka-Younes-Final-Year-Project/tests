@@ -82,6 +82,8 @@ FREQ_MAX_MHZ=""
 INFER_IMAGES=(
     "vmerv/smartwatts:xgboost"
     "vmerv/smartwatts:v1"
+    "vmerv/smartwatts:v_per_cpu_inference"
+    "vmerv/smartwatts:v_idle"
 )
 _CLEANED=0
 
@@ -192,6 +194,7 @@ _start_smartwatts() {
     }
     echo "Starting SmartWatts sensor stack ($compose)..."
     export SYSTEM
+    docker compose -f "$compose" down 2>/dev/null || true
     docker compose -f "$compose" up -d
     echo "Waiting for SmartWatts to initialize (20s)..."
     sleep 20
@@ -248,18 +251,19 @@ _wait_worker_scope() {
 # ─── Experiment ───────────────────────────────────────────────────────────────
 
 _init_dirs() {
-    mkdir -p ./data/sensor-csv
-    chmod 777 ./data ./data/sensor-csv
-    printf 'start,phase1_start,phase1_stop,phase2_start,phase2_stop,end\n' > ./data/timestamps.csv
-    printf 'exp,phase1_scope,phase1_start,phase1_stop,phase2_scope,phase2_start,phase2_stop\n' > ./data/phases.csv
-    rm -rf ./data/sensor-csv/*.csv ./extracted
+    mkdir -p "$DATA_DIR/sensor-csv"
+    chmod 777 "$DATA_DIR" "$DATA_DIR/sensor-csv"
+    printf 'start,phase1_start,phase1_stop,phase2_start,phase2_stop,end\n' > "$DATA_DIR/timestamps.csv"
+    printf 'exp,phase1_scope,phase1_start,phase1_stop,phase2_scope,phase2_start,phase2_stop\n' > "$DATA_DIR/phases.csv"
+    rm -f "$DATA_DIR/sensor-csv"/*.csv
+    rm -rf ./extracted
     mkdir -p ./extracted
 }
 
 _wait_for_sensor_csv() {
     local timeout=60 waited=0
     echo "Waiting for sensor CSV output (rapl.csv)..."
-    while [[ ! -f ./data/sensor-csv/rapl.csv ]]; do
+    while [[ ! -f "$DATA_DIR/sensor-csv/rapl.csv" ]]; do
         (( waited += 5 ))
         if (( waited >= timeout )); then
             echo "ERROR: sensor did not produce rapl.csv within ${timeout}s. Aborting."
@@ -321,10 +325,10 @@ _run_experiment() {
 
     printf '%s,%s,%s,%s,%s,%s\n' \
         "$TS_START" "$TS_P1_START" "$TS_P1_STOP" "$TS_P2_START" "$TS_P2_STOP" "$TS_END" \
-        >> ./data/timestamps.csv
+        >> "$DATA_DIR/timestamps.csv"
     printf '%s,%s,%s,%s,%s,%s,%s\n' \
         "$experiment_index" "$scope1" "$TS_P1_START" "$TS_P1_STOP" "$scope2" "$TS_P2_START" "$TS_P2_STOP" \
-        >> ./data/phases.csv
+        >> "$DATA_DIR/phases.csv"
 
     echo "  Experiment ${experiment_index} done."
 }
@@ -571,8 +575,6 @@ _run_collection() {
     _restore_noise
 
     mkdir -p "$DATA_DIR"
-    cp -r ./data/. "$DATA_DIR/"
-    rm -rf ./data/sensor-csv
 
     _CLEANED=1
 

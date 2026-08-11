@@ -89,6 +89,8 @@ _CLEANED=0
 INFER_IMAGES=(
     "vmerv/smartwatts:xgboost"
     "vmerv/smartwatts:v1"
+    "vmerv/smartwatts:v_per_cpu_inference"
+    "vmerv/smartwatts:v_idle"
 )
 
 # ─── Environment ──────────────────────────────────────────────────────────────

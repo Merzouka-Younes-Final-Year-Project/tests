@@ -70,6 +70,8 @@ ESSENTIAL_CGROUPS=(
 INFER_IMAGES=(
     "vmerv/smartwatts:xgboost"
     "vmerv/smartwatts:v1"
+    "vmerv/smartwatts:v_per_cpu_inference"
+    "vmerv/smartwatts:v_idle"
 )
 _CLEANED=0
 
@@ -83,6 +85,7 @@ _start_smartwatts() {
     }
     echo "Starting SmartWatts sensor stack ($compose)..."
     export SYSTEM
+    docker compose -f "$compose" down 2>/dev/null || true
     docker compose -f "$compose" up -d
     echo "Waiting for SmartWatts to initialize (20s)..."
     sleep 20
@@ -144,19 +147,20 @@ _estimate_minutes() {
 }
 
 _init_dirs() {
-    mkdir -p ./data/sensor-csv
+    mkdir -p "$DATA_DIR/sensor-csv"
     echo "Changing data dir permissions..."
-    chmod 777 ./data ./data/sensor-csv
+    chmod 777 "$DATA_DIR" "$DATA_DIR/sensor-csv"
     echo "Cleaning timestamp files and extracted data..."
-    > ./data/timestamps.csv
-    rm -rf ./data/sensor-csv/*.csv ./extracted ./data/validation || true
+    rm -f "$DATA_DIR/sensor-csv"/*.csv
+    > "$DATA_DIR/timestamps.csv"
+    rm -rf ./extracted || true
     mkdir -p ./extracted
 }
 
 _wait_for_sensor_csv() {
     local timeout=60 waited=0
     echo "Waiting for sensor CSV output (rapl.csv)..."
-    while [[ ! -f ./data/sensor-csv/rapl.csv ]]; do
+    while [[ ! -f "$DATA_DIR/sensor-csv/rapl.csv" ]]; do
         (( waited += 5 ))
         if (( waited >= timeout )); then
             echo "ERROR: sensor did not produce rapl.csv within ${timeout}s. Aborting."
@@ -197,7 +201,7 @@ _apply_validation_power_policy() {
 }
 
 _write_validation_metadata() {
-    local out="${1:-./data/run_metadata.env}"
+    local out="${1:-$DATA_DIR/run_metadata.env}"
     local siblings scaling_driver governor scaling_min scaling_max boost_state cstate_disabled
 
     siblings=$(cat "/sys/devices/system/cpu/cpu${VALIDATION_WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
@@ -288,7 +292,7 @@ _run_experiment() {
     local TS_END
     TS_END=$(date +%s)
 
-    echo "${TS_START},${TS_STRESS_START},${TS_STRESS_STOP},${TS_END}" >> ./data/timestamps.csv
+    echo "${TS_START},${TS_STRESS_START},${TS_STRESS_STOP},${TS_END}" >> "$DATA_DIR/timestamps.csv"
     echo "  Validation Experiment ${experiment_index} done."
 }
 
@@ -317,7 +321,7 @@ print(robust_mean(vals))
 }
 
 _extract_validation_consumers() {
-    local data_dir="${1:-./data}"
+    local data_dir="${1:-$DATA_DIR}"
     local extracted_dir="${2:-./extracted}"
 
     echo "Extracting validation consumer-to-power matches..."
@@ -604,12 +608,12 @@ _run_collection() {
     done
 
     _apply_validation_power_policy
-    _write_validation_metadata "./data/run_metadata.env"
+    _write_validation_metadata "$DATA_DIR/run_metadata.env"
 
     _start_smartwatts
     _wait_for_sensor_csv
 
-    echo "start,stress_start,stress_stop,end" > ./data/timestamps.csv
+    echo "start,stress_start,stress_stop,end" > "$DATA_DIR/timestamps.csv"
     for i in $(seq 1 "$n"); do
         _run_experiment "$i"
     done
@@ -617,8 +621,6 @@ _run_collection() {
     _stop_smartwatts
 
     mkdir -p "$DATA_DIR"
-    cp -r ./data/. "$DATA_DIR/"
-    rm -rf ./data/sensor-csv
 
     _thaw_cgroups
     _restore_noise
