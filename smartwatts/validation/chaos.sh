@@ -489,12 +489,6 @@ _system_dirs() {
     PLAN_JSON="$DATA_DIR/plan.json"
 }
 
-_csv_config() {
-    local cfg="$SCENARIO_DIR/config_smartwatts_csv_${TARGET_SYSTEM}.json"
-    [[ -f "$cfg" ]] || cfg="$SCENARIO_DIR/config_smartwatts_csv.json"
-    [[ -f "$cfg" ]] && echo "$cfg"
-}
-
 # ─── Collection ───────────────────────────────────────────────────────────────
 
 _run_collection() {
@@ -578,9 +572,7 @@ _infer_cmd() {
     [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
     local input="${_FLAG_INPUT:-$DATA_DIR/sensor-csv}"
     [[ "$input" == /* ]] || input="$ORIG_PWD/$input"
-    local config
-    config="$(_csv_config)" || { echo "ERROR: no CSV formula config in $SCENARIO_DIR"; return 1; }
-    _infer_many "$input" "$DATA_DIR" "$config" "${images[@]}"
+    _infer_many "$input" "$DATA_DIR" "$SCENARIO_DIR" "${images[@]}"
 }
 
 # result [--system <sys>] [images...]
