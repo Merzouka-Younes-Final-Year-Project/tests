@@ -639,13 +639,6 @@ _copy_metadata() {
     done
 }
 
-# Run the formula for several images in parallel against one sensor-CSV dir.
-#   _infer_many <input-dir> <out-base-dir> <config-file> <images...>
-# Each image's PowerReports go to <out-base-dir>/<tag>/. Fails (before starting
-# anything) on duplicate tags or on a tag dir that already holds inference
-# output. Images that cannot be obtained (missing locally and pull fails) are
-# skipped with a warning; if none could be started the whole run fails. Runs a
-# detached container per image and waits for all of them.
 _ensure_image() {
     local image=$1
     if docker image inspect "$image" >/dev/null 2>&1; then
@@ -655,11 +648,54 @@ _ensure_image() {
     docker pull "$image"
 }
 
+# Map an image tag to the basename of its shared formula config ("" = base
+# config). Several image tags share one config because they differ only by the
+# same app-parameter change.
+_config_config_basename() {
+    case "$1" in
+        v_idle|v_per_cpu_inference) echo "new" ;;
+        xgboost) echo "xgboost" ;;
+        *) echo "" ;;
+    esac
+}
+
+# Resolve the formula config file for a specific image tag from <dir>. The most
+# specific match wins (based on the tag's config basename; "" skips to host):
+#   <dir>/config_smartwatts_csv_<basename>_<system>.json
+#   <dir>/config_smartwatts_csv_<basename>.json
+#   <dir>/config_smartwatts_csv_<system>.json
+#   <dir>/config_smartwatts_csv.json
+_config_for_tag() {
+    local dir=$1 tag=$2
+    local sys="${TARGET_SYSTEM:-${SYSTEM:-}}"
+    local base
+    base=$(_config_config_basename "$tag")
+    local cfg
+    for cfg in \
+        "$dir/config_smartwatts_csv_${base}_${sys}.json" \
+        "$dir/config_smartwatts_csv_${base}.json" \
+        "$dir/config_smartwatts_csv_${sys}.json" \
+        "$dir/config_smartwatts_csv.json"; do
+        [[ -f "$cfg" ]] && { echo "$cfg"; return 0; }
+    done
+    return 1
+}
+
+# Run the formula for several images in parallel against one sensor-CSV dir.
+#   _infer_many <input-dir> <out-base-dir> <config-dir> <images...>
+# Each image's PowerReports go to <out-base-dir>/<tag>/, using the per-tag
+# formula config resolved from <config-dir> via _config_for_tag (recorded as
+# config_smartwatts_csv.json inside the tag dir). Fails (before starting
+# anything) on duplicate tags, on a tag dir that already holds inference
+# output, or when no config exists for a tag. Images that cannot be obtained
+# (missing locally and pull fails) are skipped with a warning; if none could be
+# started the whole run fails. Runs a detached container per image and waits
+# for all of them.
 _infer_many() {
-    local input_dir=$1 out_base=$2 config_file=$3
+    local input_dir=$1 out_base=$2 config_dir=$3
     shift 3
     local images=("$@")
-    local tags=() started=() tag t out_dir input_end span_s
+    local tags=() started=() tag t out_dir input_end span_s config_file
     for img in "${images[@]}"; do
         tag=$(_image_tag "$img")
         for t in "${tags[@]:-}"; do
@@ -690,6 +726,11 @@ _infer_many() {
             echo "WARNING: image '$img' unavailable (pull failed); skipping."
             continue
         }
+        config_file=$(_config_for_tag "$config_dir" "$tag") || {
+            echo "ERROR: no formula config for tag '$tag' in $config_dir."
+            _cleanup_infer
+            return 1
+        }
         _infer_containers_start "$input_dir" "$out_dir" "$config_file" "$img" || {
             _cleanup_infer
             return 1
@@ -707,6 +748,8 @@ _infer_many() {
     for tag in "${started[@]}"; do
         _infer_wait "$out_base/$tag" "$input_end" "$span_s" "$tag" || rc=1
         _copy_metadata "$out_base" "$out_base/$tag"
+        config_file=$(_config_for_tag "$config_dir" "$tag") || continue
+        cp "$config_file" "$out_base/$tag/config_smartwatts_csv.json"
     done
     _cleanup_infer
     return $rc
