@@ -15,12 +15,6 @@
             "type": "csv",
             "name": "pusher_csv",
             "directory": "/data/output"
-        },
-        "pusher_csv_formula": {
-            "model": "FormulaReport",
-            "type": "csv",
-            "name": "pusher_csv_formula",
-            "directory": "/data/output"
         }
     },
     "cpu-base-freq": 2100,
