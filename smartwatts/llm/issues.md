@@ -216,14 +216,45 @@ Consolidated the duplicate configs into a single shared config per scenario:
   config differs). xgboost's replay did run and produced output for
   rapl/idle/global and system.slice targets.
 
-### Status
+### Root cause (confirmed — formula training-bootstrap bug, not setup/config)
 
-Points to the tool (xgboost formula/model), not the test setup: xgboost trains
-models and attributes power to background system.slice services (containerd,
-systemd-oomd, …) but predicts ~0 for the stressor scopes. No test-setup change
-applied. Secondary note: both xgboost and v1 replays stalled early (Issue 5);
-this does not explain the zero attribution, which is visible within the covered
-overlap (experiments 1–6).
+The 0 W attribution affects **all three "new"-formula images** (`xgboost`,
+`per_cpu_inference`, `idle`) — not just `xgboost` — and is a **code bug in the
+SmartWatts 2.4.1 formula**, not a test-setup or config problem. Proven
+empirically and by source inspection (formula source extracted from both
+images; diff + analysis below):
+
+- Empirically: running the xgboost image with the config threshold set to
+  0.4, to 100.0, and with the key **removed entirely** all still produce
+  `sensor-global = 0.0`; the **same base config** run on the `v1` image
+  attributes real power (stressor ~23 W). Both images report
+  "SmartWatts 2.4.1 / PowerAPI 2.10.0" but ship different formula code.
+- Source (`handler/hwpc_report.py`): the new formula retrains a power model
+  only when its accumulated prediction error exceeds `cpu-error-threshold`
+  (`error_history.compute_error() > error_threshold`, default 2.0 W), but while
+  a layer is **unfitted** the stored error is forced to 0.0 (the
+  `PowerModelNotInitializedException` path and the `predict(...) or dynamic_ref`
+  fallback both yield 0). With all-zero error history, the `0.0 > 2.0` gate
+  never opens, so `update_power_model()` is never called, so no layer is ever
+  fitted, and `_batch_predict_power(..., skip_unfitted=True)` returns 0 for all
+  dynamic attribution forever (bootstrap deadlock).
+- The `v1` image's code force-fits the model on the first tick
+  (`except NotFittedError: store_sample_in_history(rapl_power);
+  update_power_model(0.0, tdp)`) — this bootstrap path was removed in the new
+  code. `sensor-idle` (idle power estimator) is computed correctly
+  (~20.1 W) in the new images; only the dynamic/model attribution is broken.
+- The `cpu-aperf-mperf-std-threshold` value (0.1 → 0.4) is therefore a no-op
+  for the 0 W symptom; the configs were still updated to 0.4 and left in
+  place (harmless, matches the re-collect intent).
+
+### Resolution
+
+Validation proceeds using the **`v1` image only** (it fits its model correctly).
+The new-formula images (`xgboost`, `per_cpu_inference`, `idle`) are excluded
+from the validation results until the formula bootstrap bug is fixed upstream;
+their inference outputs were removed. Secondary note: both xgboost and v1
+replays stalled early (Issue 5); this does not explain the zero attribution,
+which is visible within the covered overlap (experiments 1–6).
 
 ---
 

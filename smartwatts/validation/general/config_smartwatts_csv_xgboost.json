@@ -21,6 +21,6 @@
     "cpu-error-threshold": 2.0,
     "disable-dram-formula": true,
     "sensor-reports-frequency": 1000,
-    "cpu-aperf-mperf-std-threshold": 0.1,
+    "cpu-aperf-mperf-std-threshold": 0.4,
     "cpu-frequency-layer-step": 500
 }
