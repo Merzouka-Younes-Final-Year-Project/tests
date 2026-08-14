@@ -131,6 +131,36 @@ def extract_general(host, rapl, busy):
     return records
 
 
+def extract_overall(rapl, consumer_series, host):
+    """Whole-run per-bucket records comparing (a) the sum of all consumer scopes
+    and (b) the host-level estimate against the raw RAPL reference — covering
+    every bucket in the captured span, with NO idle-baseline subtraction.
+
+    Returns (consumer_records, general_records)."""
+    if not rapl:
+        return [], []
+    buckets = sorted({int(ts) for ts, _ in rapl})
+    consumer_records = []
+    general_records = []
+    for b in buckets:
+        ref = bucket_mean(rapl, b)
+        if ref is None:
+            continue
+        consumer = sum(v for ts, v in consumer_series if b <= ts < b + 1)
+        estimate = sum(v for ts, v in host if b <= ts < b + 1)
+        consumer_records.append({
+            "timestamp": b,
+            "consumer_consumption": consumer,
+            "consumption": ref,
+        })
+        general_records.append({
+            "timestamp": b,
+            "general_consumption": estimate,
+            "consumption": ref,
+        })
+    return consumer_records, general_records
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("run_dir", help="chaos run data directory")
@@ -192,6 +222,28 @@ def main():
         n_records = len(records)
         status = "" if n_records else "  WARNING: no records (replay likely truncated)"
         print(f"  → general/{busy_idx}.json  ({n_records} records){status}")
+
+    # Whole-run "overall" comparison (sum of all scopes vs RAPL, host vs RAPL):
+    # covers every bucket of the captured span, not just validation windows.
+    consumer_series = []
+    for path in consumers:
+        consumer_series.extend(load_powerreport(path))
+
+    overall_dir = os.path.join(out_dir, "overall")
+    overall_general_dir = os.path.join(out_dir, "overall-general")
+    os.makedirs(overall_dir, exist_ok=True)
+    os.makedirs(overall_general_dir, exist_ok=True)
+    cons_records, gen_records = extract_overall(rapl, consumer_series, host)
+    if cons_records:
+        with open(os.path.join(overall_dir, "1.json"), "w") as f:
+            json.dump(cons_records, f)
+        print(f"  → overall/1.json  ({len(cons_records)} records, whole run, "
+              f"sum of all scopes vs raw RAPL)")
+    if gen_records:
+        with open(os.path.join(overall_general_dir, "1.json"), "w") as f:
+            json.dump(gen_records, f)
+        print(f"  → overall-general/1.json  ({len(gen_records)} records, whole run, "
+              f"host estimate vs raw RAPL)")
 
 
 if __name__ == "__main__":

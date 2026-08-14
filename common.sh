@@ -653,7 +653,7 @@ _ensure_image() {
 # same app-parameter change.
 _config_config_basename() {
     case "$1" in
-        v_idle|v_per_cpu_inference) echo "new" ;;
+        idle|per_cpu_inference) echo "new" ;;
         xgboost) echo "xgboost" ;;
         *) echo "" ;;
     esac
@@ -785,6 +785,31 @@ _result_many() {
         _scenario_result "$tag" "$out_dir" "$res_dir" || rc=1
     done
     return $rc
+}
+
+# Like _result_many, but auto-runs inference for any image tag that lacks
+# formula output before computing its results:
+#   _result_many_auto <input-dir> <out-base> <res-base> <config-dir> <images...>
+# <input-dir> is the captured sensor-CSV dir, <config-dir> the scenario dir used
+# to resolve each tag's formula config (see _config_for_tag). Tags with no
+# PowerReport.csv in <out-base>/<tag> are inferred first via _infer_many.
+_result_many_auto() {
+    local input_dir=$1 out_base=$2 res_base=$3 config_dir=$4
+    shift 4
+    local images=("$@")
+    local missing=() tag img
+    for img in "${images[@]}"; do
+        tag=$(_image_tag "$img")
+        if [[ ! -d "$out_base/$tag" ]] || \
+           [[ -z "$(find "$out_base/$tag" -name PowerReport.csv -type f -print -quit 2>/dev/null)" ]]; then
+            missing+=("$img")
+        fi
+    done
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        echo "Inference output missing for: ${missing[*]} — running infer first."
+        _infer_many "$input_dir" "$out_base" "$config_dir" "${missing[@]}" || return 1
+    fi
+    _result_many "$out_base" "$res_base" "${images[@]}"
 }
 
 PID_RETRIEVAL=3

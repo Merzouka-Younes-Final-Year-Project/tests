@@ -157,7 +157,7 @@ after the code fixes above; no code change was applied for it.
 
 ### Symptom
 
-Multiple inference images (`xgboost`, `v1`, `v_per_cpu_inference`, `v_idle`)
+Multiple inference images (`xgboost`, `v1`, `per_cpu_inference`, `idle`)
 each had their own per-tag config files, but several of them introduced no
 distinct change.
 
@@ -165,7 +165,7 @@ distinct change.
 
 Comparing the configs (after normalizing the host-dependent `cpu-base-freq`):
 
-- `v_idle` and `v_per_cpu_inference` were **byte-identical** — both add only
+- `per_cpu_inference` and `idle` were **byte-identical** — both add only
   `"cpu-aperf-mperf-std-threshold": 0.1`.
 - `v1` uses the base `config_smartwatts_csv{,_amd}.json` (no new keys).
 - `xgboost` is the only one adding `"cpu-frequency-layer-step": 500`
@@ -178,13 +178,13 @@ Comparing the configs (after normalizing the host-dependent `cpu-base-freq`):
 Consolidated the duplicate configs into a single shared config per scenario:
 
 - Created `config_smartwatts_csv_new{,_amd}.json` in each scenario
-  (`general`, `per-core-freq-error`, `chaos`) from the v_per_cpu_inference
+  (`general`, `per-core-freq-error`, `chaos`) from the per_cpu_inference
   originals.
-- Deleted the `v_idle` and `v_per_cpu_inference` config files → **8 → 6 configs
+- Deleted the `idle` and `per_cpu_inference` config files → **8 → 6 configs
   per scenario** (24 → 18 total).
 - `common.sh` `_config_config_basename()` (added at common.sh:654) maps the
   tags to a config basename:
-  - `v_idle`, `v_per_cpu_inference` → `new`
+  - `idle`, `per_cpu_inference` → `new`
   - `xgboost` → `xgboost`
   - anything else → base config
 - `_config_for_tag` resolves through that basename, preserving the existing

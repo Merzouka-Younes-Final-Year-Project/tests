@@ -19,6 +19,7 @@ set -euo pipefail
 #   ./smartwatts/validation/chaos.sh collect <total_seconds> [--system <sys>]
 #   ./smartwatts/validation/chaos.sh all [--no-archive] [--system <sys>] <total_seconds> [images...]
 #   ./smartwatts/validation/chaos.sh infer --input <dir> [--system <sys>] [images...]
+#   ./smartwatts/validation/chaos.sh process [--system <sys>] [images...]
 #   ./smartwatts/validation/chaos.sh result [--system <sys>] [images...]
 #   ./smartwatts/validation/chaos.sh plot [--system <sys>] [images...]
 #   ./smartwatts/validation/chaos.sh <total_seconds>     (alias for collect)
@@ -28,7 +29,9 @@ set -euo pipefail
 # infer        run the formula (CSV replay) per image against a sensor-CSV dir,
 #              writing PowerReports to data/<SYSTEM>/<tag>/ (default input:
 #              the collected data/<SYSTEM>/sensor-csv/)
+# process      infer + result for each image
 # result       compute validation metrics per tag → results/<SYSTEM>/<tag>/
+#              (runs inference automatically for any image missing its output)
 # all          collect + infer + result; archives previous experiment data
 #              (--no-archive prompts before deleting instead)
 #
@@ -89,8 +92,8 @@ _CLEANED=0
 INFER_IMAGES=(
     "vmerv/smartwatts:xgboost"
     "vmerv/smartwatts:v1"
-    "vmerv/smartwatts:v_per_cpu_inference"
-    "vmerv/smartwatts:v_idle"
+    "vmerv/smartwatts:per_cpu_inference"
+    "vmerv/smartwatts:idle"
 )
 
 # ─── Environment ──────────────────────────────────────────────────────────────
@@ -586,7 +589,7 @@ _result_cmd() {
         echo "  Run  $0 collect <total_seconds>  first."
         return 1
     fi
-    _result_many "$DATA_DIR" "$RESULTS_DIR" "${images[@]}"
+    _result_many_auto "$DATA_DIR/sensor-csv" "$DATA_DIR" "$RESULTS_DIR" "$SCENARIO_DIR" "${images[@]}"
 }
 
 # plot [--system <sys>] [images...]
@@ -637,6 +640,8 @@ CMD="${1:-}"
 case "$CMD" in
     infer)
         shift; _infer_cmd "$@"; exit $? ;;
+    process)
+        shift; _infer_cmd "$@"; _result_cmd "$@"; exit $? ;;
     result)
         shift; _result_cmd "$@"; exit $? ;;
     plot)
@@ -658,7 +663,7 @@ case "$CMD" in
         if [[ "$CMD" =~ ^[0-9]+$ ]]; then
             _run_collection "$CMD"
         else
-            echo "Usage: $0 {collect|all|infer|result|plot} ...   or   $0 <total_seconds>"
+            echo "Usage: $0 {collect|all|infer|process|result|plot} ...   or   $0 <total_seconds>"
             echo "  See the header comment for the full CLI."
             exit 1
         fi

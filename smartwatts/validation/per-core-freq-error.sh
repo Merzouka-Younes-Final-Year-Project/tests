@@ -25,6 +25,7 @@ set -euo pipefail
 #   ./smartwatts/validation/per-core-freq-error.sh collect <N> [--system <sys>]
 #   ./smartwatts/validation/per-core-freq-error.sh all [--no-archive] [--system <sys>] <N> [images...]
 #   ./smartwatts/validation/per-core-freq-error.sh infer --input <dir> [--system <sys>] [images...]
+#   ./smartwatts/validation/per-core-freq-error.sh process [--system <sys>] [images...]
 #   ./smartwatts/validation/per-core-freq-error.sh result [--system <sys>] [images...]
 #   ./smartwatts/validation/per-core-freq-error.sh plot [--system <sys>] [extra-args]
 #   ./smartwatts/validation/per-core-freq-error.sh <N>     (alias for collect)
@@ -32,7 +33,9 @@ set -euo pipefail
 # collect      capture sensor CSVs only (data/<SYSTEM>/sensor-csv/)
 # infer        run the formula (CSV replay) per image against a sensor-CSV dir,
 #              writing PowerReports to data/<SYSTEM>/<tag>/
+# process      infer + result for each image
 # result       compute per-phase frequency-error metrics per tag → results/<SYSTEM>/<tag>/
+#              (runs inference automatically for any image missing its output)
 # all          collect + infer + result; archives previous experiment data
 #              (--no-archive prompts before deleting instead)
 #
@@ -82,8 +85,8 @@ FREQ_MAX_MHZ=""
 INFER_IMAGES=(
     "vmerv/smartwatts:xgboost"
     "vmerv/smartwatts:v1"
-    "vmerv/smartwatts:v_per_cpu_inference"
-    "vmerv/smartwatts:v_idle"
+    "vmerv/smartwatts:per_cpu_inference"
+    "vmerv/smartwatts:idle"
 )
 _CLEANED=0
 
@@ -376,7 +379,7 @@ _result_cmd() {
         echo "  Run  $0 collect <N>  first."
         return 1
     fi
-    _result_many "$DATA_DIR" "$RESULTS_DIR" "${images[@]}"
+    _result_many_auto "$DATA_DIR/sensor-csv" "$DATA_DIR" "$RESULTS_DIR" "$SCENARIO_DIR" "${images[@]}"
 }
 
 # plot [--system <sys>] [images...] — regenerate plots + metrics from saved data.
@@ -586,6 +589,8 @@ CMD="${1:-}"
 case "$CMD" in
     infer)
         shift; _infer_cmd "$@"; exit $? ;;
+    process)
+        shift; _infer_cmd "$@"; _result_cmd "$@"; exit $? ;;
     result)
         shift; _result_cmd "$@"; exit $? ;;
     plot)
@@ -600,7 +605,7 @@ case "$CMD" in
         if [[ "$CMD" =~ ^[0-9]+$ ]]; then
             _run_collection "$CMD"
         else
-            echo "Usage: $0 {collect|all|infer|result|plot} ...   or   $0 <N>"
+            echo "Usage: $0 {collect|all|infer|process|result|plot} ...   or   $0 <N>"
             echo "  See the header comment for the full CLI."
             exit 1
         fi

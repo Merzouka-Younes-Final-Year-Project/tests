@@ -105,9 +105,11 @@ and archives any previous run (`--no-archive` prompts before deleting).
 
 Validation offline commands (chaos.sh/general.sh/per-core-freq-error.sh):
 `collect <N>`, `all [--no-archive] <N> [images...]`, `infer [images...]`,
-`result [images...]`, `plot [images...]` — all accept `--system <sys>`;
-default images are the script-level `INFER_IMAGES` (vmerv/smartwatts:xgboost
-+ vmerv/smartwatts:v1), overridable on the CLI (duplicate tags are rejected).
+`process [images...]` (infer + result), `result [images...]`,
+`plot [images...]` — all accept `--system <sys>`; `result` runs inference
+automatically for any image that lacks output. Default images are the
+script-level `INFER_IMAGES` (vmerv/smartwatts:xgboost + vmerv/smartwatts:v1),
+overridable on the CLI (duplicate tags are rejected).
 
 Run scripts from the repo root (as `formula.sh` does) or from
 `smartwatts/` — the working directory receives `data/` and `extracted/`.

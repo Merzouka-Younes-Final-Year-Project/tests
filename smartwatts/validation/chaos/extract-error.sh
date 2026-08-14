@@ -195,6 +195,38 @@ mkdir -p "$RESULTS_DIR"
         --field general_consumption \
         --reference consumption \
         --metric wape || true
+    echo ""
+    echo "=== Overall error (sum of all scopes/cgroups vs raw RAPL, whole run, via report_error.py) ==="
+    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/overall" \
+        --field consumer_consumption \
+        --reference consumption \
+        --metric relative_error || true
+    echo ""
+    echo "=== Overall error WAPE (sum of all scopes/cgroups vs raw RAPL, whole run, via report_error.py) ==="
+    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/overall" \
+        --field consumer_consumption \
+        --reference consumption \
+        --metric wape || true
+    echo ""
+    echo "=== Overall host error (host predicted vs raw RAPL, whole run, via report_error.py) ==="
+    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/overall-general" \
+        --field general_consumption \
+        --reference consumption \
+        --metric relative_error || true
+    echo ""
+    echo "=== Overall host error WAPE (host predicted vs raw RAPL, whole run, via report_error.py) ==="
+    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/overall-general" \
+        --field general_consumption \
+        --reference consumption \
+        --metric wape || true
 } > "$RESULTS_DIR/metrics"
 echo "  → Metrics saved to $RESULTS_DIR/metrics"
 
@@ -220,6 +252,28 @@ if ls "$RUN_DIR/validation/general"/*.json &>/dev/null; then
         --y-label "Power (W)" \
         --output "$RESULTS_DIR/consumption_general.png" || true
     echo "  → Plot saved to $RESULTS_DIR/consumption_general.png"
+fi
+
+if ls "$RUN_DIR/validation/overall"/*.json &>/dev/null; then
+    echo "=== Plotting overall error (sum of all scopes vs RAPL) ==="
+    "$PYTHON" "$TOP_DIR/scripts/plot.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/overall" \
+        --metrics consumer_consumption,consumption \
+        --y-label "Power (W)" \
+        --output "$RESULTS_DIR/consumption_overall.png" || true
+    echo "  → Plot saved to $RESULTS_DIR/consumption_overall.png"
+fi
+
+if ls "$RUN_DIR/validation/overall-general"/*.json &>/dev/null; then
+    echo "=== Plotting overall host error (host predicted vs RAPL) ==="
+    "$PYTHON" "$TOP_DIR/scripts/plot.py" \
+        --data-dir "$RUN_DIR" \
+        --input-dir "$RUN_DIR/validation/overall-general" \
+        --metrics general_consumption,consumption \
+        --y-label "Power (W)" \
+        --output "$RESULTS_DIR/consumption_overall_general.png" || true
+    echo "  → Plot saved to $RESULTS_DIR/consumption_overall_general.png"
 fi
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] || \
