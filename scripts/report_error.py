@@ -63,8 +63,8 @@ def main():
                    help="JSON field name for power consumption values (default: consumption)")
     p.add_argument("--reference", default=None,
                    help="JSON field name for the reference (ground truth) in relative_error (default: same as --field)")
-    p.add_argument("--metric", choices=["relative_change", "diff", "welch", "all", "relative_error", "wape"], default="relative_change",
-                   help="relative_change: |after_mean - before_mean| / before_mean * 100; diff: after - before; welch: Welch's t-test; all: reports relative_change, diff, and Welch's t-test; relative_error: (reference - field) / reference * 100 averaged across all records, also reports MAPE (absolute value); wape: Weighted Absolute Percentage Error = sum(|ref - field|) / sum(|ref|) * 100")
+    p.add_argument("--metric", choices=["relative_change", "diff", "welch", "all", "mape", "wape"], default="relative_change",
+                   help="relative_change: |after_mean - before_mean| / before_mean * 100; diff: after - before; welch: Welch's t-test; all: reports relative_change, diff, and Welch's t-test; mape: Mean Absolute Percentage Error = mean(|reference - field| / reference) * 100 per experiment, then averaged across experiments (non-negative, no sign cancellation); wape: Weighted Absolute Percentage Error = sum(|ref - field|) / sum(|ref|) * 100")
     args = p.parse_args()
 
     if args.reference is None:
@@ -73,8 +73,8 @@ def main():
     data_dir = Path(args.data_dir)
     input_dir = Path(args.input_dir)
 
-    # relative_error does not use timestamp splitting
-    if args.metric == "relative_error":
+    # mape does not use timestamp splitting
+    if args.metric == "mape":
         json_files = sorted(
             (f for f in input_dir.glob("*.json") if f.stem.isdigit()),
             key=lambda f: int(f.stem),
@@ -82,7 +82,6 @@ def main():
         if not json_files:
             raise SystemExit(f"No numeric JSON files found in {input_dir}")
 
-        all_errors: list[float] = []
         all_mapes: list[float] = []
         for json_file in json_files:
             exp_num = int(json_file.stem)
@@ -99,23 +98,20 @@ def main():
                 f2 = item.get(args.reference)
                 if f1 is None or f2 is None or f2 <= 0:
                     continue
-                rel_err = (float(f2) - float(f1)) / float(f2) * 100
+                rel_err = abs((float(f2) - float(f1)) / float(f2) * 100)
                 errors.append(rel_err)
 
             if not errors:
                 print(f"Warning: experiment {exp_num} has no valid records, skipping")
                 continue
 
-            mean_err = robust_mean(errors, args.iqr_factor)
-            mean_mape = robust_mean([abs(e) for e in errors], args.iqr_factor)
-            all_errors.append(mean_err)
+            mean_mape = robust_mean(errors, args.iqr_factor)
             all_mapes.append(mean_mape)
-            print(f"Experiment {exp_num}: relative_error={mean_err:.2f}%  mape={mean_mape:.2f}%  (n={len(errors)})")
+            print(f"Experiment {exp_num}: mape={mean_mape:.2f}%  (n={len(errors)})")
 
-        if not all_errors:
+        if not all_mapes:
             raise SystemExit("No valid experiments.")
-        print(f"\n--- Aggregate Results ({len(all_errors)} experiments) ---")
-        print(f"Average signed relative_error: {statistics.mean(all_errors):.2f}%")
+        print(f"\n--- Aggregate Results ({len(all_mapes)} experiments) ---")
         print(f"Average MAPE: {statistics.mean(all_mapes):.2f}%")
         return
 

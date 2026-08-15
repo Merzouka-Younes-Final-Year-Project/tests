@@ -22,26 +22,20 @@ NA = "n/a"
 # ── per-core-freq-error ───────────────────────────────────────────────────────
 # Aggregate block `=== Aggregate (...) ===` with `key = value unit` lines, e.g.:
 #   robust_mean(phase1_mean) = 0.4549 W
-#   mean(rel_err%) = 46.56 %
+#   robust_mean(rel_err%) = 46.56 %
+# diff/rel_err use the IQR-trimmed robust mean (outlier phases dropped; the
+# signed diff does not cancel).
 PER_CORE_COLUMNS = [
     "phase1_mean_W",
     "phase2_mean_W",
-    "mean_diff_W",
-    "median_diff_W",
-    "robust_mean_diff_W",
-    "mean_rel_err_%",
-    "median_rel_err_%",
-    "robust_mean_rel_err_%",
+    "diff_W",
+    "diff_%",
 ]
 PER_CORE_KEYS = {
     "robust_mean(phase1_mean)": "phase1_mean_W",
     "robust_mean(phase2_mean)": "phase2_mean_W",
-    "mean(diff)": "mean_diff_W",
-    "median(diff)": "median_diff_W",
-    "robust_mean(diff)": "robust_mean_diff_W",
-    "mean(rel_err%)": "mean_rel_err_%",
-    "median(rel_err%)": "median_rel_err_%",
-    "robust_mean(rel_err%)": "robust_mean_rel_err_%",
+    "robust_mean(diff)": "diff_W",
+    "robust_mean(rel_err%)": "diff_%",
 }
 
 
@@ -61,19 +55,14 @@ def parse_per_core(lines):
 
 # ── general ───────────────────────────────────────────────────────────────────
 # Single aggregate block with unique lines, e.g.:
-#   Mean overhead: 105.75%
-#   Average signed relative_error: -5.73%
+#   Average MAPE: 10.30%
 #   WAPE (grand total): 10.30%
 GENERAL_COLUMNS = [
-    "overhead_%",
-    "signed_rel_err_%",
     "mape_%",
     "wape_grand_%",
     "wape_avg_%",
 ]
 GENERAL_KEYS = {
-    "Mean overhead": "overhead_%",
-    "Average signed relative_error": "signed_rel_err_%",
     "Average MAPE": "mape_%",
     "WAPE (grand total)": "wape_grand_%",
     "WAPE (average per-experiment)": "wape_avg_%",
@@ -91,29 +80,21 @@ def parse_general(lines):
 # ── chaos ────────────────────────────────────────────────────────────────────
 # Repeated sections `=== <name> ===`, each with an aggregate block:
 #   --- Aggregate Results (N experiments) ---
-#   Average signed relative_error: X%  /  Average MAPE: X%
+#   Average MAPE: X%
 #   WAPE (grand total): X%  /  WAPE (average per-experiment): X%
-#   Mean overhead: X%
-# Section names repeat across general / overall / overall-host, so values are
-# resolved section-scoped.
+# Three comparison families: attribution (validation phases), containers
+# (whole run, sum of all scopes vs raw RAPL), host (whole run, host estimate
+# vs raw RAPL). Values are resolved section-scoped.
 CHAOS_COLUMNS = [
-    "overhead_%",
-    "rel_err_%",
-    "mape_%",
-    "wape_grand_%",
-    "wape_avg_%",
-    "general_rel_err_%",
-    "general_mape_%",
-    "general_wape_grand_%",
-    "general_wape_avg_%",
-    "overall_rel_err_%",
-    "overall_mape_%",
-    "overall_wape_grand_%",
-    "overall_wape_avg_%",
-    "overall_host_rel_err_%",
-    "overall_host_mape_%",
-    "overall_host_wape_grand_%",
-    "overall_host_wape_avg_%",
+    "attribution_mape_%",
+    "attribution_wape_grand_%",
+    "attribution_wape_avg_%",
+    "containers_mape_%",
+    "containers_wape_grand_%",
+    "containers_wape_avg_%",
+    "host_mape_%",
+    "host_wape_grand_%",
+    "host_wape_avg_%",
 ]
 
 
@@ -154,32 +135,21 @@ def parse_chaos(lines):
         vals = agg_vals(section_lines)
         if not vals:
             continue
-        if "Attribution" in name:
-            out["overhead_%"] = get(vals, "Mean overhead")
-        elif "Overall host error WAPE" in name:
-            out["overall_host_wape_grand_%"] = get(vals, "WAPE (grand total)")
-            out["overall_host_wape_avg_%"] = get(vals, "WAPE (average per-experiment)")
-        elif "Overall host error" in name:
-            out["overall_host_rel_err_%"] = get(vals, "Average signed relative_error")
-            out["overall_host_mape_%"] = get(vals, "Average MAPE")
-        elif "Overall error WAPE" in name:
-            out["overall_wape_grand_%"] = get(vals, "WAPE (grand total)")
-            out["overall_wape_avg_%"] = get(vals, "WAPE (average per-experiment)")
-        elif "Overall error" in name:
-            out["overall_rel_err_%"] = get(vals, "Average signed relative_error")
-            out["overall_mape_%"] = get(vals, "Average MAPE")
-        elif "General error WAPE" in name:
-            out["general_wape_grand_%"] = get(vals, "WAPE (grand total)")
-            out["general_wape_avg_%"] = get(vals, "WAPE (average per-experiment)")
-        elif "General error" in name:
-            out["general_rel_err_%"] = get(vals, "Average signed relative_error")
-            out["general_mape_%"] = get(vals, "Average MAPE")
-        elif "WAPE" in name:
-            out["wape_grand_%"] = get(vals, "WAPE (grand total)")
-            out["wape_avg_%"] = get(vals, "WAPE (average per-experiment)")
-        elif "Relative error" in name:
-            out["rel_err_%"] = get(vals, "Average signed relative_error")
-            out["mape_%"] = get(vals, "Average MAPE")
+        if "Attribution MAPE" in name:
+            out["attribution_mape_%"] = get(vals, "Average MAPE")
+        elif "Attribution WAPE" in name:
+            out["attribution_wape_grand_%"] = get(vals, "WAPE (grand total)")
+            out["attribution_wape_avg_%"] = get(vals, "WAPE (average per-experiment)")
+        elif "Containers MAPE" in name:
+            out["containers_mape_%"] = get(vals, "Average MAPE")
+        elif "Containers WAPE" in name:
+            out["containers_wape_grand_%"] = get(vals, "WAPE (grand total)")
+            out["containers_wape_avg_%"] = get(vals, "WAPE (average per-experiment)")
+        elif "Host MAPE" in name:
+            out["host_mape_%"] = get(vals, "Average MAPE")
+        elif "Host WAPE" in name:
+            out["host_wape_grand_%"] = get(vals, "WAPE (grand total)")
+            out["host_wape_avg_%"] = get(vals, "WAPE (average per-experiment)")
     return out
 
 # ── Driver ────────────────────────────────────────────────────────────────────

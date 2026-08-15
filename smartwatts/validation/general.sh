@@ -76,13 +76,13 @@ ESSENTIAL_CGROUPS=(
 
 # Formula images used by infer/result/all when none are given on the CLI.
 INFER_IMAGES=(
-    # "vmerv/smartwatts:v1"
+    "vmerv/smartwatts:v1"
     "vmerv/smartwatts:idle"
-    # "vmerv/smartwatts:per_cpu_inference"
-    # "vmerv/smartwatts:random_forest"
-    # "vmerv/smartwatts:random_forest_no_per_cpu_inference"
-    # "vmerv/smartwatts:xgboost"
-    # "vmerv/smartwatts:xgboost_no_per_cpu_inference"
+    "vmerv/smartwatts:per_cpu_inference"
+    "vmerv/smartwatts:random_forest"
+    "vmerv/smartwatts:random_forest_no_per_cpu_inference"
+    "vmerv/smartwatts:xgboost"
+    "vmerv/smartwatts:xgboost_no_per_cpu_inference"
 )
 _CLEANED=0
 
@@ -494,22 +494,13 @@ _report_metrics() {
 
     echo "  Computing validation attribution metrics..."
     {
-        echo "=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ==="
-        "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/report_overhead.py" \
-            --no-timestamps \
-            --data-dir "$data_dir" \
-            --input-dir "$validation_dir" \
-            --field consumer_consumption \
-            --total-field consumption \
-            --metrics percentage  || true
-        echo ""
-        echo "=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ==="
+        echo "=== MAPE (consumer_consumption vs consumption, via report_error.py) ==="
         "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/report_error.py" \
             --data-dir "$data_dir" \
             --input-dir "$validation_dir" \
             --field consumer_consumption \
             --reference consumption \
-            --metric relative_error  || true
+            --metric mape  || true
         echo ""
         echo "=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ==="
         "$TOP_DIR/venv/bin/python" "$TOP_DIR/scripts/report_error.py" \
@@ -661,22 +652,13 @@ _scenario_result() {
     if [[ -d "$validation_dir" ]] && ls "$validation_dir"/*.json >/dev/null 2>&1; then
         echo "=== Computing validation attribution metrics ==="
         {
-            echo "=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ==="
-            "$PYTHON" "$TOP_DIR/scripts/report_overhead.py" \
-                --no-timestamps \
-                --data-dir "$out_dir" \
-                --input-dir "$validation_dir" \
-                --field consumer_consumption \
-                --total-field consumption \
-                --metrics percentage  || true
-            echo ""
-            echo "=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ==="
+            echo "=== MAPE (consumer_consumption vs consumption, via report_error.py) ==="
             "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
                 --data-dir "$out_dir" \
                 --input-dir "$validation_dir" \
                 --field consumer_consumption \
                 --reference consumption \
-                --metric relative_error  || true
+                --metric mape  || true
             echo ""
             echo "=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ==="
             "$PYTHON" "$TOP_DIR/scripts/report_error.py" \

@@ -95,8 +95,9 @@ validation/general/results/{SYSTEM}/{tag}/
 
 ### Metrics
 
-`report_overhead.py` computes the **attribution ratio**
-(`consumer_consumption / consumption`, metric `percentage`); `report_error.py`
-computes the **relative error** (metric `relative_error`, default field
+`report_error.py` computes the **MAPE** (metric `mape`, default field
 `consumer_consumption` vs reference `consumption`) and **WAPE** (metric
-`wape`). All three are concatenated into `results/.../metrics`.
+`wape`, reporting both the grand total and the average per experiment). MAPE
+is the mean of `|reference − field| / reference` per experiment, averaged
+across experiments; it is a non-negative aggregate, so per-record signs never
+cancel. Both are concatenated into `results/.../metrics`.

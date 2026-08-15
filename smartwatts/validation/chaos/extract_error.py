@@ -10,8 +10,20 @@
 #      "consumption": <RAPL W - idle baseline, W>}
 #
 # The idle baseline is the robust mean of RAPL power over the preceding
-# validation_idle phase. Output JSONs are consumed by report_overhead.py /
-# report_error.py / plot.py (see extract-error.sh).
+# validation_idle phase. Output JSONs are consumed by report_error.py / plot.py
+# (see extract-error.sh).
+#
+# Two whole-run comparisons are also produced, covering every bucket of the
+# captured span against the RAW RAPL reference:
+#
+#     validation/containers/  {"timestamp", "consumer_consumption", "consumption"}
+#     validation/host/        {"timestamp", "general_consumption", "consumption"}
+#
+# Idle-capable formula variants report dynamic power only (sensor-global +
+# sensor-idle are separate); when a sensor-idle report exists, its power is
+# added back to both the container and host sums so the whole-run comparison is
+# against raw RAPL. Variants without sensor-idle (v1, per_cpu_inference) are
+# compared directly.
 # ─────────────────────────────────────────────────────────────────────────────
 import argparse
 import csv
@@ -109,32 +121,16 @@ def extract_pair(rapl, consumers, idle, busy):
     return records
 
 
-def extract_general(host, rapl, busy):
-    """Build per-bucket records comparing the host-level estimate (sensor-global)
-    against the raw RAPL reference, bucketed at each host-estimate instance.
-
-    Returns [{timestamp, general_consumption, consumption}] where
-    consumption is the raw RAPL power at that instance (NOT idle-baseline
-    subtracted)."""
-    buckets = sorted({int(ts) for ts, _ in host if busy["start"] <= ts < busy["end"]})
-    records = []
-    for b in buckets:
-        estimate = sum(v for ts, v in host if b <= ts < b + 1)
-        ref = bucket_mean(rapl, b)
-        if ref is None:
-            continue
-        records.append({
-            "timestamp": b,
-            "general_consumption": estimate,
-            "consumption": ref,
-        })
-    return records
-
-
-def extract_overall(rapl, consumer_series, host):
+def extract_overall(rapl, consumer_series, host, idle_series):
     """Whole-run per-bucket records comparing (a) the sum of all consumer scopes
     and (b) the host-level estimate against the raw RAPL reference — covering
     every bucket in the captured span, with NO idle-baseline subtraction.
+
+    Idle-capable formula variants split dynamic power (sensor-global) and idle
+    power (sensor-idle); for those, idle_series is added back to both the
+    consumer and host sums so the whole-run comparison is against raw RAPL.
+    Variants without a sensor-idle report pass an empty idle_series and are
+    compared directly.
 
     Returns (consumer_records, general_records)."""
     if not rapl:
@@ -148,14 +144,15 @@ def extract_overall(rapl, consumer_series, host):
             continue
         consumer = sum(v for ts, v in consumer_series if b <= ts < b + 1)
         estimate = sum(v for ts, v in host if b <= ts < b + 1)
+        idle = sum(v for ts, v in idle_series if b <= ts < b + 1)
         consumer_records.append({
             "timestamp": b,
-            "consumer_consumption": consumer,
+            "consumer_consumption": consumer + idle,
             "consumption": ref,
         })
         general_records.append({
             "timestamp": b,
-            "general_consumption": estimate,
+            "general_consumption": estimate + idle,
             "consumption": ref,
         })
     return consumer_records, general_records
@@ -189,6 +186,7 @@ def main():
 
     rapl = load_powerreport(os.path.join(formula_output, "sensor-rapl", "PowerReport.csv"))
     host = load_powerreport(os.path.join(formula_output, "sensor-global", "PowerReport.csv"))
+    idle = load_powerreport(os.path.join(formula_output, "sensor-idle", "PowerReport.csv"))
     consumers = consumer_powerreports(formula_output)
     if not rapl:
         print("WARNING: no RAPL reference records (formula-output/sensor-rapl/PowerReport.csv)", file=sys.stderr)
@@ -196,6 +194,10 @@ def main():
         print("WARNING: no host-level estimate records (formula-output/sensor-global/PowerReport.csv)", file=sys.stderr)
     if not consumers:
         print("WARNING: no consumer PowerReport files found under formula-output", file=sys.stderr)
+    if idle:
+        print("  sensor-idle found → adding idle power to container/host whole-run sums")
+    else:
+        print("  no sensor-idle report → whole-run container/host comparison is direct (v1/per_cpu_inference)")
 
     os.makedirs(out_dir, exist_ok=True)
     for idle_idx, busy_idx in pairs:
@@ -212,37 +214,28 @@ def main():
               f"idle phase {idle_idx}, baseline window "
               f"{phases[idle_idx]['start']}-{phases[idle_idx]['end']}){status}")
 
-    general_out = os.path.join(out_dir, "general")
-    os.makedirs(general_out, exist_ok=True)
-    for idle_idx, busy_idx in pairs:
-        busy_phase = phases[busy_idx]
-        records = extract_general(host, rapl, busy_phase)
-        with open(os.path.join(general_out, f"{busy_idx}.json"), "w") as f:
-            json.dump(records, f)
-        n_records = len(records)
-        status = "" if n_records else "  WARNING: no records (replay likely truncated)"
-        print(f"  → general/{busy_idx}.json  ({n_records} records){status}")
-
-    # Whole-run "overall" comparison (sum of all scopes vs RAPL, host vs RAPL):
+    # Whole-run comparisons (sum of all container scopes vs RAPL, host vs RAPL):
     # covers every bucket of the captured span, not just validation windows.
+    # For idle-capable variants, sensor-idle is added to both sums (see
+    # extract_overall).
     consumer_series = []
     for path in consumers:
         consumer_series.extend(load_powerreport(path))
 
-    overall_dir = os.path.join(out_dir, "overall")
-    overall_general_dir = os.path.join(out_dir, "overall-general")
-    os.makedirs(overall_dir, exist_ok=True)
-    os.makedirs(overall_general_dir, exist_ok=True)
-    cons_records, gen_records = extract_overall(rapl, consumer_series, host)
+    containers_dir = os.path.join(out_dir, "containers")
+    host_dir = os.path.join(out_dir, "host")
+    os.makedirs(containers_dir, exist_ok=True)
+    os.makedirs(host_dir, exist_ok=True)
+    cons_records, gen_records = extract_overall(rapl, consumer_series, host, idle)
     if cons_records:
-        with open(os.path.join(overall_dir, "1.json"), "w") as f:
+        with open(os.path.join(containers_dir, "1.json"), "w") as f:
             json.dump(cons_records, f)
-        print(f"  → overall/1.json  ({len(cons_records)} records, whole run, "
+        print(f"  → containers/1.json  ({len(cons_records)} records, whole run, "
               f"sum of all scopes vs raw RAPL)")
     if gen_records:
-        with open(os.path.join(overall_general_dir, "1.json"), "w") as f:
+        with open(os.path.join(host_dir, "1.json"), "w") as f:
             json.dump(gen_records, f)
-        print(f"  → overall-general/1.json  ({len(gen_records)} records, whole run, "
+        print(f"  → host/1.json  ({len(gen_records)} records, whole run, "
               f"host estimate vs raw RAPL)")
 
 

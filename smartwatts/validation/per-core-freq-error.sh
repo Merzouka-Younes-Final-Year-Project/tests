@@ -88,13 +88,13 @@ FREQ_MAX_MHZ=""
 
 # Formula images used by infer/result/all when none are given on the CLI.
 INFER_IMAGES=(
-    # "vmerv/smartwatts:v1"
+    "vmerv/smartwatts:v1"
     "vmerv/smartwatts:idle"
-    # "vmerv/smartwatts:per_cpu_inference"
-    # "vmerv/smartwatts:random_forest"
-    # "vmerv/smartwatts:random_forest_no_per_cpu_inference"
-    # "vmerv/smartwatts:xgboost"
-    # "vmerv/smartwatts:xgboost_no_per_cpu_inference"
+    "vmerv/smartwatts:per_cpu_inference"
+    "vmerv/smartwatts:random_forest"
+    "vmerv/smartwatts:random_forest_no_per_cpu_inference"
+    "vmerv/smartwatts:xgboost"
+    "vmerv/smartwatts:xgboost_no_per_cpu_inference"
 )
 _CLEANED=0
 

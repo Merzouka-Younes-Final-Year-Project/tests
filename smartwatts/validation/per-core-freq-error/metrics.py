@@ -14,7 +14,10 @@
 # (recorded in phases.csv) identifies the PowerReport.csv that covers only that
 # phase's execution. Per row we report the mean of each phase, the difference
 # mean2 - mean1, and the relative error (mean2 - mean1) / mean1 * 100. An
-# aggregate across all experiments is appended.
+# aggregate across all experiments is appended: it reports the IQR-trimmed
+# robust mean of each phase, of the diff, and of the relative error. The robust
+# mean drops outlier phases but does not hide the frequency error — the diffs
+# are signed (phase2 - phase1) and share a direction, so no cancellation.
 #
 # Usage:
 #   metrics.py --output-dir <formula-output> --phases <phases.csv> --out <file>
@@ -22,7 +25,6 @@
 import argparse
 import csv
 import os
-import statistics
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts"))
@@ -138,12 +140,10 @@ def main():
     lines.append(f"=== Aggregate (across {n} experiment(s)) ===")
     lines.append("robust_mean(phase1_mean) = %s W" % fmt(robust_mean(m1s) if m1s else None))
     lines.append("robust_mean(phase2_mean) = %s W" % fmt(robust_mean(m2s) if m2s else None))
-    lines.append("mean(diff) = %s W" % fmt(statistics.mean(diffs) if diffs else None))
-    lines.append("median(diff) = %s W" % fmt(statistics.median(diffs) if diffs else None))
     lines.append("robust_mean(diff) = %s W" % fmt(robust_mean(diffs) if diffs else None))
-    lines.append("mean(rel_err%%) = %s %%" % fmt(statistics.mean(rels) if rels else None))
-    lines.append("median(rel_err%%) = %s %%" % fmt(statistics.median(rels) if rels else None))
     lines.append("robust_mean(rel_err%%) = %s %%" % fmt(robust_mean(rels) if rels else None))
+    lines.append("# diff/rel_err use IQR-trimmed robust mean: it drops outlier phases but")
+    lines.append("# does NOT hide the frequency error — diffs are signed, so no cancellation.")
 
     report = "\n".join(lines) + "\n"
     with open(args.out, "w") as f:

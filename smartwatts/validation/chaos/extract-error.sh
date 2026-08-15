@@ -8,7 +8,16 @@ set -euo pipefail
 # validation_busy phase recorded in the chaos manifest, computes the RAPL
 # baseline from the preceding validation_idle phase, joins the formula's
 # per-target PowerReports (formula-output) and reports the usual attribution
-# metrics (attribution ratio, relative error/MAPE, WAPE) plus a plot.
+# metrics (MAPE, WAPE) plus plots for three comparisons:
+#
+#   attribution  consumer sum vs RAPL workload delta (validation phases)
+#   containers   sum of all container scopes vs raw RAPL (whole run)
+#   host         host-level estimate vs raw RAPL (whole run)
+#
+# For the whole-run comparisons, idle-capable formula variants (those emitting
+# a sensor-idle report) have their idle power added back to the container/host
+# sums so the comparison is against raw RAPL; variants without sensor-idle
+# (v1, per_cpu_inference) are compared directly.
 #
 # Usage:
 #   ./smartwatts/validation/chaos/extract-error.sh <run-dir> [options]
@@ -155,24 +164,15 @@ echo "=== Extracting validation windows ==="
 echo "=== Computing attribution metrics ==="
 mkdir -p "$RESULTS_DIR"
 {
-    echo "=== Attribution ratio (consumer_consumption / consumption, via report_overhead.py) ==="
-    "$PYTHON" "$TOP_DIR/scripts/report_overhead.py" \
-        --no-timestamps \
-        --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation" \
-        --field consumer_consumption \
-        --total-field consumption \
-        --metrics percentage || true
-    echo ""
-    echo "=== Relative error ((consumption - consumer_consumption) / consumption * 100, + MAPE, via report_error.py) ==="
+    echo "=== Attribution MAPE (consumer_consumption vs RAPL workload delta, validation phases, via report_error.py) ==="
     "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
         --data-dir "$RUN_DIR" \
         --input-dir "$RUN_DIR/validation" \
         --field consumer_consumption \
         --reference consumption \
-        --metric relative_error || true
+        --metric mape || true
     echo ""
-    echo "=== WAPE (Weighted Absolute Percentage Error, via report_error.py) ==="
+    echo "=== Attribution WAPE (via report_error.py) ==="
     "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
         --data-dir "$RUN_DIR" \
         --input-dir "$RUN_DIR/validation" \
@@ -180,50 +180,34 @@ mkdir -p "$RESULTS_DIR"
         --reference consumption \
         --metric wape || true
     echo ""
-    echo "=== General error (host-level estimate vs raw RAPL, via report_error.py) ==="
+    echo "=== Containers MAPE (sum of all container scopes vs raw RAPL, whole run, via report_error.py) ==="
     "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
         --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/general" \
-        --field general_consumption \
-        --reference consumption \
-        --metric relative_error || true
-    echo ""
-    echo "=== General error WAPE (via report_error.py) ==="
-    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
-        --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/general" \
-        --field general_consumption \
-        --reference consumption \
-        --metric wape || true
-    echo ""
-    echo "=== Overall error (sum of all scopes/cgroups vs raw RAPL, whole run, via report_error.py) ==="
-    "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
-        --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/overall" \
+        --input-dir "$RUN_DIR/validation/containers" \
         --field consumer_consumption \
         --reference consumption \
-        --metric relative_error || true
+        --metric mape || true
     echo ""
-    echo "=== Overall error WAPE (sum of all scopes/cgroups vs raw RAPL, whole run, via report_error.py) ==="
+    echo "=== Containers WAPE (sum of all container scopes vs raw RAPL, whole run, via report_error.py) ==="
     "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
         --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/overall" \
+        --input-dir "$RUN_DIR/validation/containers" \
         --field consumer_consumption \
         --reference consumption \
         --metric wape || true
     echo ""
-    echo "=== Overall host error (host predicted vs raw RAPL, whole run, via report_error.py) ==="
+    echo "=== Host MAPE (host-level estimate vs raw RAPL, whole run, via report_error.py) ==="
     "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
         --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/overall-general" \
+        --input-dir "$RUN_DIR/validation/host" \
         --field general_consumption \
         --reference consumption \
-        --metric relative_error || true
+        --metric mape || true
     echo ""
-    echo "=== Overall host error WAPE (host predicted vs raw RAPL, whole run, via report_error.py) ==="
+    echo "=== Host WAPE (host-level estimate vs raw RAPL, whole run, via report_error.py) ==="
     "$PYTHON" "$TOP_DIR/scripts/report_error.py" \
         --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/overall-general" \
+        --input-dir "$RUN_DIR/validation/host" \
         --field general_consumption \
         --reference consumption \
         --metric wape || true
@@ -233,47 +217,36 @@ echo "  → Metrics saved to $RESULTS_DIR/metrics"
 # ─── Plot ─────────────────────────────────────────────────────────────────────
 
 if ls "$RUN_DIR/validation"/*.json &>/dev/null; then
-    echo "=== Plotting ==="
+    echo "=== Plotting attribution (consumer vs RAPL workload delta) ==="
     "$PYTHON" "$TOP_DIR/scripts/plot.py" \
         --data-dir "$RUN_DIR" \
         --input-dir "$RUN_DIR/validation" \
         --metrics consumption \
         --y-label "Power (W)" \
-        --output "$RESULTS_DIR/consumption_validation.png" || true
-    echo "  → Plot saved to $RESULTS_DIR/consumption_validation.png"
+        --output "$RESULTS_DIR/consumption_attribution.png" || true
+    echo "  → Plot saved to $RESULTS_DIR/consumption_attribution.png"
 fi
 
-if ls "$RUN_DIR/validation/general"/*.json &>/dev/null; then
-    echo "=== Plotting general error ==="
+if ls "$RUN_DIR/validation/containers"/*.json &>/dev/null; then
+    echo "=== Plotting containers vs RAPL ==="
     "$PYTHON" "$TOP_DIR/scripts/plot.py" \
         --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/general" \
-        --metrics general_consumption,consumption \
-        --y-label "Power (W)" \
-        --output "$RESULTS_DIR/consumption_general.png" || true
-    echo "  → Plot saved to $RESULTS_DIR/consumption_general.png"
-fi
-
-if ls "$RUN_DIR/validation/overall"/*.json &>/dev/null; then
-    echo "=== Plotting overall error (sum of all scopes vs RAPL) ==="
-    "$PYTHON" "$TOP_DIR/scripts/plot.py" \
-        --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/overall" \
+        --input-dir "$RUN_DIR/validation/containers" \
         --metrics consumer_consumption,consumption \
         --y-label "Power (W)" \
-        --output "$RESULTS_DIR/consumption_overall.png" || true
-    echo "  → Plot saved to $RESULTS_DIR/consumption_overall.png"
+        --output "$RESULTS_DIR/consumption_containers.png" || true
+    echo "  → Plot saved to $RESULTS_DIR/consumption_containers.png"
 fi
 
-if ls "$RUN_DIR/validation/overall-general"/*.json &>/dev/null; then
-    echo "=== Plotting overall host error (host predicted vs RAPL) ==="
+if ls "$RUN_DIR/validation/host"/*.json &>/dev/null; then
+    echo "=== Plotting host estimate vs RAPL ==="
     "$PYTHON" "$TOP_DIR/scripts/plot.py" \
         --data-dir "$RUN_DIR" \
-        --input-dir "$RUN_DIR/validation/overall-general" \
+        --input-dir "$RUN_DIR/validation/host" \
         --metrics general_consumption,consumption \
         --y-label "Power (W)" \
-        --output "$RESULTS_DIR/consumption_overall_general.png" || true
-    echo "  → Plot saved to $RESULTS_DIR/consumption_overall_general.png"
+        --output "$RESULTS_DIR/consumption_host.png" || true
+    echo "  → Plot saved to $RESULTS_DIR/consumption_host.png"
 fi
 
 [[ -n "${OWNER_USER:-}" && -n "${OWNER_GROUP:-}" ]] || \
