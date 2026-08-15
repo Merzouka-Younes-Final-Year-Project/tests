@@ -100,16 +100,20 @@ and archives any previous run (`--no-archive` prompts before deleting).
 ./smartwatts/validation/general.sh collect 20   # 20 validation experiments (sensor CSVs)
 ./smartwatts/validation/general.sh all 20 vmerv/smartwatts:xgboost   # collect + infer (xgboost) + result
 ./smartwatts/validation/chaos.sh result         # compute metrics from already-inferred data
+./smartwatts/validation/general.sh summary      # summary.csv/md: aggregate table across all formula versions
 ./smartwatts/validation/chaos.sh plot           # regenerate plots/metrics for any script
 ```
 
 Validation offline commands (chaos.sh/general.sh/per-core-freq-error.sh):
 `collect <N>`, `all [--no-archive] <N> [images...]`, `infer [images...]`,
-`process [images...]` (infer + result), `result [images...]`,
-`plot [images...]` — all accept `--system <sys>`; `result` runs inference
-automatically for any image that lacks output. Default images are the
-script-level `INFER_IMAGES` (vmerv/smartwatts:xgboost + vmerv/smartwatts:v1),
-overridable on the CLI (duplicate tags are rejected).
+`process [images...]` (infer + result + summary), `result [images...]`,
+`summary [images...]`, `plot [images...]` — all accept `--system <sys>`;
+`result`/`summary` run inference automatically for any image that lacks output.
+`summary` writes a top-level `results/<SYSTEM>/summary.csv` + `summary.md`
+table (one row per formula version, aggregate metrics only, all tags with
+results) and also auto-computes any missing inference/results first. Default
+images are the script-level `INFER_IMAGES` (vmerv/smartwatts:xgboost +
+vmerv/smartwatts:v1), overridable on the CLI (duplicate tags are rejected).
 
 Run scripts from the repo root (as `formula.sh` does) or from
 `smartwatts/` — the working directory receives `data/` and `extracted/`.

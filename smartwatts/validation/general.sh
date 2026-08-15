@@ -14,16 +14,20 @@ set -euo pipefail
 #   ./smartwatts/validation/general.sh infer --input <dir> [--system <sys>] [images...]
 #   ./smartwatts/validation/general.sh process [--system <sys>] [images...]
 #   ./smartwatts/validation/general.sh result [--system <sys>] [images...]
+#   ./smartwatts/validation/general.sh summary [--system <sys>] [images...]
 #   ./smartwatts/validation/general.sh plot [--system <sys>] [extra-args]
 #   ./smartwatts/validation/general.sh <N>     (alias for collect)
 #
 # collect      capture sensor CSVs only (data/<SYSTEM>/sensor-csv/)
 # infer        run the formula (CSV replay) per image against a sensor-CSV dir,
 #              writing PowerReports to data/<SYSTEM>/<tag>/
-# process      infer + result for each image
+# process      infer + result + summary for each image
 # result       compute validation attribution metrics per tag → results/<SYSTEM>/<tag>/
 #              (runs inference automatically for any image missing its output)
-# all          collect + infer + result; archives previous experiment data
+# summary      ensure inference + results exist (auto-running them when missing),
+#              then write results/<SYSTEM>/summary.{csv,md} — an aggregate table
+#              across all versions (tags) with results
+# all          collect + infer + result + summary; archives previous experiment data
 #              (--no-archive prompts before deleting instead)
 #
 # Tag naming: the output folder tag is the last segment of the image reference
@@ -51,6 +55,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 SCENARIO_DIR="$SCRIPT_DIR/validation/general"
+INFER_CONTAINER_PREFIX="$(basename "$SCENARIO_DIR")"
 EXPERIMENT_DIR="$SCENARIO_DIR/experiment"
 SYSTEM_DIR="$EXPERIMENT_DIR/${SYSTEM:-}"
 DATA_DIR="$SYSTEM_DIR/data"
@@ -71,10 +76,13 @@ ESSENTIAL_CGROUPS=(
 
 # Formula images used by infer/result/all when none are given on the CLI.
 INFER_IMAGES=(
-    "vmerv/smartwatts:xgboost"
     "vmerv/smartwatts:v1"
-    "vmerv/smartwatts:per_cpu_inference"
-    "vmerv/smartwatts:idle"
+    # "vmerv/smartwatts:idle"
+    # "vmerv/smartwatts:per_cpu_inference"
+    # "vmerv/smartwatts:random_forest"
+    # "vmerv/smartwatts:random_forest_no_per_cpu_inference"
+    # "vmerv/smartwatts:xgboost"
+    # "vmerv/smartwatts:xgboost_no_per_cpu_inference"
 )
 _CLEANED=0
 
@@ -710,6 +718,27 @@ _result_cmd() {
     _result_many_auto "$DATA_DIR/sensor-csv" "$DATA_DIR" "$RESULTS_DIR" "$SCENARIO_DIR" "${images[@]}"
 }
 
+# summary [--system <sys>] [images...]
+# Ensures inference + results exist (auto-running infer/result when missing),
+# then writes results/<SYSTEM>/summary.csv + summary.md across all versions.
+_summary_cmd() {
+    _parse_flags "$@" || return 1
+    local images=("${_REST[@]}")
+    [[ ${#images[@]} -gt 0 ]] || images=("${INFER_IMAGES[@]}")
+    if [[ ! -d "$DATA_DIR/sensor-csv" ]] || [[ ! -f "$DATA_DIR/timestamps.csv" ]]; then
+        echo "ERROR: no experiment data found at $DATA_DIR (missing sensor-csv/ or timestamps.csv)."
+        echo "  Run  $0 collect <N>  first."
+        return 1
+    fi
+    local rc=0
+    _summary_many "$DATA_DIR/sensor-csv" "$DATA_DIR" "$RESULTS_DIR" "$SCENARIO_DIR" "${images[@]}" || rc=1
+    "$PYTHON" "$SCRIPT_DIR/validation/summary.py" \
+        --scenario general \
+        --results-dir "$RESULTS_DIR" || rc=1
+    echo "  → Summary saved to $RESULTS_DIR/summary.csv and $RESULTS_DIR/summary.md"
+    return $rc
+}
+
 # plot [--system <sys>] [images...] — regenerate plots + metrics from saved data.
 _plot_cmd() {
     _parse_flags "$@" || return 1
@@ -755,6 +784,7 @@ _all_cmd() {
     local rc=0
     _infer_cmd "${images[@]}" || rc=1
     _result_cmd "${images[@]}" || rc=1
+    _summary_cmd "${images[@]}" || rc=1
     return $rc
 }
 
@@ -767,7 +797,9 @@ case "$CMD" in
     infer)
         shift; _infer_cmd "$@"; exit $? ;;
     process)
-        shift; _infer_cmd "$@"; _result_cmd "$@"; exit $? ;;
+        shift; _infer_cmd "$@"; _result_cmd "$@"; _summary_cmd "$@"; exit $? ;;
+    summary)
+        shift; _summary_cmd "$@"; exit $? ;;
     result)
         shift; _result_cmd "$@"; exit $? ;;
     plot)
@@ -782,7 +814,7 @@ case "$CMD" in
         if [[ "$CMD" =~ ^[0-9]+$ ]]; then
             _run_collection "$CMD"
         else
-            echo "Usage: $0 {collect|all|infer|process|result|plot} ...   or   $0 <N>"
+            echo "Usage: $0 {collect|all|infer|process|result|summary|plot} ...   or   $0 <N>"
             echo "  See the header comment for the full CLI."
             exit 1
         fi

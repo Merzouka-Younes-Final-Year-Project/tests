@@ -555,9 +555,9 @@ _infer_containers_start() {
     [[ "$config_file" == /* ]] || config_file="$(cd "$(dirname "$config_file")" && pwd)/$(basename "$config_file")"
     mkdir -p "$output_dir"
     chmod 777 "$output_dir"
-    echo "  Starting infer container sw-infer-${tag} (${image})..."
-    docker rm -f "sw-infer-${tag}" 2>/dev/null || true
-    docker run -d --name "sw-infer-${tag}" --network host \
+    echo "  Starting infer container $(_infer_container_name "$tag") (${image})..."
+    docker rm -f "$(_infer_container_name "$tag")" 2>/dev/null || true
+    docker run -d --name "$(_infer_container_name "$tag")" --network host \
         -v "$config_file:/config_smartwatts_csv.json:ro" \
         -v "$input_dir:/data/input:ro" \
         -v "$output_dir:/data/output" \
@@ -571,11 +571,20 @@ _infer_containers_start() {
 _cleanup_infer() {
     local tag
     for tag in "${INFER_CONTAINERS[@]:-}"; do
-        echo "  Stopping/removing infer container sw-infer-${tag}..."
-        docker stop -t 10 "sw-infer-${tag}" 2>/dev/null || true
-        docker rm -f "sw-infer-${tag}" 2>/dev/null || true
+        echo "  Stopping/removing infer container $(_infer_container_name "$tag")..."
+        docker stop -t 10 "$(_infer_container_name "$tag")" 2>/dev/null || true
+        docker rm -f "$(_infer_container_name "$tag")" 2>/dev/null || true
     done
     INFER_CONTAINERS=()
+}
+
+# Container-name prefix for formula replay containers. Scenario scripts set
+# this to a unique value (e.g. their SCENARIO_DIR basename) so parallel runs
+# from different scenarios never collide on container names.
+INFER_CONTAINER_PREFIX="${INFER_CONTAINER_PREFIX:-sw-infer}"
+
+_infer_container_name() {
+    echo "${INFER_CONTAINER_PREFIX}-$1"
 }
 
 # Poll a running replay until it reaches the input end, or the container exits
@@ -598,7 +607,7 @@ _infer_wait() {
     echo "  [$tag] Waiting for replay (poll ${INFER_POLL}s, hard timeout ${timeout_s}s)..."
     while :; do
         newest=$(_newest_rapl_report_ms "$out_dir")
-        state=$(docker inspect -f '{{.State.Status}}' "sw-infer-${tag}" 2>/dev/null || true)
+        state=$(docker inspect -f '{{.State.Status}}' "$(_infer_container_name "$tag")" 2>/dev/null || true)
         [[ -n "$state" ]] && seen=1
 
         if (( newest >= input_end - grace_ms )); then
@@ -810,6 +819,43 @@ _result_many_auto() {
         _infer_many "$input_dir" "$out_base" "$config_dir" "${missing[@]}" || return 1
     fi
     _result_many "$out_base" "$res_base" "${images[@]}"
+}
+
+# Like _result_many_auto, but tolerant of results that already exist (never
+# fails with "results dir already exists"): auto-infers any image missing
+# formula output, then computes results only for tags whose results dir is
+# missing/empty. Used by the validation `summary` command so it is safe to run
+# after `result`/`process`. The caller builds the summary table itself.
+#   _summary_many <input-dir> <out-base> <res-base> <config-dir> <images...>
+_summary_many() {
+    local input_dir=$1 out_base=$2 res_base=$3 config_dir=$4
+    shift 4
+    local images=("$@")
+    local missing=() missing_res=() tag img out_dir res_dir rc=0
+    for img in "${images[@]}"; do
+        tag=$(_image_tag "$img")
+        out_dir="$out_base/$tag"
+        if [[ ! -d "$out_dir" ]] || \
+           [[ -z "$(find "$out_dir" -name PowerReport.csv -type f -print -quit 2>/dev/null)" ]]; then
+            missing+=("$img")
+        fi
+    done
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        echo "Inference output missing for: ${missing[*]} — running infer first."
+        _infer_many "$input_dir" "$out_base" "$config_dir" "${missing[@]}" || rc=1
+    fi
+    for img in "${images[@]}"; do
+        tag=$(_image_tag "$img")
+        res_dir="$res_base/$tag"
+        if [[ ! -d "$res_dir" ]] || [[ -z "$(ls -A "$res_dir" 2>/dev/null)" ]]; then
+            missing_res+=("$img")
+        fi
+    done
+    if [[ ${#missing_res[@]} -gt 0 ]]; then
+        echo "Results missing for: ${missing_res[*]} — computing them now."
+        _result_many "$out_base" "$res_base" "${missing_res[@]}" || rc=1
+    fi
+    return $rc
 }
 
 PID_RETRIEVAL=3
