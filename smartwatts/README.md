@@ -119,9 +119,8 @@ Summary metrics are **MAPE**, **WAPE (grand total)** and **WAPE (average per
 experiment)** — all non-negative aggregates, so per-record signs never cancel.
 For chaos, each of the three comparison families (`attribution`, `containers`,
 `host`) contributes these three columns; for whole-run `containers`/`host`
-comparisons, idle-capable formula variants (those emitting a `sensor-idle`
-report) have their idle power added back to the estimate sums so the reference
-is raw RAPL (v1/per_cpu_inference are compared directly).
+comparisons, host and container PowerReports already include their idle power
+share, so the sums are compared directly against raw RAPL.
 
 Run scripts from the repo root (as `formula.sh` does) or from
 `smartwatts/` — the working directory receives `data/` and `extracted/`.

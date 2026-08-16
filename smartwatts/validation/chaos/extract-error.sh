@@ -14,10 +14,8 @@ set -euo pipefail
 #   containers   sum of all container scopes vs raw RAPL (whole run)
 #   host         host-level estimate vs raw RAPL (whole run)
 #
-# For the whole-run comparisons, idle-capable formula variants (those emitting
-# a sensor-idle report) have their idle power added back to the container/host
-# sums so the comparison is against raw RAPL; variants without sensor-idle
-# (v1, per_cpu_inference) are compared directly.
+# For the whole-run comparisons, host and container PowerReports already include
+# the idle power share, so the sums are compared directly against raw RAPL.
 #
 # Usage:
 #   ./smartwatts/validation/chaos/extract-error.sh <run-dir> [options]
