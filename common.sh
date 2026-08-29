@@ -727,9 +727,8 @@ _infer_many() {
         # -print -quit (not find|grep) so the pipefail+SIGPIPE combo in
         # `set -o pipefail` can never mask the guard.
         if [[ -d "$out_dir" ]] && [[ -n "$(find "$out_dir" -name PowerReport.csv -type f -print -quit 2>/dev/null)" ]]; then
-            echo "ERROR: tag dir already has inference output: $out_dir"
-            echo "  Remove it manually, or target another system with --system."
-            return 1
+            echo "WARNING: tag dir already has inference output: $out_dir — skipping."
+            continue
         fi
         _ensure_image "$img" || {
             echo "WARNING: image '$img' unavailable (pull failed); skipping."
@@ -766,8 +765,8 @@ _infer_many() {
 
 # Compute per-tag results for several images. <out-base>/<tag> holds the
 # inference output; <res-base>/<tag> the curated results. Tags with no
-# inference output are skipped with a warning (rc=1); fails if a results dir
-# already exists (manual delete or --system to target another system).
+# inference output are skipped with a warning (rc=1); tags whose results dir
+# already exists are also skipped with a warning.
 # Delegates per-scenario work to the _scenario_result hook:
 #   _scenario_result <tag> <out-dir> <results-dir>
 _result_many() {
@@ -786,9 +785,8 @@ _result_many() {
             continue
         fi
         if [[ -d "$res_dir" ]] && [[ -n "$(ls -A "$res_dir" 2>/dev/null)" ]]; then
-            echo "ERROR: results dir already exists for tag '$tag': $res_dir"
-            echo "  Remove it manually, or target another system with --system."
-            return 1
+            echo "WARNING: results dir already exists for tag '$tag' — skipping: $res_dir"
+            continue
         fi
         echo "=== Results for tag '$tag' ==="
         _scenario_result "$tag" "$out_dir" "$res_dir" || rc=1
