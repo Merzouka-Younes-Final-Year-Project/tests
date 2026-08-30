@@ -284,9 +284,10 @@ _launch_worker() {
 }
 
 _wait_workers() {
-    local pid
+    local pid deadline
+    deadline=$(( CHAOS_PHASE_LEN + CHAOS_WORKER_MARGIN + 15 ))
     for pid in "${PHASE_PIDS[@]:-}"; do
-        wait "$pid" 2>/dev/null || true
+        _wait_stressor_wrapper "$pid" "$deadline" || true
     done
     PHASE_PIDS=()
 }
@@ -420,6 +421,10 @@ ESSENTIAL_CGROUPS=(
     init.scope
     system.slice
     user.slice
+    # stress-ng.slice must never be frozen: docker leaves it behind after each
+    # run, and freezing it freezes every new stress-ng container at birth
+    # (see _cleanup_stress_cgroup in common.sh).
+    stress-ng.slice
 )
 
 _freeze_cgroups() {
@@ -479,6 +484,7 @@ _cleanup() {
     echo "Cleaning up..."
     _stop_smartwatts || true
     _thaw_cgroups || true
+    _cleanup_stress_cgroup || true
     _restore_noise || true
 }
 
@@ -554,6 +560,7 @@ _run_collection() {
     sudo -v
     trap _cleanup EXIT
 
+    _cleanup_stress_cgroup
     _check_governor
     _reduce_noise
     _freeze_cgroups
@@ -570,6 +577,7 @@ _run_collection() {
 
     _stop_smartwatts
     _thaw_cgroups
+    _cleanup_stress_cgroup
     _restore_noise
     _CLEANED=1
 

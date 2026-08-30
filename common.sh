@@ -355,6 +355,79 @@ _restore_noise() {
     echo "Restored. Consider rebooting for full cleanliness."
 }
 
+# ─── Stress-ng cgroup lifecycle ───────────────────────────────────────────────
+
+# Remove a leftover stress-ng.slice cgroup (and any stale stress-ng containers
+# still attached to it) from previous runs.
+#
+# docker never removes the parent slice created by
+# `--cgroup-parent=stress-ng.slice` (smartwatts/stress-ng), so stress-ng.slice
+# survives every experiment. If a later run's _freeze_cgroups then freezes it,
+# every new stress-ng container is born inside a frozen cgroup (cgroup v2
+# freeze propagates to newly created descendants, and fork() of a frozen
+# parent cgroup starts the task with JOBCTL_TRAP_FREEZE), so stress-ng's -t
+# timeout never fires and the docker run wrapper — which the scripts `wait`
+# on — blocks forever. Idempotent and safe to call any time: the slice only
+# ever contains stress-ng workload containers.
+#
+# Uses sudo -n so it never prompts for a password from an EXIT trap after the
+# sudo credentials have expired; if it cannot elevate it degrades gracefully
+# (the next run's cleanup, right after `sudo -v`, retries).
+_cleanup_stress_cgroup() {
+    local root=/sys/fs/cgroup/stress-ng.slice
+    [[ -d "$root" ]] || return 0
+    echo "Cleaning up leftover stress-ng cgroup ($root)..."
+
+    # Thaw the whole tree first: a frozen leftover keeps docker run hanging
+    # and blocks rmdir of its populated scopes.
+    sudo -n find "$root" -name cgroup.freeze -exec sh -c 'echo 0 > "$1" 2>/dev/null || true' _ {} \; 2>/dev/null || true
+
+    # Kill processes still attached under the slice (stale containers from an
+    # aborted run — killing container PID 1 lets docker reap it via --rm and
+    # systemd remove its scope). SIGKILL works on frozen tasks.
+    local pid
+    for pid in $(sudo -n find "$root" -name cgroup.procs -exec cat {} + 2>/dev/null | sort -u); do
+        if [[ -r "/proc/$pid/cgroup" ]] && grep -q "stress-ng.slice" "/proc/$pid/cgroup" 2>/dev/null; then
+            sudo -n kill -9 "$pid" 2>/dev/null || true
+        fi
+    done
+
+    # Remove empty scopes, then the slice itself (bottom-up; retry while
+    # docker/systemd finish reaping).
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        sudo -n find "$root" -depth -type d -exec rmdir {} + 2>/dev/null || true
+        [[ ! -d "$root" ]] && break
+        sleep 1
+    done
+    [[ -d "$root" ]] && echo "WARNING: could not remove $root (still populated?)"
+}
+
+# Wait for a backgrounded stress-ng docker-run wrapper to finish within a
+# deadline. The wrapper self-terminates (-t) by design, so any wrapper still
+# alive past <deadline_s> is stuck (e.g. its container was frozen at birth in
+# a leftover frozen cgroup); it is killed and its container removed so the
+# caller never blocks forever. Returns 0 on normal exit, 1 on forced stop.
+_wait_stressor_wrapper() {
+    local pid=$1 deadline_s=$2 waited=0 cid parent
+    while kill -0 "$pid" 2>/dev/null; do
+        (( waited += 1 ))
+        if (( waited >= deadline_s )); then
+            echo "WARNING: stress-ng wrapper (pid $pid) stuck after ${deadline_s}s; killing it and removing its container."
+            kill -9 "$pid" 2>/dev/null || true
+            for cid in $(docker ps -q 2>/dev/null || true); do
+                parent=$(docker inspect --format '{{.HostConfig.CgroupParent}}' "$cid" 2>/dev/null || true)
+                [[ "$parent" == "stress-ng.slice" ]] && docker rm -f "$cid" >/dev/null 2>&1 || true
+            done
+            wait "$pid" 2>/dev/null || true
+            return 1
+        fi
+        sleep 1
+    done
+    wait "$pid" 2>/dev/null || true
+    return 0
+}
+
 # ─── Warmup ───────────────────────────────────────────────────────────────────
 
 _warmup() {

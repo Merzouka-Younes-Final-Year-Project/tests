@@ -49,7 +49,7 @@ set -euo pipefail
 #   SMARTWATTS_VALIDATION_GENERAL_OBSERVATION    — stress observation window (default: 60)
 #   SMARTWATTS_VALIDATION_GENERAL_POLICY_SETTLE  — settle after power policy (default: 10)
 #   ESSENTIAL_CGROUPS                           — cgroups to exclude from freezing
-#                             default: init.scope system.slice user.slice
+#                             default: init.scope system.slice user.slice stress-ng.slice
 # ─────────────────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -72,6 +72,10 @@ ESSENTIAL_CGROUPS=(
     init.scope
     system.slice
     user.slice
+    # stress-ng.slice must never be frozen: docker leaves it behind after each
+    # run, and freezing it freezes every new stress-ng container at birth
+    # (see _cleanup_stress_cgroup in common.sh).
+    stress-ng.slice
 )
 
 # Formula images used by infer/result/all when none are given on the CLI.
@@ -205,6 +209,7 @@ _cleanup() {
     echo "Cleaning up..."
     _stop_smartwatts || true
     _thaw_cgroups || true
+    _cleanup_stress_cgroup || true
     _restore_noise || true
 }
 
@@ -311,7 +316,7 @@ _run_experiment() {
 
     # The stressor self-terminates (-t OBSERVATION+2); the wrapper is reaped
     # once the workload window elapses. No PID lookup is needed.
-    wait "$stress_ppid" 2>/dev/null || true
+    _wait_stressor_wrapper "$stress_ppid" "$(( VALIDATION_OBSERVATION + 2 + 15 ))" || true
     local TS_STRESS_STOP
     TS_STRESS_STOP=$(date +%s)
 
@@ -610,6 +615,7 @@ _run_collection() {
     sudo -v
     trap _cleanup EXIT
 
+    _cleanup_stress_cgroup
     _reduce_noise
     _freeze_cgroups
     _init_dirs
@@ -636,6 +642,7 @@ _run_collection() {
     mkdir -p "$DATA_DIR"
 
     _thaw_cgroups
+    _cleanup_stress_cgroup
     _restore_noise
     _CLEANED=1
 

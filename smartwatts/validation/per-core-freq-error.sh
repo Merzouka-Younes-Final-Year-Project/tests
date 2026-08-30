@@ -249,7 +249,7 @@ _launch_stressor() {
 }
 
 _wait_stressor() {
-    wait "$_STRESSOR_PID" 2>/dev/null || true
+    _wait_stressor_wrapper "$_STRESSOR_PID" "$(( SETTLE + STRESS_MARGIN + 15 ))" || true
     _STRESSOR_PID=""
 }
 
@@ -307,6 +307,7 @@ _cleanup() {
     _CLEANED=1
     echo "Cleaning up..."
     _stop_smartwatts || true
+    _cleanup_stress_cgroup || true
     _restore_noise || true
 }
 
@@ -596,6 +597,7 @@ _run_collection() {
     sudo -v
     trap _cleanup EXIT
 
+    _cleanup_stress_cgroup
     _check_isolcpus
     _check_governor
     _reduce_noise
@@ -614,6 +616,7 @@ _run_collection() {
     done
 
     _stop_smartwatts
+    _cleanup_stress_cgroup
     _restore_noise
 
     mkdir -p "$DATA_DIR"
