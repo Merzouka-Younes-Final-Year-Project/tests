@@ -41,6 +41,10 @@ ESSENTIAL_CGROUPS=(
     init.scope
     system.slice
     user.slice
+    # stress-ng.slice must never be frozen: docker leaves it behind after each
+    # run, and freezing it freezes every new stress-ng container at birth
+    # (see _cleanup_stress_cgroup in common.sh).
+    stress-ng.slice
 )
 
 TAGS=(
@@ -347,7 +351,7 @@ _run_experiment() {
     # ── Phase 3: Stop target stressor, enable C-states ────────────────────────
     echo "  [3] Stopping target stressor, enabling C-states for CPU ${CONTENTION_TARGET_CPU}..."
     kill "$target_pid" "$target_ppid" || true
-    wait "$target_ppid" || true
+    _wait_stressor_wrapper "$target_ppid" "$(( SETTLE + 2 + 15 ))" || true
     cpupower -c "$CONTENTION_TARGET_CPU" idle-set --enable-all 2>/dev/null || true
     local TS_STOPPED_TARGET
     TS_STOPPED_TARGET=$(date +%s)
@@ -360,7 +364,7 @@ _run_experiment() {
     TS_STOPPED_WORKLOAD=$(date +%s)
 
     kill "$workload_pid" "$workload_ppid" || true
-    wait "$workload_ppid" || true
+    _wait_stressor_wrapper "$workload_ppid" 30 || true
 
     local TS_END
     TS_END=$(date +%s)
@@ -539,6 +543,7 @@ for tag in "${TAGS[@]}"; do
     chmod +x bin/scaphandre
 
     sudo -v
+    _cleanup_stress_cgroup
     _reduce_noise
     _freeze_cgroups
     _init_dirs
@@ -596,6 +601,7 @@ for tag in "${TAGS[@]}"; do
     _extract_contention_consumers
 
     _thaw_cgroups
+    _cleanup_stress_cgroup
 
     local_data="contention/data/${SYSTEM}/${tag}"
     mkdir -p "$local_data"

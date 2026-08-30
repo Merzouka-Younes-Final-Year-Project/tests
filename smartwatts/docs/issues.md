@@ -286,6 +286,86 @@ group for a given host, gather the following:
 
 ---
 
+## Issue 3 — Leftover `stress-ng.slice` cgroup freezes new stress-ng containers (validation scripts hang)
+
+### Symptom
+
+Running one measurement script after another (e.g. `validation/general.sh`,
+`validation/chaos.sh`, `validation/per-core-freq-error.sh`, `smt.sh`) blocks
+forever waiting on the stress-ng container's PID. The hang appears in the
+`wait` on the backgrounded `docker run` wrapper (`stress-ng`):
+
+- `general.sh`: `_wait_stressor_wrapper "$stress_ppid"` never returns
+- `chaos.sh`: `_wait_workers` never returns
+- `per-core-freq-error.sh`: `_wait_stressor` never returns
+
+Additionally, the `stress-ng.slice` cgroup survives every experiment even
+after all containers exited (`docker run --rm`).
+
+### Root cause
+
+The stress-ng wrapper (`smartwatts/stress-ng`) runs:
+
+```bash
+docker run --cgroup-parent=stress-ng.slice --rm ghcr.io/colinianking/stress-ng "$@"
+```
+
+With the systemd cgroup driver, docker/systemd remove only the container's own
+`docker-<id>.scope` on exit; the parent `stress-ng.slice` cgroup is **never
+removed**. Two consequences:
+
+1. `stress-ng.slice` accumulates as a leftover (empty) cgroup after every run.
+2. The next run's `_freeze_cgroups` freezes **every** top-level cgroup except
+   `init.scope`/`system.slice`/`user.slice` — including the leftover
+   `stress-ng.slice`. In cgroup v2 the freeze state propagates down the
+   hierarchy (kernel `97a61369830a` "cgroup: freezer: fix frozen state
+   inheritance"): a scope created under a frozen parent is born frozen, and
+   fork() inside a frozen cgroup starts the task with `JOBCTL_TRAP_FREEZE`.
+   The new stress-ng container therefore never gets scheduled, its `-t`
+   timeout never fires, the container never exits, and the attached
+   `docker run` client — which the scripts `wait` on — blocks forever.
+
+A run that is hard-killed (SIGKILL) before `_thaw_cgroups` leaves the slice
+frozen, so even scripts that do not freeze cgroups themselves
+(`per-core-freq-error.sh`) hang on their next invocation. Ctrl-C does not
+abort reliably either: the INT trap only runs `_cleanup_infer` and the script
+keeps executing.
+
+### Fix applied
+
+- `common.sh`:
+  - `_cleanup_stress_cgroup()` — thaws the `stress-ng.slice` tree, kills any
+    stale processes still attached (orphaned containers from aborted runs;
+    killing container PID 1 lets docker reap it via `--rm`), then removes the
+    empty scopes and the slice bottom-up. Uses `sudo -n` so it never prompts
+    from an EXIT trap after sudo credentials expire.
+  - `_wait_stressor_wrapper <pid> <deadline_s>` — bounded replacement for the
+    raw `wait` on docker-run wrapper PIDs: if the wrapper is still alive past
+    the deadline it is killed and its container removed with
+    `docker rm -f`, so the scripts can never block forever again.
+- All scripts that freeze cgroups (`validation/{chaos,general}.sh`, `smt.sh`,
+  `smartwatts/overhead.sh`, `overhead.sh`, `contention.sh`, `validation.sh`)
+  now list `stress-ng.slice` in `ESSENTIAL_CGROUPS` so the freeze loop never
+  touches it.
+- Every collection run calls `_cleanup_stress_cgroup` right after `sudo -v`
+  (before freezing) and again after `_thaw_cgroups` in teardown, so each run
+  starts and ends with a clean `stress-ng.slice`.
+- `validation/{chaos,general,per-core-freq-error}.sh`, `contention.sh` and
+  `validation.sh` use `_wait_stressor_wrapper` for their stress-ng waits.
+
+### Verification
+
+1. Reproduce the leftover: `docker run --rm --cgroup-parent=stress-ng.slice
+   busybox true` then `ls /sys/fs/cgroup/stress-ng.slice` — the slice exists.
+2. Reproduce the hang mechanism: `echo 1 | sudo tee
+   /sys/fs/cgroup/stress-ng.slice/cgroup.freeze` then
+   `timeout 10 docker run --rm --cgroup-parent=stress-ng.slice busybox true` —
+   the run blocks (exit 124).
+3. `_cleanup_stress_cgroup` removes the slice; running two scripts
+   back-to-back completes without hanging and leaves no `stress-ng.slice`.
+
+---
+
 ## References
 
 - Probe used during the investigation: `probe/perf_cgroup_probe.c`,

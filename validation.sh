@@ -27,7 +27,7 @@
 #   VALIDATION_POLICY_SETTLE — settle time after applying validation CPU policy
 #                              and before Scaphandre starts (default: 10)
 #   ESSENTIAL_CGROUPS       — cgroups to exclude from freezing
-#                             default: init.scope system.slice user.slice
+#                             default: init.scope system.slice user.slice stress-ng.slice
 # ─────────────────────────────────────────────────────────────────────────────
 
 source "$(dirname "$0")/common.sh"
@@ -41,6 +41,10 @@ ESSENTIAL_CGROUPS=(
     init.scope
     system.slice
     user.slice
+    # stress-ng.slice must never be frozen: docker leaves it behind after each
+    # run, and freezing it freezes every new stress-ng container at birth
+    # (see _cleanup_stress_cgroup in common.sh).
+    stress-ng.slice
 )
 
 TAGS=(
@@ -288,8 +292,8 @@ _run_experiment() {
 
 
     kill "$stress_pid" "$stress_ppid" 2>/dev/null || true
+    _wait_stressor_wrapper "$stress_ppid" "$(( VALIDATION_OBSERVATION + 2 + 15 ))" || true
     wait "$stress_pid" 2>/dev/null || true
-    wait "$stress_ppid" 2>/dev/null || true
     local TS_STRESS_STOP
     TS_STRESS_STOP=$(date +%s)
 
@@ -697,6 +701,7 @@ for tag in "${TAGS[@]}"; do
     chmod +x bin/scaphandre
 
     sudo -v
+    _cleanup_stress_cgroup
     _reduce_noise
     _freeze_cgroups
     _init_dirs
@@ -752,6 +757,7 @@ for tag in "${TAGS[@]}"; do
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
     _thaw_cgroups
+    _cleanup_stress_cgroup
     _restore_noise
 
     _run_tag_plots "$tag"

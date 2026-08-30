@@ -47,6 +47,10 @@ readonly ESSENTIAL_CGROUPS=(
     init.scope
     system.slice
     user.slice
+    # stress-ng.slice must never be frozen: docker leaves it behind after each
+    # run, and freezing it freezes every new stress-ng container at birth
+    # (see _cleanup_stress_cgroup in common.sh).
+    stress-ng.slice
 )
 
 readonly TAGS=(
@@ -493,6 +497,7 @@ for tag in "${TAGS[@]}"; do
     echo "════════════════════════════════════════════════════"
 
     sudo -v
+    _cleanup_stress_cgroup
     _reduce_noise
     _freeze_cgroups
     _init_dirs
@@ -524,6 +529,7 @@ for tag in "${TAGS[@]}"; do
     [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
     _thaw_cgroups
+    _cleanup_stress_cgroup
     _restore_noise
 
     _run_tag_plots "$tag"

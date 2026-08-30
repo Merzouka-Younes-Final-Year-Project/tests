@@ -22,7 +22,7 @@ set -euo pipefail
 #   PRE_SCAPHANDRE    — settle time before starting SmartWatts (default: 120)
 #   POST_SCAPHANDRE   — settle time after starting SmartWatts (default: 120)
 #   ESSENTIAL_CGROUPS — cgroups to exclude from freezing
-#                       default: init.scope system.slice user.slice
+#                       default: init.scope system.slice user.slice stress-ng.slice
 # ─────────────────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -35,6 +35,10 @@ readonly ESSENTIAL_CGROUPS=(
     init.scope
     system.slice
     user.slice
+    # stress-ng.slice must never be frozen: docker leaves it behind after each
+    # run, and freezing it freezes every new stress-ng container at birth
+    # (see _cleanup_stress_cgroup in common.sh).
+    stress-ng.slice
 )
 
 readonly TAGS=(
@@ -239,6 +243,7 @@ _main() {
         echo "════════════════════════════════════════════════════"
 
         sudo -v
+        _cleanup_stress_cgroup
         _reduce_noise
         _freeze_cgroups
         _init_dirs
@@ -290,6 +295,7 @@ _main() {
         [[ -f ./tmp ]] && mv ./tmp "$local_data/log"
 
         _thaw_cgroups
+        _cleanup_stress_cgroup
         _restore_noise
 
         _rapl_plot "$tag"
