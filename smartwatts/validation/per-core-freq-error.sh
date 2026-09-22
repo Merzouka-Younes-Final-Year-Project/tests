@@ -11,8 +11,10 @@ set -euo pipefail
 #   phase 1 (all-min):       every core is set to the LOWEST available
 #                            frequency step (from `cpupower frequency-info`)
 #   phase 2 (max-except-wl): every core is set to the HIGHEST available step,
-#                            except the workload core, which stays at the lowest
-#                            (so the model sees a high average frequency)
+#                            except the workload core AND its SMT sibling (both
+#                            threads of a physical core share one clock, so the
+#                            sibling must stay low too), which stay at the
+#                            lowest (so the model sees a high average frequency)
 #
 # The final metric is how much the inferred power of the workload changed
 # between the two phases: mean(phase2) - mean(phase1) and that difference as a
@@ -88,30 +90,31 @@ FREQ_MAX_MHZ=""
 
 # Formula images used by infer/result/all when none are given on the CLI.
 INFER_IMAGES=(
-    vmerv/smartwatts:idle
-    vmerv/smartwatts:linear_global
-    vmerv/smartwatts:linear_global_raw_roc
-    vmerv/smartwatts:linear_no_per_cpu_inference
-    vmerv/smartwatts:linear_raw_roc
-    vmerv/smartwatts:linear_roc
-    vmerv/smartwatts:linear_delta
-    vmerv/smartwatts:per_cpu_inference
-    vmerv/smartwatts:random_forest
-    vmerv/smartwatts:random_forest_global
-    vmerv/smartwatts:random_forest_global_raw_roc
-    vmerv/smartwatts:random_forest_no_per_cpu_inference
-    vmerv/smartwatts:random_forest_raw_roc
-    vmerv/smartwatts:random_forest_roc
-    vmerv/smartwatts:random_forest_delta
-    vmerv/smartwatts:xgboost
-    vmerv/smartwatts:xgboost_global
-    vmerv/smartwatts:xgboost_global_raw_roc
-    vmerv/smartwatts:xgboost_no_per_cpu_inference
-    vmerv/smartwatts:xgboost_raw_roc
-    vmerv/smartwatts:xgboost_roc
-    vmerv/smartwatts:xgboost_delta
-    vmerv/smartwatts:ensemble
-    vmerv/smartwatts:ensemble_raw
+    vmerv/smartwatts:v1
+    # vmerv/smartwatts:idle
+    # vmerv/smartwatts:linear_global
+    # vmerv/smartwatts:linear_global_raw_roc
+    # vmerv/smartwatts:linear_no_per_cpu_inference
+    # vmerv/smartwatts:linear_raw_roc
+    # vmerv/smartwatts:linear_roc
+    # vmerv/smartwatts:linear_delta
+    # vmerv/smartwatts:per_cpu_inference
+    # vmerv/smartwatts:random_forest
+    # vmerv/smartwatts:random_forest_global
+    # vmerv/smartwatts:random_forest_global_raw_roc
+    # vmerv/smartwatts:random_forest_no_per_cpu_inference
+    # vmerv/smartwatts:random_forest_raw_roc
+    # vmerv/smartwatts:random_forest_roc
+    # vmerv/smartwatts:random_forest_delta
+    # vmerv/smartwatts:xgboost
+    # vmerv/smartwatts:xgboost_global
+    # vmerv/smartwatts:xgboost_global_raw_roc
+    # vmerv/smartwatts:xgboost_no_per_cpu_inference
+    # vmerv/smartwatts:xgboost_raw_roc
+    # vmerv/smartwatts:xgboost_roc
+    # vmerv/smartwatts:xgboost_delta
+    # vmerv/smartwatts:ensemble
+    # vmerv/smartwatts:ensemble_raw
 )
 _LEANED=0
 
@@ -134,6 +137,22 @@ _load_env() {
     if [[ "$IRQ_CPU" == "$WORKLOAD_CPU" ]]; then
         echo "ERROR: IRQ_CPU ($IRQ_CPU) and WORKLOAD_CPU ($WORKLOAD_CPU) cannot be the same core."
         exit 1
+    fi
+
+    # Auto-detect the SMT sibling of the workload CPU: both threads of a
+    # physical core share one clock, so the sibling must follow the workload
+    # core's frequency or the core clock rises with the other cores.
+    local siblings
+    siblings=$(cat "/sys/devices/system/cpu/cpu${WORKLOAD_CPU}/topology/thread_siblings_list" 2>/dev/null || true)
+    if [[ -z "$siblings" ]]; then
+        echo "WARNING: Cannot read thread_siblings_list for CPU ${WORKLOAD_CPU}; assuming no SMT sibling."
+        WORKLOAD_SIBLING="$WORKLOAD_CPU"
+    else
+        WORKLOAD_SIBLING=$(echo "$siblings" | tr ',' '\n' | grep -v "^${WORKLOAD_CPU}$" | head -1 || true)
+        if [[ -z "$WORKLOAD_SIBLING" ]]; then
+            echo "  Workload CPU ${WORKLOAD_CPU} has no SMT sibling."
+            WORKLOAD_SIBLING="$WORKLOAD_CPU"
+        fi
     fi
 
     _populate_online_cpus
@@ -197,6 +216,27 @@ _set_freq_except() {
         done
         [[ $skip -eq 1 ]] && continue
         cpupower -c "$cpu" frequency-set -g userspace -d "${freq}MHz" -u "${freq}MHz" 2>/dev/null || true
+    done
+}
+
+_read_actual_freq() {
+    local cpu=$1
+    awk '{print int($1/1000)}' "/sys/devices/system/cpu/cpu${cpu}/cpufreq/scaling_cur_freq" 2>/dev/null || true
+}
+
+_verify_workload_freq() {
+    local mhz=$1 label=$2 cpu actual tol=10
+    local -a cpus=("$WORKLOAD_CPU")
+    [[ "$WORKLOAD_SIBLING" != "$WORKLOAD_CPU" ]] && cpus+=("$WORKLOAD_SIBLING")
+    for cpu in "${cpus[@]}"; do
+        actual=$(_read_actual_freq "$cpu" || true)
+        if [[ -z "$actual" ]]; then
+            echo "  WARNING: cannot read scaling_cur_freq of cpu${cpu} (${label})"
+            continue
+        fi
+        if (( actual < mhz - tol || actual > mhz + tol )); then
+            echo "  WARNING: [${label}] cpu${cpu} requested ${mhz} MHz but reads ${actual} MHz — workload core frequency is NOT pinned (SMT sibling sharing the core clock?)"
+        fi
     done
 }
 
@@ -325,6 +365,7 @@ _run_experiment() {
     _set_all_freq "$FREQ_MIN_MHZ"
     _pin_irqs
     sleep "${PRE_WAIT}"
+    _verify_workload_freq "$FREQ_MIN_MHZ" "phase 1"
     TS_P1_START=$(date +%s)
     _launch_stressor "${WORKLOAD_CPU}"
     scope1=$(_wait_worker_scope "${WORKLOAD_CPU}")
@@ -335,10 +376,11 @@ _run_experiment() {
     TS_P1_STOP=$(date +%s)
     sleep "${POST_WAIT}"
 
-    # ── Phase 2: all cores max except workload core stays at min ─────────────
-    echo "  [Phase 2] all cores → ${FREQ_MAX_MHZ} MHz, workload core → ${FREQ_MIN_MHZ} MHz (settle ${PRE_WAIT}s, workload ${SETTLE}s)"
-    _set_freq_except "$FREQ_MAX_MHZ" "$WORKLOAD_CPU"
+    # ── Phase 2: all cores max except workload core (and its SMT sibling) ─────
+    echo "  [Phase 2] all cores → ${FREQ_MAX_MHZ} MHz, workload core (+ SMT sibling ${WORKLOAD_SIBLING}) stays at ${FREQ_MIN_MHZ} MHz (settle ${PRE_WAIT}s, workload ${SETTLE}s)"
+    _set_freq_except "$FREQ_MAX_MHZ" "$WORKLOAD_CPU" "$WORKLOAD_SIBLING"
     sleep "${PRE_WAIT}"
+    _verify_workload_freq "$FREQ_MIN_MHZ" "phase 2"
     TS_P2_START=$(date +%s)
     _launch_stressor "${WORKLOAD_CPU}"
     scope2=$(_wait_worker_scope "${WORKLOAD_CPU}")
@@ -588,7 +630,7 @@ _run_collection() {
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     echo "  SmartWatts per-core frequency error — ${n} experiment(s)"
     printf "  Estimated total time: ~%d minutes (~%dh)\n" "$ESTIMATED" "$(( ESTIMATED / 60 ))"
-    echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}"
+    echo "  System: ${SYSTEM}  |  Workload CPU: ${WORKLOAD_CPU}  |  Workload SMT sibling: ${WORKLOAD_SIBLING}"
     echo "  Frequencies (cpupower): ${FREQS_AVAILABLE_MHZ[*]} MHz  |  min=${FREQ_MIN_MHZ} max=${FREQ_MAX_MHZ}"
     echo "  Timings: SETTLE=${SETTLE}s  PRE_WAIT=${PRE_WAIT}s  POST_WAIT=${POST_WAIT}s  WARMUP=${WARMUP_DURATION}s"
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -605,7 +647,7 @@ _run_collection() {
     echo "  Disabling C-states on all online cores..."
     _disable_cstates_all
 
-    _warmup
+    # _warmup
 
     _init_dirs
     _start_smartwatts

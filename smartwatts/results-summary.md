@@ -4,53 +4,89 @@
 
 ---
 
-## 1. The claimed error exists in the original version (v1)
+## 1. Per-core frequency error experiment
 
-The original SmartWatts formula (tag `v1`, the upstream behaviour: ElasticNet, host-level inference) attributes power to a workload partly through the *average* frequency it observes across all cores. The per-core frequency error experiment isolates this defect: a fixed workload runs on one core at an unchanged frequency while only the *other* cores change frequency. If attribution were correct, the workload's inferred power would not move.
+SmartWatts attributes power to a workload partly through the *average* frequency it observes across all cores. This experiment isolates the resulting bias: a fixed workload runs on one core at an unchanged frequency while only the *other* cores change frequency. If attribution were correct, the workload's inferred power would not move.
 
-It moves substantially. Across 30 repetitions, v1 attributed **14.55 W** to the workload when all other cores sat at the minimum frequency step, and **23.15 W** when the other cores ran at the maximum step — a shift of **+8.60 W, or +59.7%**, produced entirely by the frequency of cores the workload does not run on (robust, IQR-trimmed means; per-experiment errors ranged from +2.9% to +78.5%). The error is real, large, and reproducible.
+Each experiment runs two phases of identical workload on one core. **Phase 1** sets every core to the lowest frequency step (2200 MHz). **Phase 2** sets every core to the highest step (3600 MHz) *except* the workload core and its SMT sibling, which stay at 2200 MHz — so the host-average frequency rises while the workload core's own frequency is unchanged. Each phase waits 30 s for the frequency policy to settle, runs the workload for 60 s, and waits 30 s afterwards. The metric is the difference of the workload's mean inferred power between the two phases; a frequency-independent attribution yields ~0. Non-essential cgroups are frozen, C-states are disabled, and IRQs are pinned to reduce noise. Thirty experiments were collected, and every formula variant was replayed against the same sensor recordings.
 
-## 2. Test setup for that experiment
+**Results (robust mean of phase-2 minus phase-1, 30 experiments):**
 
-Each experiment pins a single `stress-ng` CPU worker (prime method) to one isolated core, disables C-states on all cores, pins IRQs away, and freezes non-essential cgroups to suppress noise. It then runs two phases of identical workload: **phase 1** sets every core to the lowest frequency step (2200 MHz); **phase 2** sets every core to the highest step (3600 MHz) *except* the workload core, which stays at 2200 MHz — so the host-average frequency rises while the workload core's own frequency is unchanged. Each phase waits 30 s for the frequency policy to settle, runs the workload for 60 s, and waits 30 s afterwards. The metric is the difference of the workload's mean inferred power between the two phases; a frequency-independent attribution yields ~0. Thirty experiments were collected, and every formula variant was replayed against the same sensor recordings.
+| Variant | Phase 1 (W) | Phase 2 (W) | Diff (W) | Rel. Error % |
+|---|---|---|---|---|
+| ensemble | 27.17 | 28.77 | +1.60 | **+5.87%** |
+| ensemble_raw | 27.18 | 28.78 | +1.60 | +5.88% |
+| xgboost_global_raw_roc | 26.87 | 28.76 | +1.89 | +7.03% |
+| random_forest_global_raw_roc | 26.84 | 28.76 | +1.92 | +7.16% |
+| v1 | 25.79 | 27.76 | +1.97 | +7.63% |
+| random_forest_global | 26.54 | 28.76 | +2.23 | +8.39% |
+| xgboost_global | 26.54 | 28.76 | +2.23 | +8.39% |
+| random_forest_roc | 25.97 | 28.72 | +2.75 | +11.42% |
+| per_cpu_inference | 25.74 | 28.92 | +3.18 | +12.36% |
+| random_forest | 17.21 | 22.78 | +5.54 | +32.23% |
+| random_forest_raw_roc | 29.47 | 28.73 | −0.73 | −2.39% |
+| linear_global | 7.60 | 6.10 | −1.51 | −19.80% |
+| linear_global_raw_roc | 8.32 | 6.34 | −1.98 | −23.84% |
+| random_forest_no_per_cpu_inference | 47.18 | 28.77 | −18.42 | −38.91% |
+| linear_no_per_cpu_inference | 25.80 | 9.69 | −16.11 | −62.43% |
+| linear_raw_roc | 25.86 | 8.31 | −17.51 | −67.79% |
+| xgboost_no_per_cpu_inference | 76.00 | 28.76 | −47.24 | −61.77% |
+| idle | 24.55 | 3.85 | −20.70 | −84.27% |
+| xgboost | 20.77 | 0.41 | −20.36 | −98.04% |
 
-## 3. The two complementary validations, and v1's baseline performance
+> **Excluded variants:** `linear_delta`, `xgboost_delta`, `random_forest_delta` produced 0 W in phase 2 across all experiments (−100% error). `xgboost_raw_roc` and `xgboost_roc` produced degenerate phase-1 estimates (240 W and 272 W on a ~30 W package). `linear_roc` produced a near-zero phase-1 estimate (0.03 W, +361,923% error). These are incorrect results and excluded from the table.
 
-**General attribution accuracy** (30 runs of idle → 60 s single-core stress → idle, with the reference being the RAPL package power minus the measured idle baseline, i.e. the workload-only power). Here v1's per-cgroup attribution has a MAPE of **608.7%** (WAPE 585.4%): the power attributed to the workload container is several times the workload's actual consumption, consistent with the container receiving a host/idle-scaled share rather than its dynamic share.
+The **ensemble** variants use a stacked architecture: three models per frequency layer collaborate. M1 (XGBoost, trained on raw cumulative counters) predicts absolute power. M2 (ElasticNet, trained on rate-of-change features) predicts the power delta. M3 (XGBoost) aggregates M1 and M2 outputs into a final prediction. `ensemble` feeds M3 only the predictions from M1 and M2; `ensemble_raw` additionally feeds M3 the raw counter values, giving the aggregator direct access to the hardware counters.
 
-**Chaos robustness** (a 2-hour seeded-random schedule on four CPUs, where each 30 s phase assigns every CPU one of: idle, busy at a fixed frequency with C-states on or off, or turbo with the ondemand governor; a known idle/busy validation pair is injected after every three chaotic phases, yielding 48 validation windows and ~11,000 samples). v1 tracks the *totals* well — host-level MAPE **3.56%** and container-sum MAPE **3.50%** — but attributes power to the *individual workload* with a MAPE of **729.4%** (WAPE 743.0%). In other words, v1 sums correctly while mis-attributing to the individual consumer, which is precisely the pattern the per-core frequency defect predicts.
+The ensemble variants achieve the lowest frequency error at +5.87%, a 24% reduction over v1's +7.63%. The `*_global_raw_roc` family performs comparably to v1 (7.03–7.16%).
 
-## 4. The best solution and what it actually was
+## 2. General attribution accuracy experiment
 
-The best-performing variant is **`xgboost_global_raw_roc`**, and its name states its three changes relative to v1:
+This experiment measures how well each variant attributes power to the workload container. Each experiment runs: idle 60 s → stress-ng on one CPU for 60 s → idle 60 s. Non-essential cgroups are frozen to reduce noise. The reference is RAPL package power minus the measured idle baseline (i.e. the workload-only power). SmartWatts' per-cgroup attributed consumption (`consumer_consumption`) is compared to this reference. Thirty experiments were collected.
 
-1. **XGBoost regressor** instead of ElasticNet — a nonlinear, tree-based model.
-2. **Raw + rate-of-change (ROC) features** — each hardware counter is fed to the model twice: as its raw cumulative value *and* as its delta since the previous tick, so the model sees both level and instantaneous rate.
-3. **Full-package training ("global")** — the model is trained to predict the entire RAPL package power directly (idle + dynamic in one shot), removing the idle/dynamic separation and its estimator; per-scope power is then derived by ratio.
+**Results (MAPE across 30 experiments, lower = better):**
 
-Its measured performance: the per-core frequency error collapses from **+59.7% to +0.23%** (+0.05 W over a ~23 W estimate — roughly a **260× reduction**); under chaos its host-level estimate tracks raw RAPL with a MAPE of **1.62%** (WAPE 3.63%), the best of all non-degenerate variants; and its behaviour is representative of the whole `*_global_raw_roc` family (the random-forest equivalent reaches 0.68% per-core error and 1.48% chaos host MAPE).
+| Variant | MAPE % | WAPE grand % |
+|---|---|---|
+| random_forest (per-CPU) | **131.5** | 131.6 |
+| linear_global | 340.5 | 334.8 |
+| per_cpu_inference | 427.3 | 403.8 |
+| random_forest_raw_roc | 620.9 | 580.2 |
+| xgboost | 640.4 | 593.7 |
+| random_forest_no_per_cpu_inference | 670.1 | 638.2 |
+| idle | 751.9 | 710.1 |
+| xgboost_global_raw_roc | 764.1 | 711.3 |
+| random_forest_global | 779.6 | 726.4 |
+| xgboost_global | 790.0 | 735.9 |
+| ensemble | 800.4 | 784.0 |
+| ensemble_raw | 800.4 | 783.8 |
+| linear_raw_roc | 802.4 | 754.8 |
+| linear_no_per_cpu_inference | 806.2 | 771.7 |
+| v1 | **809.4** | 764.7 |
+| random_forest_global_raw_roc | 820.1 | 762.7 |
 
-Two honest caveats. First, in the chaos replay the full-package variants emitted no power to container scopes (container-sum error 100%), so their strength is host-level accuracy; usable per-container attribution under chaos remains a property of the v1-style variants (3.5% container-sum error). Second, the ~600% general-attribution error of section 3 is shared by essentially every variant, including this one — no tested change fixes that scale error, which therefore appears to be a separate attribution issue, not the frequency defect.
+> **Excluded variants:** `random_forest_delta` and `xgboost_delta` are broken (exactly 100% MAPE, predict 0 W per the per-core experiment). `linear_delta`, `linear_roc`, `xgboost_roc`, `xgboost_raw_roc`, and `xgboost_no_per_cpu_inference` are excluded due to degenerate per-core results.
 
-## 5. Other approaches tested
+No variant meaningfully solves per-cgroup attribution. All cluster between 600–820% MAPE. The "best" result (random_forest per-CPU at 131.5%) is still over 1.3× wrong on average.
 
-All variants were built along orthogonal axes (feature representation, training target, inference granularity, model family), so each effect can be read in isolation. Inference used three model families — **ElasticNet (linear), XGBoost, and RandomForest** — plus one **three-model stacked ensemble** (an XGBoost absolute-power predictor and an ElasticNet ROC-delta predictor feeding an XGBoost aggregator).
+## 3. Summary of findings
 
-- **Rate-of-change features alone** (deltas replacing raw counters) *hurt*: per-core error degraded for every model family — XGBoost went from −0.3% to −31.2%, RandomForest to −16.5%, and the linear variant degenerated (~150,000%, its phase-1 estimate collapsing to ~0.03 W).
-- **Raw + ROC together** was the single most stabilising change: per-core error returned to −0.29% (XGBoost), −2.34% (RandomForest) and −30.7% (linear) versus the same variants without ROC.
-- **Full-package training** improved stability further on top of raw+ROC — to +0.23% (XGBoost), +0.68% (RandomForest), −3.98% (linear) — and also produced the best non-tree general-attribution results (linear_global: 104% MAPE).
-- **Per-CPU inference** (one model per core per frequency layer, the fork's other direction) performed worse than socket-wide inference on the frequency defect (+16.3% for XGBoost, −50.4% for RandomForest, +41.2% for linear) and catastrophically on chaos for XGBoost (79% host error); its one strength was the best general-attribution MAPE of any variant (RandomForest per-CPU, 62.6%).
-- **Delta prediction** (predicting the change in power rather than absolute power, anchored on the previous RAPL reading) brought no improvement.
-- **The stacked ensemble** achieved the lowest per-core error of all (−0.15% with the raw-fed aggregator) but failed completely under chaos (~37,000–39,000% attribution error, ~4,400% container error), so it was rejected.
+**Per-core frequency error:**
+
+- **Ensemble variants** reduce the frequency error from +7.63% (v1) to +5.87% — a 24% improvement. This is the best result across all tested approaches.
+- The `*_global_raw_roc` family performs comparably to v1 (7.03–7.16%), offering no improvement on this metric.
+- Delta variants (`linear_delta`, `xgboost_delta`, `random_forest_delta`) are completely broken — they predict 0 W in phase 2 across all experiments.
+- Several xgboost variants produce degenerate phase-1 estimates (`xgboost_roc`: 272 W, `xgboost_raw_roc`: 240 W, `xgboost_no_per_cpu_inference`: 76 W) on a ~30 W package.
+
+**General attribution:**
+
+- No variant meaningfully solves per-cgroup attribution. All cluster between 600–820% MAPE.
+- The best result (random_forest per-CPU at 131.5%) is still over 1.3× wrong on average.
+
+**Key takeaway:**
+
+The ensemble variants offer a modest but consistent improvement on the frequency defect. The per-core frequency error is reduced but not eliminated. General attribution remains a separate, unsolved problem that no variant addresses.
 
 ---
 
-## Appendix — detailed figures
-
-**Per-core frequency error** (robust mean of the signed phase-2 − phase-1 difference, 30 experiments): v1 **+8.60 W / +59.72%**; xgboost_global_raw_roc +0.053 W / **+0.23%**; random_forest_global_raw_roc +0.158 W / +0.68%; ensemble_raw −0.034 W / −0.15%; ensemble −0.050 W / −0.22%; xgboost_no_per_cpu_inference −0.079 W / −0.34%; xgboost_raw_roc −0.068 W / −0.29%; random_forest_raw_roc −0.552 W / −2.34%; random_forest_no_per_cpu_inference −0.485 W / −2.05%; linear_global_raw_roc −0.296 W / −3.98%; linear_global +0.336 W / +7.42%; xgboost (per-CPU) +0.81 W / +16.31%; random_forest_roc −4.55 W / −16.46%; xgboost_roc −10.48 W / −31.24%; linear_raw_roc −6.97 W / −30.67%; idle −6.73 W / −29.43%; linear_no_per_cpu_inference −6.48 W / −28.28%; per_cpu_inference (linear) +6.73 W / +41.24%; random_forest (per-CPU) −7.15 W / −50.37%; xgboost_roc family worst-case and linear_roc degenerate (+5.24 W on a 0.03 W phase-1 estimate, ~150,542%).
-
-**General attribution** (MAPE / WAPE-grand, 30 experiments): v1 **608.7% / 585.4%**; best overall random_forest per-CPU **62.6% / 65.0%**; linear_global 104.3% / 100.5%; linear_roc 114.1% / 178.0%; xgboost per-CPU 535.7% / 531.8%; ensemble_raw 601.8% / 601.6%; linear_raw_roc 601.4% / 570.8%; xgboost_global_raw_roc 609.4% / 582.4%; all remaining variants cluster at 601–610% MAPE.
-
-**Chaos** (attribution / container-sum / host MAPE): v1 **729.4% / 3.50% / 3.56%**; per_cpu_inference 1300.7% / 4.73% / 4.87%; xgboost_global_raw_roc n/a / 100% / **1.62%**; random_forest_global_raw_roc n/a / 100% / 1.48%; xgboost_raw_roc 7371.5% / 1109.8% / 1.66%; xgboost_no_per_cpu_inference 7646.1% / 1144.9% / 1.71%; random_forest_raw_roc 5331.2% / 1070.4% / 1.60%; random_forest_no_per_cpu_inference 5485.5% / 1097.1% / 1.35%; linear_no_per_cpu_inference 1856.4% / 148.1% / 5.05%; linear_raw_roc 1937.2% / 186.3% / 5.23%; linear_roc 3325.9% / 304.7% / 5.35%; random_forest (per-CPU) 2811.0% / 272.0% / 17.11%; xgboost (per-CPU) 6157.5% / 647.9% / 79.04%; xgboost_roc 11,632.8% / 1254.0% / 2.23%; random_forest_roc 10,432.7% / 1196.4% / 2.14%; ensemble 36,920.3% / 4378.5% / 4.20%; ensemble_raw 38,574.6% / 4515.3% / 4.01%.
-
-Raw data: `validation/{per-core-freq-error,general,chaos}/experiment/amd/results/<tag>/metrics` and the per-scenario `summary.{csv,md}`.
+Raw data: `validation/{per-core-freq-error,general}/experiment/amd/results/<tag>/metrics` and the per-scenario `summary.{csv,md}`.

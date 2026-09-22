@@ -99,30 +99,31 @@ _CLEANED=0
 # Formula images used by infer/result/all when none are given on the CLI.
 
 INFER_IMAGES=(
-    vmerv/smartwatts:idle
-    vmerv/smartwatts:linear_global
-    vmerv/smartwatts:linear_global_raw_roc
-    vmerv/smartwatts:linear_no_per_cpu_inference
-    vmerv/smartwatts:linear_raw_roc
-    vmerv/smartwatts:linear_roc
-    vmerv/smartwatts:linear_delta
-    vmerv/smartwatts:per_cpu_inference
-    vmerv/smartwatts:random_forest
-    vmerv/smartwatts:random_forest_global
-    vmerv/smartwatts:random_forest_global_raw_roc
-    vmerv/smartwatts:random_forest_no_per_cpu_inference
-    vmerv/smartwatts:random_forest_raw_roc
-    vmerv/smartwatts:random_forest_roc
-    vmerv/smartwatts:random_forest_delta
-    vmerv/smartwatts:xgboost
-    vmerv/smartwatts:xgboost_global
-    vmerv/smartwatts:xgboost_global_raw_roc
-    vmerv/smartwatts:xgboost_no_per_cpu_inference
-    vmerv/smartwatts:xgboost_raw_roc
-    vmerv/smartwatts:xgboost_roc
-    vmerv/smartwatts:xgboost_delta
-    vmerv/smartwatts:ensemble
-    vmerv/smartwatts:ensemble_raw
+    vmerv/smartwatts:v1
+    # vmerv/smartwatts:idle
+    # vmerv/smartwatts:linear_global
+    # vmerv/smartwatts:linear_global_raw_roc
+    # vmerv/smartwatts:linear_no_per_cpu_inference
+    # vmerv/smartwatts:linear_raw_roc
+    # vmerv/smartwatts:linear_roc
+    # vmerv/smartwatts:linear_delta
+    # vmerv/smartwatts:per_cpu_inference
+    # vmerv/smartwatts:random_forest
+    # vmerv/smartwatts:random_forest_global
+    # vmerv/smartwatts:random_forest_global_raw_roc
+    # vmerv/smartwatts:random_forest_no_per_cpu_inference
+    # vmerv/smartwatts:random_forest_raw_roc
+    # vmerv/smartwatts:random_forest_roc
+    # vmerv/smartwatts:random_forest_delta
+    # vmerv/smartwatts:xgboost
+    # vmerv/smartwatts:xgboost_global
+    # vmerv/smartwatts:xgboost_global_raw_roc
+    # vmerv/smartwatts:xgboost_no_per_cpu_inference
+    # vmerv/smartwatts:xgboost_raw_roc
+    # vmerv/smartwatts:xgboost_roc
+    # vmerv/smartwatts:xgboost_delta
+    # vmerv/smartwatts:ensemble
+    # vmerv/smartwatts:ensemble_raw
 )
 
 # ─── Environment ──────────────────────────────────────────────────────────────

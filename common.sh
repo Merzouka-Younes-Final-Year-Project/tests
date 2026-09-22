@@ -611,6 +611,10 @@ INFER_TOLERANCE_MS=5000
 # do the real completion detection.
 INFER_TIMEOUT_FACTOR="${INFER_TIMEOUT_FACTOR:-8}"
 INFER_TIMEOUT_FLOOR="${INFER_TIMEOUT_FLOOR:-3600}"
+# Maximum number of inference containers to run in parallel.  Batching avoids
+# OOM-killing when many formula variants are active at once.  Override via
+# INFER_BATCH_SIZE env var (0 = unlimited, run all at once).
+INFER_BATCH_SIZE="${INFER_BATCH_SIZE:-3}"
 INFER_CONTAINERS=()
 
 # Start a detached formula replay container (CSV puller, offline replay).
@@ -771,13 +775,13 @@ _config_for_tag() {
 # anything) on duplicate tags, on a tag dir that already holds inference
 # output, or when no config exists for a tag. Images that cannot be obtained
 # (missing locally and pull fails) are skipped with a warning; if none could be
-# started the whole run fails. Runs a detached container per image and waits
-# for all of them.
+# started the whole run fails. Containers are started in batches of
+# INFER_BATCH_SIZE (default 4, 0 = unlimited) to avoid OOM kills.
 _infer_many() {
     local input_dir=$1 out_base=$2 config_dir=$3
     shift 3
     local images=("$@")
-    local tags=() started=() tag t out_dir input_end span_s config_file
+    local tags=() pending=() tag t out_dir input_end span_s config_file
     for img in "${images[@]}"; do
         tag=$(_image_tag "$img")
         for t in "${tags[@]:-}"; do
@@ -794,11 +798,11 @@ _infer_many() {
     span_s=$(_input_span_s "$input_dir")
 
     echo "=== Formula inference (${#images[@]} image(s), input span ~${span_s}s) ==="
+
+    # Pre-check: skip images with existing output, pull missing images, resolve configs.
     for img in "${images[@]}"; do
         tag=$(_image_tag "$img")
         out_dir="$out_base/$tag"
-        # -print -quit (not find|grep) so the pipefail+SIGPIPE combo in
-        # `set -o pipefail` can never mask the guard.
         if [[ -d "$out_dir" ]] && [[ -n "$(find "$out_dir" -name PowerReport.csv -type f -print -quit 2>/dev/null)" ]]; then
             echo "WARNING: tag dir already has inference output: $out_dir — skipping."
             continue
@@ -807,32 +811,61 @@ _infer_many() {
             echo "WARNING: image '$img' unavailable (pull failed); skipping."
             continue
         }
-        config_file=$(_config_for_tag "$config_dir" "$tag") || {
+        _config_for_tag "$config_dir" "$tag" >/dev/null || {
             echo "ERROR: no formula config for tag '$tag' in $config_dir."
-            _cleanup_infer
             return 1
         }
-        _infer_containers_start "$input_dir" "$out_dir" "$config_file" "$img" || {
-            _cleanup_infer
-            return 1
-        }
-        started+=("$tag")
+        pending+=("$img")
     done
 
-    if [[ ${#started[@]} -eq 0 ]]; then
+    if [[ ${#pending[@]} -eq 0 ]]; then
         echo "ERROR: no image could be started; nothing to infer."
-        _cleanup_infer
         return 1
     fi
 
-    local rc=0
-    for tag in "${started[@]}"; do
-        _infer_wait "$out_base/$tag" "$input_end" "$span_s" "$tag" || rc=1
-        _copy_metadata "$out_base" "$out_base/$tag"
-        config_file=$(_config_for_tag "$config_dir" "$tag") || continue
-        cp "$config_file" "$out_base/$tag/config_smartwatts_csv.json"
+    local batch_size=$INFER_BATCH_SIZE
+    local total=${#pending[@]}
+    local rc=0 idx=0
+
+    if (( batch_size <= 0 )); then
+        batch_size=$total
+    fi
+    echo "  Running in batches of $batch_size ($total image(s) to infer)..."
+
+    while (( idx < total )); do
+        local -a batch=()
+        local batch_end=$(( idx + batch_size ))
+        (( batch_end > total )) && batch_end=$total
+        for (( i=idx; i<batch_end; i++ )); do
+            batch+=("${pending[$i]}")
+        done
+        local batch_num=$(( idx / batch_size + 1 ))
+        local batch_total=$(( (total + batch_size - 1) / batch_size ))
+        echo "  --- Batch $batch_num/$batch_total (${#batch[@]} container(s)) ---"
+
+        local started=()
+        for img in "${batch[@]}"; do
+            tag=$(_image_tag "$img")
+            out_dir="$out_base/$tag"
+            config_file=$(_config_for_tag "$config_dir" "$tag")
+            _infer_containers_start "$input_dir" "$out_dir" "$config_file" "$img" || {
+                _cleanup_infer
+                return 1
+            }
+            started+=("$tag")
+        done
+
+        for tag in "${started[@]}"; do
+            _infer_wait "$out_base/$tag" "$input_end" "$span_s" "$tag" || rc=1
+            _copy_metadata "$out_base" "$out_base/$tag"
+            config_file=$(_config_for_tag "$config_dir" "$tag") || continue
+            cp "$config_file" "$out_base/$tag/config_smartwatts_csv.json"
+        done
+        _cleanup_infer
+        INFER_CONTAINERS=()
+
+        idx=$batch_end
     done
-    _cleanup_infer
     return $rc
 }
 
